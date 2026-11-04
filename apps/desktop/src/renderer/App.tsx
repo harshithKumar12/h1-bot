@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import type { PairingCode } from '@h1bot/contracts'
 import type { DesktopDeps } from './data/types'
-import { ACCOUNT_URL, COMPUTERS_URL, PAIRING_LINK } from './lib/links'
+import { LINKS } from './config/links'
 import { WindowShell } from './components/window/WindowShell'
 import { SignInPage, type SignInState } from './components/signin/SignInPage'
 import { DeviceAuthorizationPage, type DeviceState } from './components/signin/DeviceAuthorizationPage'
@@ -14,25 +15,22 @@ export interface AppProps {
   readonly initialSignInState?: SignInState
 }
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
-function pickCodeChar(): string {
-  return CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)] ?? 'A'
-}
-
-function generateCode(): string {
-  return `${pickCodeChar()}${pickCodeChar()}${pickCodeChar()}-${pickCodeChar()}${pickCodeChar()}${pickCodeChar()}`
-}
-
 /**
  * Auth gate (design.md B3) + workspace. Work renders only in `ready`
  * (here: `workspace`), after browser sign-in and device pairing succeed.
+ *
+ * Pairing codes come from `POST /devices/pairing-codes` (via `deps.pairing`),
+ * never from sign-up or login. The code's lifetime is the `expiresAt` returned
+ * by that call, not a timer the renderer invents.
  */
 export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle' }: AppProps) {
   const [screen, setScreen] = useState<Screen>(initialScreen)
   const [signInState, setSignInState] = useState<SignInState>(initialSignInState)
-  const [deviceState, setDeviceState] = useState<DeviceState>('waiting')
-  const [pairingCode, setPairingCode] = useState(generateCode)
+  const [deviceState, setDeviceState] = useState<DeviceState>(
+    initialScreen === 'device' ? 'preparing' : 'waiting',
+  )
+  const [pairing, setPairing] = useState<PairingCode | null>(null)
+  const [pairingAttempt, setPairingAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const timers = useRef<number[]>([])
@@ -47,6 +45,36 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
   }
 
   useEffect(() => () => clearTimers(), [])
+
+  // Ask the control plane for a fresh single-use code whenever the device
+  // screen is shown or the user asks for another one.
+  useEffect(() => {
+    if (screen !== 'device') return
+    let active = true
+    setPairing(null)
+    setDeviceState('preparing')
+    void deps.pairing
+      .createCode()
+      .then((issued) => {
+        if (!active) return
+        setPairing(issued)
+        setDeviceState('waiting')
+      })
+      .catch(() => {
+        if (active) setDeviceState('unavailable')
+      })
+    return () => {
+      active = false
+    }
+  }, [screen, pairingAttempt, deps])
+
+  // The code is only redeemable until the server-side `expiresAt`.
+  useEffect(() => {
+    if (screen !== 'device' || deviceState !== 'waiting' || pairing === null) return
+    const remaining = Math.max(0, pairing.expiresAt - Date.now())
+    const timer = window.setTimeout(() => setDeviceState('expired'), remaining)
+    return () => window.clearTimeout(timer)
+  }, [screen, deviceState, pairing])
 
   const flashCopied = (): void => {
     setCopied(true)
@@ -90,8 +118,11 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
     setCopied(false)
     setSignInState('idle')
     setDeviceState('waiting')
+    setPairing(null)
     setScreen('signin')
   }
+
+  const pairingUrl = pairing === null ? LINKS.pairing : `${LINKS.pairing}?code=${pairing.code}`
 
   return (
     <WindowShell>
@@ -105,16 +136,16 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
               notice={notice}
               onContinue={startSignIn}
               onCancel={cancelSignIn}
-              onOpenPageAgain={() => deps.openExternal(ACCOUNT_URL)}
-              onCopyLink={() => void copy(ACCOUNT_URL, 'Could not copy. Open the page again instead.')}
+              onOpenPageAgain={() => deps.openExternal(LINKS.account)}
+              onCopyLink={() => void copy(LINKS.account, 'Could not copy. Open the page again instead.')}
               onResendEmail={() => {
                 setNotice('Email sent. Check your inbox.')
                 schedule(() => setNotice(null), 2600)
               }}
-              onManageComputers={() => deps.openExternal(COMPUTERS_URL)}
-              onManagePlan={() => deps.openExternal(ACCOUNT_URL)}
+              onManageComputers={() => deps.openExternal(LINKS.computers)}
+              onManagePlan={() => deps.openExternal(LINKS.account)}
               onPairWithCode={() => {
-                setDeviceState('waiting')
+                setDeviceState('preparing')
                 setScreen('device')
               }}
             />
@@ -124,18 +155,19 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
         if (screen === 'device') {
           return (
             <DeviceAuthorizationPage
-              code={pairingCode}
+              code={pairing?.code ?? null}
               state={deviceState}
               controls={controls}
               copied={copied}
-              onCopyCode={() => void copy(pairingCode, 'Could not copy. Type the code shown above.')}
-              onOpenPage={() => deps.openExternal(`${PAIRING_LINK}?code=${pairingCode}`)}
+              onCopyCode={() => {
+                if (pairing !== null) {
+                  void copy(pairing.code, 'Could not copy. Type the code shown above.')
+                }
+              }}
+              onOpenPage={() => deps.openExternal(pairingUrl)}
               onApprove={finishPairing}
               onOpenWorkspace={() => setScreen('workspace')}
-              onNewCode={() => {
-                setPairingCode(generateCode())
-                setDeviceState('waiting')
-              }}
+              onNewCode={() => setPairingAttempt((attempt) => attempt + 1)}
               onBack={() => {
                 clearTimers()
                 setDeviceState('waiting')

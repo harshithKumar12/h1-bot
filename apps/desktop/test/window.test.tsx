@@ -46,6 +46,32 @@ describe('window chrome (D5)', () => {
     expect(screen.getByRole('heading', { name: /Sign in to keep/ })).toBeInTheDocument()
   })
 
+  it('replays the open and close animation from the dev preview control', async () => {
+    const deps = await makeDeps()
+    vi.useFakeTimers()
+    render(<App deps={deps} />)
+
+    const windowEl = screen.getByLabelText('H1Bot window')
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(windowEl).toHaveAttribute('data-motion', 'idle')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replay open animation' }))
+    expect(windowEl).toHaveAttribute('data-motion', 'opening')
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(windowEl).toHaveAttribute('data-motion', 'idle')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replay close animation' }))
+    expect(windowEl).toHaveAttribute('data-motion', 'closing')
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(screen.getByRole('heading', { name: 'H1Bot is closed' })).toBeInTheDocument()
+  })
+
   it('cuts straight to the closed state under reduced motion', async () => {
     const deps = await makeDeps()
     vi.spyOn(window, 'matchMedia').mockReturnValue({

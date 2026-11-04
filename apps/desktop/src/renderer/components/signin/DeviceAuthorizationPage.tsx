@@ -3,10 +3,10 @@ import { Logo } from '../ui/Logo'
 import { TrafficLights } from '../ui/TrafficLights'
 import type { WindowControls } from '../window/WindowShell'
 
-export type DeviceState = 'waiting' | 'approved' | 'expired'
+export type DeviceState = 'preparing' | 'waiting' | 'approved' | 'expired' | 'unavailable'
 
 export interface Props {
-  readonly code: string
+  readonly code: string | null
   readonly state: DeviceState
   readonly copied: boolean
   readonly onCopyCode: () => void
@@ -19,9 +19,11 @@ export interface Props {
 }
 
 const STATUS: Readonly<Record<DeviceState, string>> = {
+  preparing: 'Creating a single-use code...',
   waiting: 'Waiting for approval in your browser. This window updates by itself.',
   approved: 'This computer is paired. Opening your workspace...',
   expired: 'This code expired. Get a new code and try again.',
+  unavailable: 'Could not reach the pairing service. Check your connection and try again.',
 }
 
 export function DeviceAuthorizationPage(props: Props) {
@@ -47,18 +49,33 @@ export function DeviceAuthorizationPage(props: Props) {
             Pair this computer
           </h1>
           <p className="device__text">
-            Open the pairing page in your browser and enter this code. The code is single use and expires in ten
-            minutes.
+            Open the pairing page in your browser and enter this code. It is single use and expires
+            automatically; get a new one if it runs out.
           </p>
 
-          <p className="device__code" aria-label={`Pairing code ${props.code.split('').join(' ')}`}>
-            {props.code}
+          <p
+            className="device__code"
+            aria-label={
+              props.code === null
+                ? 'Pairing code pending'
+                : `Pairing code ${props.code.split('').join(' ')}`
+            }
+          >
+            {props.code ?? '•••-•••'}
           </p>
 
           <ol className="steps" aria-label="Pairing progress">
-            <li className={`step step--${state === 'waiting' ? 'active' : 'done'}`}>
+            <li
+              className={`step step--${
+                state === 'waiting' || state === 'preparing' ? 'active' : 'done'
+              }`}
+            >
               <span className="step__marker" aria-hidden="true">
-                {state === 'waiting' ? <span className="step__pulse" /> : <Icon name="check" size={13} />}
+                {state === 'waiting' || state === 'preparing' ? (
+                  <span className="step__pulse" />
+                ) : (
+                  <Icon name="check" size={13} />
+                )}
               </span>
               <span className="step__label">Open the pairing page in your browser.</span>
             </li>
@@ -75,10 +92,20 @@ export function DeviceAuthorizationPage(props: Props) {
           </p>
 
           <div className="device__actions">
-            <button type="button" className="btn btn--ghost" onClick={props.onCopyCode}>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={props.onCopyCode}
+              disabled={props.code === null}
+            >
               {props.copied ? 'Code copied' : 'Copy code'}
             </button>
-            <button type="button" className="btn btn--ghost" onClick={props.onOpenPage}>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={props.onOpenPage}
+              disabled={props.code === null}
+            >
               Open the browser page
               <Icon name="external" size={14} />
             </button>
@@ -97,6 +124,11 @@ export function DeviceAuthorizationPage(props: Props) {
           {state === 'expired' ? (
             <button type="button" className="btn btn--white btn--wide" onClick={props.onNewCode}>
               Get a new code
+            </button>
+          ) : null}
+          {state === 'unavailable' ? (
+            <button type="button" className="btn btn--white btn--wide" onClick={props.onNewCode}>
+              Try again
             </button>
           ) : null}
 

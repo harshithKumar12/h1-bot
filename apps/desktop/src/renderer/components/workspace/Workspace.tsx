@@ -13,7 +13,7 @@ import { useRuntimeTask } from '../../data/runtime-hooks'
 import { initialsOf, uid } from '../../lib/format'
 import { buildBanners, isLocked, lockedReason as lockedReasonFor, planChip, planLine } from '../../lib/plan'
 import { useGlobalShortcuts } from '../../lib/shortcuts'
-import { ACCOUNT_URL, COMPUTERS_URL } from '../../lib/links'
+import { LINKS } from '../../config/links'
 import type { WindowControls } from '../window/WindowShell'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
@@ -366,8 +366,8 @@ export function Workspace({
     onSignOut()
   }
 
-  const managePlan = (): void => deps.openExternal(ACCOUNT_URL)
-  const manageComputers = (): void => deps.openExternal(COMPUTERS_URL)
+  const managePlan = (): void => deps.openExternal(LINKS.account)
+  const manageComputers = (): void => deps.openExternal(LINKS.computers)
 
   const paletteActions: PaletteAction[] = [
     { id: 'new-task', label: 'New task', hint: 'Ctrl N', icon: 'plus', run: openNewTask },

@@ -7,7 +7,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
-| S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI for D1–D14, G1, G2 against ports/mocks; 64 tests green; PR open, not merged |
+| S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | not started | | |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
@@ -268,30 +268,47 @@ Each session edits only its own row and its own notes block. Status: not started
 - Checklist: still **A1–A6, A8, A9**; A7 stays `[S2, S7]`. The portal endpoint has
   no checklist entry of its own.
 ### S3
-- Renderer lives in `apps/desktop/src/renderer` (React 19 + Vite); the window shell animates
-  open/close on the Mac traffic lights. Three panes: bots 288px, thread, live view/routines.
-  This follows the S3 session brief; `design.md` part B still sketches two panes.
+- Renderer lives in `apps/desktop/src/renderer` (React 19 + Vite); three panes: bots 288px,
+  thread, live view/routines. This follows the S3 session brief; `design.md` part B still
+  sketches two panes.
+- **D11 — UI done, waiting on S9.** Unticked: the real browser → app deep-link hand-off is
+  packaging work. All B3 states render from props (`idle`, `waiting_for_browser`,
+  `email_unverified`, `pairing`, `success`, `browser_failed`, `timed_out`, `device_limit`,
+  `trial_unavailable`, `offline`) plus the device-authorization screen. Pairing codes come
+  from `POST /devices/pairing-codes` via `data/pairing-client.ts` (the frozen
+  `InMemoryPairing` double until S7); `expiresAt` drives expiry, and a failed request offers
+  a retry. `AuthSession` carries no pairing fields and nothing reads them from signup/login;
+  the sign-in screen only hands off to the browser or to the device screen.
+- **G1, G2 — UI done, waiting on S4 and S7.** Unticked: bots still live in the local mock,
+  not durable storage, and tasks run on `InMemoryRuntime`. The create/edit/delete dialogs,
+  bot-limit lock, new-task dialog, standing-instructions editor, live todo list and approval
+  prompts are all built; S4 provides persistence and S7 provides the real runtime client.
+- **D13 — UI done, waiting on S7.** Unticked: banners and locked states render from an
+  `Entitlement` prop (trial, trial-ended, free, bot limit, expired plan, expired lease) and
+  the dev previews exercise them, but the values are mock/fixture. S7 owns the real cached
+  entitlement check.
 - Everything reaches the runtime through `RuntimePort` only. Tasks, approvals and secrets
   use the frozen in-memory ports; bots, threads, routines and live steps are explicitly
   mocked in `data/mock-workspace.ts` until S4/S7 land. No SQLite or local server calls.
-- Auth gate is `signin → device → workspace`, simulated with timers. All B3 states
-  (offline, expired lease, trial, trial ended, free plan, bot limit, empty workspace)
-  render from props and have tests; the dev-only `?preview=<state>` query reaches them
-  (`trial`, `trial-ended`, `free`, `offline`, `lease-expired`, `empty`, `device`,
-  `signin:offline`). There is deliberately no `/dev/states` route.
 - Model keys are write-only: entering a key calls `SecretsPort.set`; the UI never reads
   it back, echoes it, or logs it. Tests assert the secret never appears in the DOM.
-- Account, computers and pairing URLs in `lib/links.ts` are placeholders pending S1/S9.
-  Content-Security-Policy and the Electron preload bridge stay with S6/S9.
+- Placeholder URLs live only in `apps/desktop/src/renderer/config/links.ts` (website,
+  pricing, download, account, computers, pairing). No other renderer module contains an
+  `https://` literal, so S7 (with S1/S9) replaces one file.
+- Window motion (D5) is in-window CSS only: `WindowShell` toggles `data-motion` and
+  `app.css` animates `opacity`/`transform`. The native window is never moved, resized or
+  revealed; `apps/desktop/README.md` records what a window-level version would need from
+  S9. A dev-only "Motion preview" rail replays open and close; it is `import.meta.env.DEV`
+  gated and absent from production builds.
 - D9 moves focus to the top bar, bots, thread and side panel (F6 / Shift+F6). Dialogs keep
   an `autoFocus` field when present, otherwise focus the first control, trap Tab and
   restore focus on close.
 - Performance choice: only the top bar, bot list, thread and one dialog/palette use
   `backdrop-filter`; the side panel uses a solid tint, keeping four blurred surfaces
   (design B2.5).
-- Verified on this machine: `bun run typecheck` (exit 0), `bun run lint` (exit 0, two
-  warnings fixed), `bun run build` (renderer 307 kB JS / 41 kB CSS), `bun run test`
-  **10 files / 64 tests pass**. Vitest runs with `maxWorkers: 2` and a 15 s timeout
+- Verified on this machine: `bun run typecheck` (exit 0), `bun run lint` (exit 0),
+  `bun run build` (renderer 308.73 kB JS / 41.64 kB CSS), `bun run test`
+  **10 files / 69 tests pass**. Vitest runs with `maxWorkers: 2` and a 15 s timeout
   because jsdom environment creation is ~70% of this box's run time; without the cap,
   parallel file workers starve each other into 5 s timeouts.
 ### S4

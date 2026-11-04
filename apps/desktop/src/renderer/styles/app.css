@@ -134,6 +134,45 @@
   }
 }
 
+/* Dev-only replay rail for the window motion (see README). Stripped in production. */
+.dev-rail {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  background: rgba(20, 6, 10, 0.72);
+  box-shadow: var(--glass-shadow);
+  font-size: 0.75rem;
+}
+
+.dev-rail__label {
+  padding: 0 4px;
+  color: var(--text-soft);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dev-rail__button {
+  padding: 4px 10px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 999px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dev-rail__button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* -------------------------------------------------------------- workspace */
 
 .workspace {

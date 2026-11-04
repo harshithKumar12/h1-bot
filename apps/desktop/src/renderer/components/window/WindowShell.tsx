@@ -95,6 +95,27 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
           </button>
         ) : null}
       </div>
+      {import.meta.env.DEV ? (
+        <div className="dev-rail" aria-label="Developer window-motion preview">
+          <span className="dev-rail__label">Motion preview</span>
+          <button
+            type="button"
+            className="dev-rail__button"
+            onClick={() => setMotion('opening')}
+            disabled={motion !== 'idle'}
+          >
+            Replay open animation
+          </button>
+          <button
+            type="button"
+            className="dev-rail__button"
+            onClick={close}
+            disabled={motion !== 'idle'}
+          >
+            Replay close animation
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -16,6 +16,7 @@ import {
   type RoutineRecord,
   type ThreadItem,
 } from './types'
+import { createMockPairingClient, type PairingClient } from './pairing-client'
 
 /**
  * MOCK workspace data.
@@ -38,6 +39,7 @@ export interface DesktopDepsOptions {
   readonly includeBots?: boolean
   readonly plugins?: readonly PluginRecord[]
   readonly openExternal?: (url: string) => void
+  readonly pairing?: PairingClient
 }
 
 const ACCOUNT: AccountRecord = {
@@ -412,6 +414,7 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
     routines: includeBots ? seedRoutines() : [],
     liveSteps: includeBots ? seedLiveSteps() : {},
     plugins: [...(options.plugins ?? [])],
+    pairing: options.pairing ?? createMockPairingClient(),
     now: options.now === undefined ? () => Date.now() : () => now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
   }

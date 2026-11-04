@@ -6,6 +6,7 @@ import type {
   RuntimePort,
   SecretsPort,
 } from '@h1bot/contracts'
+import type { PairingClient } from './pairing-client'
 
 /**
  * Renderer-local view models. Bots, threads, routines and the account are not
@@ -131,6 +132,8 @@ export interface DesktopDeps {
   routines: RoutineRecord[]
   liveSteps: Record<string, LiveStep[]>
   plugins: PluginRecord[]
+  /** Device pairing codes, from `POST /devices/pairing-codes`. */
+  pairing: PairingClient
   /** Injected clock so relative times are deterministic in tests. */
   now: () => number
   /** Opens billing/account pages in the system browser. Desktop never shows prices. */
