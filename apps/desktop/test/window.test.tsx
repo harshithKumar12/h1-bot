@@ -1,0 +1,68 @@
+import { act } from 'react'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { App } from '../src/renderer/App'
+import { makeDeps } from './helpers'
+
+describe('window chrome (D5)', () => {
+  it('minimizes and restores the window', async () => {
+    const deps = await makeDeps()
+    render(<App deps={deps} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize window' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Restore window' }))
+
+    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeInTheDocument()
+  })
+
+  it('toggles maximize and reports the state', async () => {
+    const deps = await makeDeps()
+    render(<App deps={deps} />)
+
+    const maximize = screen.getByRole('button', { name: 'Maximize window' })
+    expect(maximize).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(maximize)
+    expect(screen.getByRole('button', { name: 'Restore window size' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore window size' }))
+    expect(screen.getByRole('button', { name: 'Maximize window' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('animates closed, then reopens where the user left off', async () => {
+    const deps = await makeDeps()
+    vi.useFakeTimers()
+    render(<App deps={deps} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close window' }))
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+
+    expect(screen.getByRole('heading', { name: 'H1Bot is closed' })).toBeInTheDocument()
+    expect(screen.getByText('Your bots and task history stay on this computer.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen window' }))
+    expect(screen.getByRole('heading', { name: /Sign in to keep/ })).toBeInTheDocument()
+  })
+
+  it('cuts straight to the closed state under reduced motion', async () => {
+    const deps = await makeDeps()
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    } as MediaQueryList)
+
+    render(<App deps={deps} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close window' }))
+
+    // No timer advance: the reduced-motion path closes synchronously.
+    expect(screen.getByRole('heading', { name: 'H1Bot is closed' })).toBeInTheDocument()
+  })
+})
