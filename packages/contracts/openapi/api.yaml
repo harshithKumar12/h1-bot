@@ -102,6 +102,23 @@ paths:
                 $ref: '#/components/schemas/Device'
         '409':
           $ref: '#/components/responses/Conflict'
+  /devices/pairing-codes:
+    post:
+      tags: [device]
+      summary: Create a single-use pairing code for a new computer
+      description: >
+        Authenticated. Mints a short-lived, single-use code for the account
+        behind the calling session; the desktop shows it and redeems it with
+        POST /device/pair.
+      responses:
+        '201':
+          description: Pairing code created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingCode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /device/{deviceId}:
     parameters:
       - name: deviceId
@@ -248,6 +265,17 @@ components:
         lastSeenAt:
           type: integer
           format: int64
+    PairingCode:
+      type: object
+      required: [code, expiresAt]
+      properties:
+        code:
+          type: string
+          description: Single-use code, redeemed by POST /device/pair.
+        expiresAt:
+          type: integer
+          format: int64
+          description: Epoch milliseconds after which the code is rejected.
     PairRequest:
       type: object
       required: [code, deviceName]

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { YAML } from 'bun'
 import { describe, expect, test } from 'bun:test'
 import {
   assertTransition,
@@ -9,6 +12,7 @@ import {
   FatalError,
   InMemoryEntitlement,
   InMemoryHarness,
+  InMemoryPairing,
   InMemoryPermission,
   InMemoryRuntime,
   InMemorySecrets,
@@ -16,6 +20,7 @@ import {
   isRetryable,
   makeEvent,
   NeedsApprovalError,
+  POSTGRES_TABLES,
   RetryableError,
   TASK_STATES,
   TASK_TRANSITIONS,
@@ -254,5 +259,81 @@ describe('InMemoryEntitlement', () => {
     const expired = new InMemoryEntitlement({ now: () => 3_000 })
     expired.seed({ ...baseEntitlement, accountId: 'acct_3' })
     expect(await expired.canStartTask('acct_3')).toBe(false)
+  })
+})
+
+describe('table names', () => {
+  test('the control plane has a sessions table', () => {
+    expect(POSTGRES_TABLES).toContain('sessions')
+  })
+})
+
+describe('InMemoryPairing', () => {
+  test('mints a code that expires in the future', async () => {
+    const pairing = new InMemoryPairing({ now: () => 1_000, ttlMs: 60_000 })
+    const { code, expiresAt } = await pairing.create()
+    expect(code).toBeTruthy()
+    expect(expiresAt).toBe(61_000)
+  })
+
+  test('a code is redeemable exactly once', async () => {
+    const pairing = new InMemoryPairing()
+    const { code } = await pairing.create()
+    expect(await pairing.consume(code)).toBe(true)
+    expect(await pairing.consume(code)).toBe(false)
+    expect(await pairing.consume('never-issued')).toBe(false)
+  })
+
+  test('an expired code is rejected', async () => {
+    let now = 1_000
+    const pairing = new InMemoryPairing({ now: () => now, ttlMs: 1_000 })
+    const { code } = await pairing.create()
+    now = 2_001
+    expect(await pairing.consume(code)).toBe(false)
+  })
+
+  test('codes are unique even if the generator repeats', async () => {
+    const pairing = new InMemoryPairing({ generate: () => 'SAME' })
+    const first = await pairing.create()
+    const second = await pairing.create()
+    expect(first.code).not.toBe(second.code)
+    expect(await pairing.consume(first.code)).toBe(true)
+    expect(await pairing.consume(second.code)).toBe(true)
+  })
+})
+
+describe('OpenAPI', () => {
+  const spec = YAML.parse(
+    readFileSync(join(import.meta.dir, '../openapi/api.yaml'), 'utf8'),
+  ) as {
+    paths: Record<string, Record<string, Record<string, unknown>>>
+    components: { schemas: Record<string, Record<string, unknown>> }
+  }
+
+  test('POST /devices/pairing-codes is authenticated and returns a code', () => {
+    const operation = spec.paths['/devices/pairing-codes']?.post
+    expect(operation).toBeDefined()
+    // No `security: []` override, so the document-wide bearerAuth applies.
+    expect(operation?.security).toBeUndefined()
+
+    const created = (operation?.responses ?? {}) as Record<string, Record<string, unknown>>
+    const content = (created['201']?.content ?? {}) as Record<string, Record<string, unknown>>
+    const schema = content['application/json']?.schema as { $ref: string } | undefined
+    expect(schema?.$ref).toBe('#/components/schemas/PairingCode')
+  })
+
+  test('PairingCode requires exactly code and expiresAt', () => {
+    const schema = spec.components.schemas.PairingCode
+    expect(schema?.required).toEqual(['code', 'expiresAt'])
+    const properties = schema?.properties as Record<string, unknown>
+    expect(Object.keys(properties)).toHaveLength(2)
+    expect(properties).toHaveProperty('code')
+    expect(properties).toHaveProperty('expiresAt')
+  })
+
+  test('AuthSession still carries no pairingCode', () => {
+    const schema = spec.components.schemas.AuthSession
+    expect(schema?.required).toEqual(['accountId', 'accessToken', 'refreshToken'])
+    expect(schema?.properties).not.toHaveProperty('pairingCode')
   })
 })

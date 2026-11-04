@@ -21,6 +21,7 @@ export type SqliteTable = (typeof SQLITE_TABLES)[number]
 export const POSTGRES_TABLES = [
   'accounts',
   'devices',
+  'sessions',
   'entitlements',
   'subscriptions',
   'webhook_events',
