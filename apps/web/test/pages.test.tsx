@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { PricingPage } from '../src/pages/PricingPage'
+import { DownloadPage } from '../src/pages/DownloadPage'
+import { DevicePage } from '../src/pages/DevicePage'
+import { AccountPage } from '../src/pages/AccountPage'
+import { BillingPage } from '../src/pages/BillingPage'
+import { SignUpPage } from '../src/pages/SignUpPage'
+import { NotFoundPage } from '../src/pages/NotFoundPage'
+import { api } from '../src/api'
+import { setSession } from '../src/session'
+
+/** Flushes the promise chains the pages start in effects and on submit. */
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve()
+  })
+}
+
+beforeEach(() => {
+  setSession(null)
+  window.location.hash = ''
+})
+
+afterEach(cleanup)
+
+describe('pricing page (W6)', () => {
+  test('shows the three PRD plans, in dollars', () => {
+    render(<PricingPage />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Simple plans, your own model key.',
+    )
+    expect(screen.getAllByText('$299').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('$2,599').length).toBeGreaterThan(0)
+    expect(screen.getByText('Up to 2 bots')).toBeTruthy()
+    expect(screen.getAllByText('Up to 10 bots').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Up to 50 bots').length).toBeGreaterThan(0)
+  })
+
+  test('states the trial length the PRD sets, not the stale 7 days', () => {
+    render(<PricingPage />)
+    expect(screen.getByRole('heading', { name: /try it for 10 days/i })).toBeTruthy()
+    expect(screen.queryByText(/7 days/i)).toBeNull()
+  })
+
+  test('every trial link points at sign-up', () => {
+    render(<PricingPage />)
+    const links = screen.getAllByRole('link', { name: /start free trial/i })
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) expect(link.getAttribute('href')).toBe('#/signup')
+  })
+
+  test('offers exactly the three plans and no per-seat pricing', () => {
+    render(<PricingPage />)
+    expect(screen.queryByText(/per seat/i)).toBeNull()
+    expect(screen.queryByText(/contact sales/i)).toBeNull()
+    for (const name of ['Free', 'Monthly', 'Yearly']) {
+      expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy()
+    }
+  })
+})
+
+describe('download page (W3)', () => {
+  test('offers both installers and marks the detected one', () => {
+    render(<DownloadPage />)
+    expect(screen.getByRole('heading', { name: 'Windows' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'macOS' })).toBeTruthy()
+    // At most one card is marked as this computer: a wrong guess hides nothing.
+    expect(screen.queryAllByText('Your computer').length).toBeLessThanOrEqual(1)
+  })
+
+  test('links nothing until the control plane publishes a release', async () => {
+    render(<DownloadPage />)
+    await settle()
+
+    expect(screen.getAllByText(/First build not published yet/i)).toHaveLength(2)
+    const buttons = screen.getAllByRole('button', { name: /not available yet/i })
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) expect(button.hasAttribute('disabled')).toBe(true)
+    expect(screen.queryByRole('link', { name: /download the \./i })).toBeNull()
+  })
+
+  test('explains the post-download path instead of claiming a live release', () => {
+    render(<DownloadPage />)
+    expect(screen.getByRole('heading', { name: /installer appears here/i })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /what happens after downloading/i })).toBeTruthy()
+  })
+})
+
+describe('device authorization (W7)', () => {
+  test('a signed-out visitor with a code is asked to sign in first', () => {
+    render(<DevicePage code="ABCD-1234" />)
+    expect(screen.getByRole('heading', { name: /sign in to authorize/i })).toBeTruthy()
+    expect(screen.getByLabelText('Email')).toBeTruthy()
+    expect(screen.getByLabelText('Password')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /authorize this computer/i })).toBeNull()
+  })
+
+  test('without a code it asks for the code the app shows', () => {
+    render(<DevicePage />)
+    expect(screen.getByRole('heading', { name: /enter the pairing code/i })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: 'AB' } })
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+    expect(screen.getByText('Enter the code shown in the app.')).toBeTruthy()
+    expect(window.location.hash).toBe('')
+  })
+
+  test('a valid code moves to the device route', () => {
+    render(<DevicePage />)
+    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: 'WXYZ-9876' } })
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+    expect(window.location.hash).toBe('#/device/WXYZ-9876')
+  })
+
+  test('never offers to start or resume a task', () => {
+    render(<DevicePage code="ABCD-1234" />)
+    expect(screen.queryByRole('button', { name: /start|run|resume|execute/i })).toBeNull()
+  })
+})
+
+describe('account and billing signed out (W5)', () => {
+  test('the account page asks for a sign-in instead of showing an empty shell', () => {
+    render(<AccountPage />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Your account.')
+    const signIn = screen.getAllByRole('link', { name: 'Sign in' })
+    expect(signIn.length).toBeGreaterThan(0)
+    for (const link of signIn) expect(link.getAttribute('href')).toBe('#/signin')
+    expect(screen.getByRole('link', { name: 'Start free trial' }).getAttribute('href')).toBe(
+      '#/signup',
+    )
+  })
+
+  test('the billing page does the same and points at the plans', () => {
+    render(<BillingPage />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Billing.')
+    const signIn = screen.getAllByRole('link', { name: 'Sign in' })
+    expect(signIn.length).toBeGreaterThan(0)
+    for (const link of signIn) expect(link.getAttribute('href')).toBe('#/signin')
+    expect(screen.getByRole('link', { name: 'See the plans' }).getAttribute('href')).toBe(
+      '#/pricing',
+    )
+  })
+})
+
+describe('account page signed in (W5)', () => {
+  test('shows the trial, the Free allowance and the computer list', async () => {
+    const session = await api.signup({ email: 'pages-account@example.com', password: 'password123' })
+    setSession(session)
+
+    render(<AccountPage />)
+    await settle()
+
+    expect(screen.getByText('Trial')).toBeTruthy()
+    expect(screen.getByText('0 of 2 used')).toBeTruthy()
+    expect(screen.getByText(/no computers yet/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+    // The site has no controls for bots or tasks, only for the account.
+    expect(screen.queryByRole('button', { name: /new bot|start task|run task/i })).toBeNull()
+  })
+})
+
+describe('sign-up (W5)', () => {
+  test('validates the form before calling the API', () => {
+    render(<SignUpPage />)
+    fireEvent.click(screen.getByRole('button', { name: /create account and start trial/i }))
+    expect(screen.getByText('Enter a valid email address.')).toBeTruthy()
+    expect(screen.getByText('Use at least 8 characters.')).toBeTruthy()
+    expect(window.location.hash).toBe('')
+  })
+
+  test('creates the account and lands on the account page', async () => {
+    render(<SignUpPage />)
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'pages-signup@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'a long password' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /create account and start trial/i }))
+    await settle()
+
+    expect(window.location.hash).toBe('#/account')
+  })
+
+  test('surfaces a duplicate email from the control plane', async () => {
+    await api.signup({ email: 'pages-dupe@example.com', password: 'password123' })
+    render(<SignUpPage />)
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'pages-dupe@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } })
+    fireEvent.click(screen.getByRole('button', { name: /create account and start trial/i }))
+    await settle()
+
+    expect(screen.getByRole('alert').textContent).toContain('already exists')
+  })
+})
+
+describe('not found page', () => {
+  test('sends the visitor back to known pages', () => {
+    render(<NotFoundPage />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('That page is not here.')
+    expect(screen.getByRole('link', { name: /home page/i }).getAttribute('href')).toBe('#/')
+  })
+})

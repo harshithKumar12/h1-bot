@@ -1,0 +1,71 @@
+import { useEffect } from 'react'
+import { useRoute } from './hooks/useRoute'
+import type { Route } from './router'
+import { HomePage } from './pages/HomePage'
+import { ProductPage } from './pages/ProductPage'
+import { HowItWorksPage } from './pages/HowItWorksPage'
+import { PricingPage } from './pages/PricingPage'
+import { DownloadPage } from './pages/DownloadPage'
+import { DownloadedPage } from './pages/DownloadedPage'
+import { DocsPage } from './pages/DocsPage'
+import { SignInPage } from './pages/SignInPage'
+import { SignUpPage } from './pages/SignUpPage'
+import { AccountPage } from './pages/AccountPage'
+import { BillingPage } from './pages/BillingPage'
+import { DevicePage } from './pages/DevicePage'
+import { NotFoundPage } from './pages/NotFoundPage'
+
+function renderRoute(route: Route) {
+  switch (route.name) {
+    case 'home':
+      return <HomePage />
+    case 'product':
+      return <ProductPage />
+    case 'how-it-works':
+      return <HowItWorksPage />
+    case 'pricing':
+      return <PricingPage />
+    case 'download':
+      return <DownloadPage />
+    case 'downloaded':
+      return <DownloadedPage />
+    case 'docs':
+      return <DocsPage />
+    case 'signin':
+      return <SignInPage />
+    case 'signup':
+      return <SignUpPage />
+    case 'account':
+      return <AccountPage />
+    case 'billing':
+      return <BillingPage />
+    case 'device':
+      return <DevicePage {...(route.params.code ? { code: route.params.code } : {})} />
+    case 'not-found':
+      return <NotFoundPage />
+  }
+}
+
+/**
+ * The whole website. Hash routing keeps the static build hostable anywhere, and
+ * there is no task-execution route because the public site never runs tasks
+ * (ARCHITECTURE §1, CHECKLIST W8).
+ */
+export function App() {
+  const route = useRoute()
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [route.path])
+
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <main id="main" key={route.name + route.path}>
+        {renderRoute(route)}
+      </main>
+    </>
+  )
+}
