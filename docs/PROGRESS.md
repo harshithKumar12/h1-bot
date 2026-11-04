@@ -7,10 +7,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
-| S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
-| S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
-| S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
-| S6 | Safety, secrets, local API guard | 1 | s6-safety | in progress | 2026-11-05 | P1–P15 ticked; R10 workspace side done (wiring waits on S4); PR open, not merged |
+| S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI for D1–D14, G1, G2 against ports/mocks; 64 tests green; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | not started | | |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
@@ -271,6 +268,32 @@ Each session edits only its own row and its own notes block. Status: not started
 - Checklist: still **A1–A6, A8, A9**; A7 stays `[S2, S7]`. The portal endpoint has
   no checklist entry of its own.
 ### S3
+- Renderer lives in `apps/desktop/src/renderer` (React 19 + Vite); the window shell animates
+  open/close on the Mac traffic lights. Three panes: bots 288px, thread, live view/routines.
+  This follows the S3 session brief; `design.md` part B still sketches two panes.
+- Everything reaches the runtime through `RuntimePort` only. Tasks, approvals and secrets
+  use the frozen in-memory ports; bots, threads, routines and live steps are explicitly
+  mocked in `data/mock-workspace.ts` until S4/S7 land. No SQLite or local server calls.
+- Auth gate is `signin → device → workspace`, simulated with timers. All B3 states
+  (offline, expired lease, trial, trial ended, free plan, bot limit, empty workspace)
+  render from props and have tests; the dev-only `?preview=<state>` query reaches them
+  (`trial`, `trial-ended`, `free`, `offline`, `lease-expired`, `empty`, `device`,
+  `signin:offline`). There is deliberately no `/dev/states` route.
+- Model keys are write-only: entering a key calls `SecretsPort.set`; the UI never reads
+  it back, echoes it, or logs it. Tests assert the secret never appears in the DOM.
+- Account, computers and pairing URLs in `lib/links.ts` are placeholders pending S1/S9.
+  Content-Security-Policy and the Electron preload bridge stay with S6/S9.
+- D9 moves focus to the top bar, bots, thread and side panel (F6 / Shift+F6). Dialogs keep
+  an `autoFocus` field when present, otherwise focus the first control, trap Tab and
+  restore focus on close.
+- Performance choice: only the top bar, bot list, thread and one dialog/palette use
+  `backdrop-filter`; the side panel uses a solid tint, keeping four blurred surfaces
+  (design B2.5).
+- Verified on this machine: `bun run typecheck` (exit 0), `bun run lint` (exit 0, two
+  warnings fixed), `bun run build` (renderer 307 kB JS / 41 kB CSS), `bun run test`
+  **10 files / 64 tests pass**. Vitest runs with `maxWorkers: 2` and a 15 s timeout
+  because jsdom environment creation is ~70% of this box's run time; without the cap,
+  parallel file workers starve each other into 5 s timeouts.
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;
   a local ambient declaration covers the driver because registry access was offline).
