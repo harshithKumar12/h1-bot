@@ -81,12 +81,12 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [ ] R14 Database migration safety (backup, forward-only, verify) [S4]
 
 ## Harness and model
-- [ ] H1 Thin adapter over vendored OpenCode, no rewrite [S5]
-- [ ] H2 Bring-your-own key, one provider path first [S5]
-- [ ] H3 DeepSeek V4.1 Flash via OpenAI-compatible endpoint, tool calling verified [S5]
-- [ ] H4 Streaming events from harness into the event envelope [S5]
-- [ ] H5 Tool execution routed through the permission engine [S5, S6]
-- [ ] H6 Provider switch point kept open for more providers [S5]
+- [x] H1 Thin adapter over vendored OpenCode, no rewrite [S5]
+- [x] H2 Bring-your-own key, one provider path first [S5]
+- [x] H3 DeepSeek V4.1 Flash via OpenAI-compatible endpoint, tool calling verified [S5]
+- [x] H4 Streaming events from harness into the event envelope [S5]
+- [x] H5 Tool execution routed through the permission engine [S5, S6]
+- [x] H6 Provider switch point kept open for more providers [S5]
 - [ ] H7 UI, backend and harness connected end to end [S7]
 
 ## Safety and security
