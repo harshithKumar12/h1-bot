@@ -7,6 +7,12 @@ export interface CheckoutSession {
   readonly expiresAt: number
 }
 
+/** What POST /billing/portal-sessions returns. */
+export interface PortalSession {
+  readonly url: string
+  readonly expiresAt: number
+}
+
 export interface CheckoutOptions {
   /** Clock, in epoch milliseconds. Defaults to `Date.now`. */
   readonly now?: () => number
@@ -17,8 +23,9 @@ export interface CheckoutOptions {
 }
 
 /**
- * In-memory double for the checkout-session endpoint. It mints a place to send
- * the browser; it never talks to the payment provider.
+ * In-memory double for the hosted billing operations: checkout sessions and the
+ * payment provider's portal. It mints places to send the browser; it never
+ * talks to the provider.
  */
 export class InMemoryCheckout {
   private readonly now: () => number
@@ -36,6 +43,14 @@ export class InMemoryCheckout {
     this.sequence += 1
     return {
       url: `${this.baseUrl}/checkout/${plan}-${this.sequence}`,
+      expiresAt: this.now() + this.ttlMs,
+    }
+  }
+
+  async createPortal(): Promise<PortalSession> {
+    this.sequence += 1
+    return {
+      url: `${this.baseUrl}/portal/${this.sequence}`,
       expiresAt: this.now() + this.ttlMs,
     }
   }

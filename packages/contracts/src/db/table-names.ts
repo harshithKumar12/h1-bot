@@ -22,6 +22,7 @@ export const POSTGRES_TABLES = [
   'accounts',
   'devices',
   'sessions',
+  'pairing_codes',
   'entitlements',
   'subscriptions',
   'webhook_events',

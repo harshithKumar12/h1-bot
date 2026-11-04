@@ -135,6 +135,8 @@ paths:
                 $ref: '#/components/schemas/Device'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /devices/pairing-codes:
     post:
       tags: [device]
@@ -152,6 +154,8 @@ paths:
                 $ref: '#/components/schemas/PairingCode'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /device/{deviceId}:
     parameters:
       - name: deviceId
@@ -227,6 +231,23 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /billing/portal-sessions:
+    post:
+      tags: [billing]
+      summary: Open the payment provider's hosted billing portal
+      description: >
+        Authenticated. Returns a hosted portal URL where the account holder can
+        change plan, cancel renewal or update payment details. The desktop and
+        website never render payment forms.
+      responses:
+        '201':
+          description: Portal session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /downloads:
     get:
       tags: [downloads]
@@ -270,6 +291,20 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
+    TooManyRequests:
+      description: Rate limited; retry after the Retry-After interval
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: rate_limited
+            message: Too many requests
   schemas:
     SignupRequest:
       type: object
@@ -416,6 +451,17 @@ components:
           type: integer
           format: int64
           description: Epoch milliseconds after which the hosted checkout expires.
+    PortalSession:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+        expiresAt:
+          type: integer
+          format: int64
+          description: Epoch milliseconds after which the hosted portal link expires.
     BillingWebhookEvent:
       type: object
       required: [id, type, provider]

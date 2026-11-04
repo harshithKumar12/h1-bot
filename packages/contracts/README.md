@@ -20,8 +20,9 @@ use a local mock until S0 lands it.
   `POST /devices/pairing-codes`.
 - **Account profile** — `AccountProfile` shape and the `InMemoryAccountProfile` double
   for `GET` / `PATCH /account`.
-- **Checkout sessions** — `CheckoutSession` shape and the `InMemoryCheckout` double for
-  `POST /billing/checkout-sessions`.
+- **Billing sessions** — `CheckoutSession` / `PortalSession` shapes and the
+  `InMemoryCheckout` double for `POST /billing/checkout-sessions` and
+  `POST /billing/portal-sessions`.
 - **OpenAPI** for `apps/api` — `openapi/api.yaml`.
 - **Table names** — SQLite (desktop) and Postgres (server) identifiers.
 - **In-memory mocks** for every port, so sessions ship in parallel without waiting.

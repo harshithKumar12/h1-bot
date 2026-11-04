@@ -265,8 +265,9 @@ describe('InMemoryEntitlement', () => {
 })
 
 describe('table names', () => {
-  test('the control plane has a sessions table', () => {
+  test('the control plane has session and pairing-code tables', () => {
     expect(POSTGRES_TABLES).toContain('sessions')
+    expect(POSTGRES_TABLES).toContain('pairing_codes')
   })
 })
 
@@ -320,6 +321,13 @@ describe('InMemoryCheckout', () => {
     expect(yearly.url).toContain('yearly')
     expect(monthly.url).not.toBe(yearly.url)
   })
+
+  test('mints a hosted portal session', async () => {
+    const checkout = new InMemoryCheckout({ now: () => 1_000, ttlMs: 60_000 })
+    const portal = await checkout.createPortal()
+    expect(portal.url).toContain('/portal/')
+    expect(portal.expiresAt).toBe(61_000)
+  })
 })
 
 describe('InMemoryAccountProfile', () => {
@@ -346,7 +354,10 @@ describe('OpenAPI', () => {
     readFileSync(join(import.meta.dir, '../openapi/api.yaml'), 'utf8'),
   ) as {
     paths: Record<string, Record<string, Record<string, unknown>>>
-    components: { schemas: Record<string, Record<string, unknown>> }
+    components: {
+      responses: Record<string, Record<string, unknown>>
+      schemas: Record<string, Record<string, unknown>>
+    }
   }
 
   test('POST /devices/pairing-codes is authenticated and returns a code', () => {
@@ -368,6 +379,26 @@ describe('OpenAPI', () => {
     expect(Object.keys(properties)).toHaveLength(2)
     expect(properties).toHaveProperty('code')
     expect(properties).toHaveProperty('expiresAt')
+  })
+
+  test('both pairing operations document 429 with Retry-After', () => {
+    const tooMany = spec.components.responses.TooManyRequests
+    expect(tooMany).toBeDefined()
+    expect((tooMany?.headers ?? {}) as Record<string, unknown>).toHaveProperty('Retry-After')
+
+    const content = (tooMany?.content ?? {}) as Record<string, Record<string, unknown>>
+    const schema = content['application/json']?.schema as { $ref: string } | undefined
+    expect(schema?.$ref).toBe('#/components/schemas/ApiError')
+    const example = content['application/json']?.example as { code?: string } | undefined
+    expect(example?.code).toBe('rate_limited')
+
+    for (const path of ['/devices/pairing-codes', '/device/pair']) {
+      const responses = (spec.paths[path]?.post?.responses ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >
+      expect(responses['429']?.$ref).toBe('#/components/responses/TooManyRequests')
+    }
   })
 
   test('AuthSession still carries no pairingCode', () => {
@@ -404,6 +435,28 @@ describe('OpenAPI', () => {
 
   test('CheckoutSession requires url and expiresAt', () => {
     const schema = spec.components.schemas.CheckoutSession
+    expect(schema?.required).toEqual(['url', 'expiresAt'])
+    const properties = (schema?.properties ?? {}) as Record<string, unknown>
+    expect(Object.keys(properties)).toHaveLength(2)
+    expect(properties).toHaveProperty('url')
+    expect(properties).toHaveProperty('expiresAt')
+  })
+
+  test('POST /billing/portal-sessions is authenticated and returns a session', () => {
+    const operation = spec.paths['/billing/portal-sessions']?.post
+    expect(operation).toBeDefined()
+    // No `security: []` override, so the document-wide bearerAuth applies.
+    expect(operation?.security).toBeUndefined()
+    expect(operation?.requestBody).toBeUndefined()
+
+    const created = (operation?.responses ?? {}) as Record<string, Record<string, unknown>>
+    const content = (created['201']?.content ?? {}) as Record<string, Record<string, unknown>>
+    const schema = content['application/json']?.schema as { $ref: string } | undefined
+    expect(schema?.$ref).toBe('#/components/schemas/PortalSession')
+  })
+
+  test('PortalSession requires url and expiresAt', () => {
+    const schema = spec.components.schemas.PortalSession
     expect(schema?.required).toEqual(['url', 'expiresAt'])
     const properties = (schema?.properties ?? {}) as Record<string, unknown>
     expect(Object.keys(properties)).toHaveLength(2)
