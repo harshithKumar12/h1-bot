@@ -8,7 +8,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S1 | Website | 1 | s1-web | not started | | |
 | S2 | Control-plane API | 1 | s2-api | not started | | |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
-| S4 | Durable runtime | 1 | s4-runtime | not started | | |
+| S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
 | S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
 | S6 | Safety, secrets, local API guard | 1 | s6-safety | in progress | 2026-11-05 | P1–P15 ticked; R10 workspace side done (wiring waits on S4); PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
@@ -61,6 +61,44 @@ Each session edits only its own row and its own notes block. Status: not started
 ### S2
 ### S3
 ### S4
+- Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;
+  a local ambient declaration covers the driver because registry access was offline).
+  Every table uses the frozen contract names: `bots`, `tasks`, `steps`,
+  `checkpoints`, `events`, `approvals`, `settings`, `migrations`.
+- `DurableRuntime` implements the task state machine (R1) with guarded transitions,
+  bot CRUD with soft delete (G1/G2/G5), a todo-list driver that keeps adding work
+  until the list is done (G10), `runTask`/`runAll` with in-process deduplication and
+  `maxConcurrency` (G3/G7), and `getProgress`/`history`/`subscribe` for live and
+  stored execution state (G8).
+- Durability: a `before` and `after` checkpoint per step with bounded workspace
+  snapshots (R2); `recoverInterrupted()` reclaims dead leases and reports resumable
+  tasks (R3/R13); retries honour `maxStepAttempts`/`maxAttempts` with backoff (R4);
+  step/task deadlines (R5); `cancel`/`pause` (R6); one step row per todo and a
+  per-todo idempotency key so a crash cannot repeat committed tool effects (R7/R8);
+  `retryable`/`needs_approval`/`fatal` classification with durable approvals (R9);
+  `revert` from a checkpoint while no run is active (R10); `host:pid:random`
+  leases with heartbeat and dead-PID reclaim (R12/R13).
+- `SecretRedactor` pulls values only from `SecretsPort`, keeps them in memory, and
+  redacts event payloads, task errors and step errors before persistence. No key is
+  written to SQLite or included in diagnostics (P15 input).
+- Migrations (`src/migrations.ts`): two real forward-only migrations, checksummed
+  prefix validation, `VACUUM INTO` backup before upgrading an existing database, an
+  integrity/table/`user_version` `verify()`, and a refusal to migrate when the
+  backup is missing or the history is newer/tampered (R14).
+- Tests: 43 Bun tests in 9 files (`state`, `bots`, `runner`, `lease`, `revert`,
+  `migrations`, `tool`, `crash`, `smoke`). `test/crash.test.ts` spawns a real child
+  process that kills itself with SIGKILL mid-step after committing a tool effect; the
+  parent proves resumption from the checkpoint, `attempts = 2` on the second step,
+  no replay of the effect, and the first todo is not re-run. The `tool` tests cover
+  cached idempotent results, deny-without-harness-call, the ask/approve path, and
+  secret redaction of stored step errors.
+- Verified on this box: `bun run typecheck` clean, `bun x oxlint src test` clean,
+  `bun test` 43 pass / 0 fail. Root `bun run check` was not run: the package only
+  declares `@h1bot/contracts` and does not touch root config.
+- Boundaries for the other sessions: S3 renders progress; S2/S7 compute entitlement
+  (`createBot(input, { maxBots })` enforces it); S6 supplies the permission policy
+  and workspace sandbox; S7 owns the loopback server and single-instance lock. The
+  runtime exposes the hooks those sessions call and never reaches around the ports.
 ### S5
 - `packages/harness-adapter` is the only code that touches the vendored tree. One
   embedded `@h1bot/sdk` host per run (`:memory:` DB), loaded lazily by URL so `tsc`
