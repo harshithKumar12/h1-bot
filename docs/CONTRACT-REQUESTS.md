@@ -19,3 +19,38 @@ Template:
 ```
 
 ---
+
+## Add `sessions` to `POSTGRES_TABLES`
+
+- **Requested by:** S2
+- **Date:** 2026-11-04
+- **Contract:** `POSTGRES_TABLES` in `packages/contracts/src/db/table-names.ts`
+- **Change:** add `sessions` (server-side auth sessions) to the list.
+- **Why:** `POST /logout` must invalidate exactly the current session. Access
+  tokens are session-bound, so the server needs a session row (account, refresh
+  token hash, expiry, revoked-at). Revoking every token for an account on logout
+  would sign the user out of every device — not what the contract says.
+- **Current workaround:** the table is created by
+  `apps/api/src/adapters/postgres/migrations/001_init.sql` as `sessions`; no
+  duplicate or temporary name is used, so landing the contract change is a
+  one-line edit for S0.
+- **Breaking?** No. Additive to a constant table list; no existing table is renamed.
+
+## `AuthSession`: pairing code for the device flow
+
+- **Requested by:** S2
+- **Date:** 2026-11-04
+- **Contract:** OpenAPI `AuthSession` (or a new `POST /device/pairing-code` operation)
+- **Change:** add optional `pairingCode` (`string`) and `pairingCodeExpiresAt`
+  (`int64`, epoch ms) to `AuthSession`; alternatively add an authenticated
+  operation that mints a short-lived pairing code.
+- **Why:** `POST /device/pair` requires `PairRequest.code`, but nothing in the
+  contract issues that code. The endpoint is bearer-authenticated, so the code is
+  generated right after sign-in/login and exchanged by the desktop.
+- **Current workaround:** `POST /account/signup` and `POST /account/login` return
+  the two extra fields (OpenAPI 3.1 allows additional properties). They are HMAC
+  signed, account-bound and expire after 10 minutes; only a code matching the
+  bearer account is accepted.
+- **Breaking?** No. Additive optional fields; no client is required to read them.
+
+---

@@ -6,7 +6,7 @@ Each session edits only its own row and its own notes block. Status: not started
 |---|---|---|---|---|---|---|
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | not started | | |
-| S2 | Control-plane API | 1 | s2-api | not started | | |
+| S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 implemented on Postgres with forward-only migrations; 58 tests, including the real schema + store against embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
 | S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
@@ -59,6 +59,59 @@ Each session edits only its own row and its own notes block. Status: not started
   10 bots" copy is S1's to reconcile.
 ### S1
 ### S2
+- Implemented the frozen OpenAPI in `apps/api` with no HTTP framework: routes are
+  thin handlers over `createApi({ store, payment, config })`, so the whole surface
+  is tested in-process (`api.handle(new Request(...))`) without a socket.
+- A1/A4 accounts and sessions: scrypt password hashes (Node built-in), HMAC-signed
+  access tokens bound to a session row, opaque refresh tokens stored as SHA-256
+  hashes only. Signup starts the 10-day trial in the same transaction. Login
+  spends comparable time on unknown emails. Logout revokes exactly one session;
+  the old access token immediately returns 401.
+- A2 devices: bearer + short-lived, account-bound pairing code → device row;
+  list returns active devices only; revoke is 404 for another account or an
+  already-revoked device; plan device limit and duplicate names are 409.
+- A3/A6 entitlements: limits and feature flags are derived from
+  `PLAN_CATALOG` at read time (trial 10 days / Free 2, Monthly 299 / 10,
+  Yearly 2599 / 50) so they cannot drift from the contract. Billing events
+  activate/renew/cancel/expire; `botsUsed` is the stored mirror (see questions).
+- A7 expiry is computed from the clock on every read (`effectiveStatus`), so a
+  lapsed trial or period reports `expired` with no cron job. The server keeps all
+  rows and the endpoint keeps returning `200`; `canCreateBot`/`canStartTask`
+  from the contract block new work. The API has no bots/tasks endpoints (not in
+  the contract), so S4/S7 apply those helpers locally with the returned
+  entitlement; tests cover both paths.
+- A5 billing: `PaymentProviderPort` (`verifySignature` + `parseEvent`) with a
+  registry in `adapters/payment`; the shipped adapter is `FakePaymentProvider`
+  (HMAC-SHA256 over the raw body). Signature is checked before parsing; provider
+  must match the adapter; the event id is claimed in `webhook_events` in the same
+  transaction that applies the change, so replays are no-ops and a failed apply
+  is retryable. Lifecycle events that arrive before activation are accepted as
+  no-ops; `payment.failed` is recorded without revoking access.
+- A8 schema/migrations: `001_init.sql` creates `accounts`, `sessions`, `devices`,
+  `entitlements`, `subscriptions`, `webhook_events` with FKs, checks and indexes.
+  The runner records `(id, checksum, applied_at)`, applies each file in its own
+  transaction, and refuses edited, deleted or back-filled files. `bun run migrate`.
+- A9 downloads: signed, expiring URLs for `.exe`/`.dmg` built from
+  `H1BOT_DOWNLOAD_*` config; `verifyDownloadSignature` is exported for the file
+  host. No provider or artifact is hardcoded.
+- Tests: 57 pass + 1 opt-in skip (A1–A9, HTTP surface, tokens, passwords,
+  migrations). `test/postgres-store.test.ts` runs the real migration SQL and the
+  whole shared store suite against embedded Postgres (PGlite) in CI. The same
+  suite runs against a live server with `H1BOT_TEST_DATABASE_URL`.
+- Two contract requests filed: `sessions` in `POSTGRES_TABLES` (logout must
+  revoke one session) and `pairingCode`/`pairingCodeExpiresAt` on `AuthSession`
+  (the contract has no endpoint that mints the `PairRequest.code`).
+- Assumptions/questions for S0/S1/S4/S7: (1) bots are local-only, so `botsUsed`
+  reports the stored mirror (0) until a reporting path exists; (2) trial expiry
+  reports `plan: trial`, `status: expired` and does not silently fall back to
+  Free — PRD still lists Free as an open post-trial question; (3) trial bot limit
+  follows `PLAN_CATALOG` (2), not design.md's older "10 bots" copy; (4) email
+  verification is not in the contract, so signup activates immediately;
+  (5) refresh tokens are minted but no refresh endpoint exists in the contract.
+- Verified: `bun run typecheck`, `bun run lint`, `bun test` green in
+  `apps/api`. Postgres was not available as a server on this machine; the
+  embedded-Postgres run is the substitute, and `H1BOT_TEST_DATABASE_URL` is the
+  hook for Q6.
 ### S3
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;
