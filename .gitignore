@@ -1,0 +1,39 @@
+# Build output
+dist/
+build/
+out/
+
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Vendoring / scratch
+.upstream-opencode/
+.vendor-tmp/
+.kit-backup/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.zed/
+.idea/
+
+# Logs / coverage
+*.log
+coverage/
+.turbo/
+
+# Local runtime data (SQLite lives in the user profile at runtime, never in-repo)
+*.sqlite
+*.sqlite3
+*.db

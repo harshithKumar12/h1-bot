@@ -1,0 +1,24 @@
+{
+  "name": "@h1bot/safety",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Permission engine in front of every tool call, bounded workspace, human-approval gate, OS-backed SecretsPort (Windows Credential Manager / macOS Keychain), redaction, and the local API guard (per-launch token, host allow-list, origin + fetch-metadata checks, CSP, frame protection).",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "lint": "oxlint src test"
+  },
+  "h1bot": {
+    "owner": "S6",
+    "items": "P1–P15, R10 (workspace side)"
+  }
+}

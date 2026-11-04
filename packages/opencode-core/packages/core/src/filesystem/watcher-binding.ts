@@ -1,0 +1,14 @@
+import { createRequire } from "node:module"
+
+declare const H1BOT_LIBC: string | undefined
+
+// Lazy: on workerd import.meta.url is undefined and the watcher is never
+// loaded, so createRequire must not run at module scope.
+export default function load() {
+  const require = createRequire(import.meta.url)
+  const libc = typeof H1BOT_LIBC === "undefined" ? undefined : H1BOT_LIBC
+  return require(
+    process.env.H1BOT_PARCEL_WATCHER_PATH ??
+      `@parcel/watcher-${process.platform}-${process.arch}${process.platform === "linux" ? `-${libc || "glibc"}` : ""}`,
+  )
+}

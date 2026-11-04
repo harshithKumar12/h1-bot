@@ -1,0 +1,336 @@
+openapi: 3.1.0
+info:
+  title: H1BOT Control Plane API
+  version: 0.0.0
+  description: >
+    Accounts, device pairing, entitlements, logout, billing webhooks and
+    download links. The website never executes tasks; this API is auth and
+    licensing only. Owner of the implementation: S2.
+servers:
+  - url: https://api.h1bot.local
+    description: placeholder origin (configured per environment)
+security:
+  - bearerAuth: []
+tags:
+  - name: account
+  - name: device
+  - name: entitlement
+  - name: logout
+  - name: billing
+  - name: downloads
+paths:
+  /account/signup:
+    post:
+      tags: [account]
+      summary: Create an account and start the trial
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+      responses:
+        '201':
+          description: Account created and trial started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /account/login:
+    post:
+      tags: [account]
+      summary: Log in and obtain a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /logout:
+    post:
+      tags: [logout]
+      summary: Invalidate the current session
+      responses:
+        '204':
+          description: Logged out
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /device:
+    get:
+      tags: [device]
+      summary: List paired devices
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /device/pair:
+    post:
+      tags: [device]
+      summary: Pair a new computer (authorization-code exchange)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairRequest'
+      responses:
+        '200':
+          description: Paired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /device/{deviceId}:
+    parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      tags: [device]
+      summary: Revoke a paired device
+      responses:
+        '204':
+          description: Revoked
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /entitlement:
+    get:
+      tags: [entitlement]
+      summary: Current plan, bot limit, trial and expiry state
+      responses:
+        '200':
+          description: Entitlement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entitlement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /billing-webhook:
+    post:
+      tags: [billing]
+      summary: Payment-provider webhook (signature-checked, idempotent)
+      security: []
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingWebhookEvent'
+      responses:
+        '200':
+          description: Accepted (idempotent)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /downloads:
+    get:
+      tags: [downloads]
+      summary: Signed download links for .dmg and .exe
+      security: []
+      responses:
+        '200':
+          description: Download links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Downloads'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Conflict:
+      description: Conflict (already exists / limit reached)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    SignupRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    AuthSession:
+      type: object
+      required: [accountId, accessToken, refreshToken]
+      properties:
+        accountId:
+          type: string
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresAt:
+          type: integer
+          format: int64
+    Plan:
+      type: string
+      enum: [trial, free, monthly, yearly]
+    Device:
+      type: object
+      required: [id, name, createdAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        platform:
+          type: string
+          enum: [windows, macos, linux]
+        createdAt:
+          type: integer
+          format: int64
+        lastSeenAt:
+          type: integer
+          format: int64
+    PairRequest:
+      type: object
+      required: [code, deviceName]
+      properties:
+        code:
+          type: string
+        deviceName:
+          type: string
+        platform:
+          type: string
+          enum: [windows, macos, linux]
+    Entitlement:
+      type: object
+      required: [accountId, plan, status, botLimit, botsUsed, deviceLimit, features, updatedAt]
+      properties:
+        accountId:
+          type: string
+        plan:
+          $ref: '#/components/schemas/Plan'
+        status:
+          type: string
+          enum: [trial, active, expired, cancelled]
+        botLimit:
+          type: integer
+        botsUsed:
+          type: integer
+        deviceLimit:
+          type: integer
+        trialEndsAt:
+          type: integer
+          format: int64
+          nullable: true
+        periodEndsAt:
+          type: integer
+          format: int64
+          nullable: true
+        features:
+          type: object
+          required: [automation, integrations]
+          properties:
+            automation:
+              type: boolean
+            integrations:
+              type: boolean
+        updatedAt:
+          type: integer
+          format: int64
+    BillingWebhookEvent:
+      type: object
+      required: [id, type, provider]
+      properties:
+        id:
+          type: string
+          description: Provider event id, used for idempotency.
+        provider:
+          type: string
+        type:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+    Downloads:
+      type: object
+      properties:
+        windows:
+          $ref: '#/components/schemas/DownloadLink'
+        macos:
+          $ref: '#/components/schemas/DownloadLink'
+    DownloadLink:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+        version:
+          type: string
+        sha256:
+          type: string
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

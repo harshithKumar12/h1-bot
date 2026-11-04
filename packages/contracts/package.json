@@ -1,0 +1,22 @@
+{
+  "name": "@h1bot/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Frozen cross-session contracts: ports, event envelope, task state, errors, entitlement, OpenAPI, table names.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./openapi": "./openapi/api.yaml"
+  },
+  "files": ["src", "openapi"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "lint": "oxlint src test"
+  }
+}

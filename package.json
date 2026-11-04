@@ -1,0 +1,35 @@
+{
+  "name": "h1bot",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "description": "H1BOT — bring-your-own-key desktop app for long-running AI agents. Based on OpenCode (MIT).",
+  "license": "MIT",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "apps/desktop",
+    "packages/contracts",
+    "packages/design-tokens",
+    "packages/runtime",
+    "packages/harness-adapter",
+    "packages/safety",
+    "packages/runtime-server",
+    "packages/automation"
+  ],
+  "scripts": {
+    "build": "bun run --filter '*' build",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run --filter '*' test",
+    "lint": "oxlint --deny-warnings apps packages/contracts packages/design-tokens packages/runtime packages/harness-adapter packages/safety packages/runtime-server packages/automation",
+    "check": "bun run lint && bun run typecheck && bun run test",
+    "rename:vendor": "bun run scripts/rename-to-h1bot.cjs",
+    "vendor": "bash scripts/vendor-opencode.sh packages/opencode-core"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.5",
+    "oxlint": "^1.60.0",
+    "typescript": "^5.6.3"
+  }
+}

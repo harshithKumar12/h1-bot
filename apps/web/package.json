@@ -1,0 +1,24 @@
+{
+  "name": "@h1bot/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Public marketing website and auth surface: landing, features, pricing, download, docs, account, device authorization, post-download. It NEVER executes tasks.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "lint": "oxlint src test"
+  },
+  "h1bot": {
+    "owner": "S1",
+    "items": "W1–W8"
+  }
+}

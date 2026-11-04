@@ -1,0 +1,19 @@
+H1BOT
+=====
+
+H1BOT is a desktop application for long-running AI agents, distributed under the
+MIT License (see LICENSE).
+
+This product includes software developed as OpenCode
+(https://github.com/anomalyco/opencode), licensed under the MIT License.
+The vendored copy lives in packages/opencode-core/ and retains its original
+copyright notice:
+
+    Copyright (c) 2025 opencode
+
+Modifications to the vendored code are documented in docs/VENDORING.md. The
+vendored tree was renamed to H1BOT naming and patched to remove upstream
+phone-home behaviour (telemetry, update checks, remote configuration, share
+links, and remote catalog fetches).
+
+Third-party dependencies keep their own licenses; see their package manifests.
