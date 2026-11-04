@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { PageShell } from '../components/PageShell'
+import { Field } from '../components/Field'
 import { ArrowUpRight, ComputerIcon, SpinnerIcon } from '../components/icons'
-import { api, usingMockApi } from '../api'
+import { api, ApiError, usingMockApi } from '../api'
 import { formatDate, planLabel, useAccountOverview } from '../hooks/useAccountOverview'
 import { hrefFor, navigate } from '../router'
 import { setSession, useSession } from '../session'
@@ -23,9 +24,44 @@ async function signOut(): Promise<void> {
 }
 export function AccountPage() {
   const session = useSession()
-  const { entitlement, devices, loading, error, reload } = useAccountOverview(session !== null)
+  const { profile, entitlement, devices, loading, error, reload } = useAccountOverview(
+    session !== null,
+  )
   const [revoking, setRevoking] = useState<string | null>(null)
   const [revokeError, setRevokeError] = useState<string | null>(null)
+
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [nameValue, setNameValue] = useState('')
+  const [emailValue, setEmailValue] = useState('')
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const [profileSaved, setProfileSaved] = useState(false)
+
+  function startEditingProfile(): void {
+    setNameValue(profile?.name ?? '')
+    setEmailValue(profile?.email ?? '')
+    setProfileError(null)
+    setProfileSaved(false)
+    setEditingProfile(true)
+  }
+
+  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    setProfileError(null)
+    setSavingProfile(true)
+    try {
+      await api.updateProfile({ name: nameValue, email: emailValue })
+      setEditingProfile(false)
+      setProfileSaved(true)
+      reload()
+    } catch (caught) {
+      setProfileError(
+        caught instanceof ApiError ? caught.message : 'Your details could not be saved.',
+      )
+    } finally {
+      setSavingProfile(false)
+    }
+  }
 
   async function handleRevoke(deviceId: string): Promise<void> {
     setRevoking(deviceId)
@@ -67,8 +103,8 @@ export function AccountPage() {
       <div className="page__head">
         <h1 className="page__title">Your account.</h1>
         <p className="page__lede">
-          This page is the account side of H1Bot: plan, allowance and authorized computers. Your
-          bots, tasks and model key live in the desktop app, on the computers below.
+          This page is the account side of H1Bot: your details, plan, allowance and authorized
+          computers. Your bots, tasks and model key live in the desktop app, on the computers below.
         </p>
       </div>
 
@@ -77,6 +113,78 @@ export function AccountPage() {
           {error}
         </p>
       ) : null}
+
+      <section className="panel glass glass--text" aria-labelledby="profile-title">
+        <h2 className="panel__title" id="profile-title">
+          Profile
+        </h2>
+
+        {loading ? (
+          <p className="panel__text">
+            <SpinnerIcon size={16} className="spin" /> Loading your details…
+          </p>
+        ) : !profile ? null : editingProfile ? (
+          <form className="form" onSubmit={handleProfileSubmit} noValidate>
+            <Field
+              id="profile-name"
+              label="Name"
+              value={nameValue}
+              onChange={setNameValue}
+              autoComplete="name"
+              hint="How your account is addressed in emails and on this page."
+              error={profileError ?? undefined}
+              required
+            />
+            <Field
+              id="profile-email"
+              label="Email"
+              type="email"
+              value={emailValue}
+              onChange={setEmailValue}
+              autoComplete="email"
+              inputMode="email"
+              required
+            />
+            <div className="inline-actions">
+              <button className="button button--primary" type="submit" disabled={savingProfile}>
+                {savingProfile ? <SpinnerIcon size={18} className="spin" /> : null}
+                {savingProfile ? 'Saving…' : 'Save details'}
+              </button>
+              <button
+                className="button button--quiet"
+                type="button"
+                onClick={() => setEditingProfile(false)}
+                disabled={savingProfile}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <div className="stat">
+              <span className="stat__label">Name</span>
+              <span className="stat__value">{profile.name}</span>
+            </div>
+            <div className="stat">
+              <span className="stat__label">Email</span>
+              <span className="stat__value">{profile.email}</span>
+            </div>
+
+            {profileSaved ? (
+              <p className="notice notice--info" role="status" style={{ marginTop: '12px' }}>
+                Your details are saved.
+              </p>
+            ) : null}
+
+            <div className="inline-actions" style={{ marginTop: '18px' }}>
+              <button className="button button--quiet" type="button" onClick={startEditingProfile}>
+                Edit details
+              </button>
+            </div>
+          </>
+        )}
+      </section>
 
       <div className="account-grid">
         <section className="panel glass glass--text" aria-labelledby="plan-summary">

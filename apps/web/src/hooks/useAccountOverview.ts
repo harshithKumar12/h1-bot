@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Device, Entitlement } from '../api/generated/types'
+import type { AccountProfile, Device, Entitlement } from '../api/generated/types'
 
 export interface AccountOverview {
+  readonly profile: AccountProfile | null
   readonly entitlement: Entitlement | null
   readonly devices: readonly Device[]
   readonly loading: boolean
@@ -11,11 +12,12 @@ export interface AccountOverview {
 }
 
 /**
- * Plan and computer list for the signed-in account. Two contract reads
- * (`GET /entitlement`, `GET /device`); no task or bot data is requested because
- * the control plane does not hold any.
+ * Profile, plan and computer list for the signed-in account. Three contract
+ * reads (`GET /account`, `GET /entitlement`, `GET /device`); no task or bot data
+ * is requested because the control plane does not hold any.
  */
 export function useAccountOverview(enabled: boolean): AccountOverview {
+  const [profile, setProfile] = useState<AccountProfile | null>(null)
   const [entitlement, setEntitlement] = useState<Entitlement | null>(null)
   const [devices, setDevices] = useState<readonly Device[]>([])
   const [loading, setLoading] = useState(enabled)
@@ -26,6 +28,7 @@ export function useAccountOverview(enabled: boolean): AccountOverview {
 
   useEffect(() => {
     if (!enabled) {
+      setProfile(null)
       setEntitlement(null)
       setDevices([])
       setLoading(false)
@@ -34,9 +37,10 @@ export function useAccountOverview(enabled: boolean): AccountOverview {
 
     let active = true
     setLoading(true)
-    Promise.all([api.getEntitlement(), api.listDevices()])
-      .then(([nextEntitlement, nextDevices]) => {
+    Promise.all([api.getProfile(), api.getEntitlement(), api.listDevices()])
+      .then(([nextProfile, nextEntitlement, nextDevices]) => {
         if (!active) return
+        setProfile(nextProfile)
         setEntitlement(nextEntitlement)
         setDevices(nextDevices)
         setError(null)
@@ -54,7 +58,7 @@ export function useAccountOverview(enabled: boolean): AccountOverview {
     }
   }, [enabled, nonce])
 
-  return { entitlement, devices, loading, error, reload }
+  return { profile, entitlement, devices, loading, error, reload }
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {

@@ -30,6 +30,24 @@ export const CONTRACT_OPERATIONS = {
     requestType: "LoginRequest",
     responseType: "AuthSession",
   },
+  getAccount: {
+    method: "GET",
+    path: "/account",
+    status: 200,
+    auth: true,
+    pathParams: [],
+    requestType: null,
+    responseType: "AccountProfile",
+  },
+  patchAccount: {
+    method: "PATCH",
+    path: "/account",
+    status: 200,
+    auth: true,
+    pathParams: [],
+    requestType: "AccountProfileUpdate",
+    responseType: "AccountProfile",
+  },
   postLogout: {
     method: "POST",
     path: "/logout",
@@ -56,6 +74,15 @@ export const CONTRACT_OPERATIONS = {
     pathParams: [],
     requestType: "PairRequest",
     responseType: "Device",
+  },
+  postDevicesPairingCodes: {
+    method: "POST",
+    path: "/devices/pairing-codes",
+    status: 201,
+    auth: true,
+    pathParams: [],
+    requestType: null,
+    responseType: "PairingCode",
   },
   deleteDeviceByDeviceId: {
     method: "DELETE",
@@ -84,6 +111,15 @@ export const CONTRACT_OPERATIONS = {
     requestType: "BillingWebhookEvent",
     responseType: null,
   },
+  postBillingCheckoutSessions: {
+    method: "POST",
+    path: "/billing/checkout-sessions",
+    status: 201,
+    auth: true,
+    pathParams: [],
+    requestType: "CheckoutRequest",
+    responseType: "CheckoutSession",
+  },
   getDownloads: {
     method: "GET",
     path: "/downloads",
@@ -100,12 +136,15 @@ export type ContractOperationKey = keyof typeof CONTRACT_OPERATIONS
 export const CONTRACT_PATHS: readonly string[] = [
   "/account/signup",
   "/account/login",
+  "/account",
   "/logout",
   "/device",
   "/device/pair",
+  "/devices/pairing-codes",
   "/device/{deviceId}",
   "/entitlement",
   "/billing-webhook",
+  "/billing/checkout-sessions",
   "/downloads",
 ]
 

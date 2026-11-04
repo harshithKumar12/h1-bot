@@ -18,6 +18,16 @@ export interface AuthSession {
   expiresAt?: number
 }
 
+export interface AccountProfile {
+  name: string
+  email: string
+}
+
+export interface AccountProfileUpdate {
+  name?: string
+  email?: string
+}
+
 export type Plan = "trial" | "free" | "monthly" | "yearly"
 
 export interface Device {
@@ -26,6 +36,11 @@ export interface Device {
   platform?: "windows" | "macos" | "linux"
   createdAt: number
   lastSeenAt?: number
+}
+
+export interface PairingCode {
+  code: string
+  expiresAt: number
 }
 
 export interface PairRequest {
@@ -48,6 +63,15 @@ export interface Entitlement {
     integrations: boolean
   }
   updatedAt: number
+}
+
+export interface CheckoutRequest {
+  plan: "monthly" | "yearly"
+}
+
+export interface CheckoutSession {
+  url: string
+  expiresAt: number
 }
 
 export interface BillingWebhookEvent {

@@ -96,20 +96,27 @@ describe('device authorization (W7)', () => {
     expect(screen.queryByRole('button', { name: /authorize this computer/i })).toBeNull()
   })
 
-  test('without a code it asks for the code the app shows', () => {
+  test('without a code and signed out it asks for a sign-in', () => {
     render(<DevicePage />)
-    expect(screen.getByRole('heading', { name: /enter the pairing code/i })).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: 'AB' } })
-    fireEvent.click(screen.getByRole('button', { name: /continue/i }))
-    expect(screen.getByText('Enter the code shown in the app.')).toBeTruthy()
-    expect(window.location.hash).toBe('')
+    expect(screen.getByRole('heading', { name: /sign in to authorize/i })).toBeTruthy()
+    expect(screen.queryByText(/get a new code/i)).toBeNull()
+    expect(screen.queryByText('Continue')).toBeNull()
   })
 
-  test('a valid code moves to the device route', () => {
+  test('a signed-in visitor gets a one-time code from the control plane', async () => {
+    const session = await api.signup({
+      email: 'pages-device@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
     render(<DevicePage />)
-    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: 'WXYZ-9876' } })
-    fireEvent.click(screen.getByRole('button', { name: /continue/i }))
-    expect(window.location.hash).toBe('#/device/WXYZ-9876')
+    await settle()
+
+    expect(screen.getByRole('heading', { name: /your pairing code/i })).toBeTruthy()
+    expect(screen.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)).toBeTruthy()
+    expect(screen.getByText(/expires at/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /get a new code/i })).toBeTruthy()
   })
 
   test('never offers to start or resume a task', () => {
@@ -156,6 +163,82 @@ describe('account page signed in (W5)', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
     // The site has no controls for bots or tasks, only for the account.
     expect(screen.queryByRole('button', { name: /new bot|start task|run task/i })).toBeNull()
+  })
+
+  test('shows the account holder and saves an edited profile', async () => {
+    const session = await api.signup({
+      email: 'pages-profile@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<AccountPage />)
+    await settle()
+
+    // The mock derives the display name from the email's local part.
+    expect(screen.getByText('Pages-profile')).toBeTruthy()
+    expect(screen.getByText('pages-profile@example.com')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada Lovelace' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await settle()
+
+    expect(screen.getByText('Ada Lovelace')).toBeTruthy()
+    expect(screen.getByText('Your details are saved.')).toBeTruthy()
+  })
+
+  test('surfaces a validation error from the profile update', async () => {
+    const session = await api.signup({
+      email: 'pages-profile-bad@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<AccountPage />)
+    await settle()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'not-an-email' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await settle()
+
+    expect(screen.getByText('Enter a valid email address.')).toBeTruthy()
+  })
+})
+
+describe('billing checkout (W5)', () => {
+  test('a paid plan asks the control plane for a checkout session', async () => {
+    const session = await api.signup({
+      email: 'pages-checkout@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<BillingPage />)
+    await settle()
+
+    const chooseButtons = screen.getAllByRole('button', { name: 'Choose this plan' })
+    expect(chooseButtons).toHaveLength(2)
+    fireEvent.click(chooseButtons[0]!)
+    await settle()
+
+    expect(screen.getByText(/checkout is simulated/i)).toBeTruthy()
+    expect(screen.getByText(/billing\.h1bot\.local\/checkout\/monthly-/)).toBeTruthy()
+  })
+
+  test('the Free card cannot be chosen because there is no downgrade operation', async () => {
+    const session = await api.signup({
+      email: 'pages-downgrade@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<BillingPage />)
+    await settle()
+
+    const freeButton = screen.getByRole('button', { name: 'Switch to Free' })
+    expect(freeButton.hasAttribute('disabled')).toBe(true)
   })
 })
 

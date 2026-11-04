@@ -1,12 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { PageShell } from '../components/PageShell'
 import { AuthForm } from '../components/AuthForm'
 import { Field } from '../components/Field'
 import { ArrowUpRight, CheckIcon, ComputerIcon, SpinnerIcon } from '../components/icons'
 import { api, ApiError } from '../api'
-import type { Device } from '../api/generated/types'
+import type { Device, PairingCode } from '../api/generated/types'
 import { detectFromBrowser } from '../platform'
-import { hrefFor, navigate } from '../router'
+import { hrefFor } from '../router'
 import { setSession, useSession } from '../session'
 
 export interface Props {
@@ -27,35 +27,63 @@ function defaultPlatform(): PairPlatform {
   return detected.platform === 'macos' ? 'macos' : 'windows'
 }
 
+const TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+function formatExpiry(epochMs: number): string {
+  return TIME_FORMAT.format(new Date(epochMs))
+}
+
 /**
- * W7: the device authorization page. The desktop app opens this page with a
- * single-use pairing code; the signed-in user approves the computer, which
- * exchanges the code through `POST /device/pair`.
+ * W7: the device authorization page. The signed-in user mints a single-use code
+ * here with `POST /devices/pairing-codes` and types it into the desktop app,
+ * which redeems it with `POST /device/pair`. When the address already carries a
+ * code (`#/device/:code`) the page redeems that one instead.
  *
  * This authorizes a computer to use the account. It does not start, resume or
  * approve anything that runs: those actions belong to the app, not the site.
  */
 export function DevicePage({ code }: Props) {
   const session = useSession()
-  const [enteredCode, setEnteredCode] = useState('')
   const [deviceName, setDeviceName] = useState('This computer')
   const [platform, setPlatform] = useState<PairPlatform>(defaultPlatform)
   const [pairing, setPairing] = useState(false)
   const [paired, setPaired] = useState<Device | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [pairingCode, setPairingCode] = useState<PairingCode | null>(null)
+  const [codeLoading, setCodeLoading] = useState(false)
+  const [codeError, setCodeError] = useState<string | null>(null)
+  const [mintNonce, setMintNonce] = useState(0)
+
   const activeCode = code?.trim() ?? ''
 
-  function handleCodeSubmit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault()
-    const next = enteredCode.trim()
-    if (next.length < 4) {
-      setError('Enter the code shown in the app.')
+  useEffect(() => {
+    if (!session || activeCode) {
+      setPairingCode(null)
       return
     }
-    setError(null)
-    navigate(`/device/${encodeURIComponent(next)}`)
-  }
+    let active = true
+    setCodeLoading(true)
+    api
+      .createPairingCode()
+      .then((created) => {
+        if (!active) return
+        setPairingCode(created)
+        setCodeError(null)
+      })
+      .catch(() => {
+        if (active) setCodeError('A pairing code could not be created. Try again.')
+      })
+      .finally(() => {
+        if (active) setCodeLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [session, activeCode, mintNonce])
 
   async function handleAuthorize(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -85,20 +113,15 @@ export function DevicePage({ code }: Props) {
         <div className="auth__aside">
           <h1 className="auth__aside-title">Authorize this computer.</h1>
           <p className="auth__aside-text">
-            The desktop app shows a short code. Approving it here links that computer to your
-            account so the app can open its workspace.
+            Get a short code here, then type it into the H1Bot app on the computer you want to
+            authorize. The code works once and links that computer to your account.
           </p>
 
           {activeCode ? (
             <p className="code-display" aria-label={`Pairing code ${activeCode}`}>
               {activeCode}
             </p>
-          ) : (
-            <p className="auth__aside-text">
-              No code in the address. Enter the code the app shows below, or open the page from the
-              app's sign-in screen.
-            </p>
-          )}
+          ) : null}
 
           <ol className="steps">
             <li className="step">
@@ -111,37 +134,19 @@ export function DevicePage({ code }: Props) {
               <span className="step__marker" aria-hidden="true">
                 2
               </span>
-              <span>Check the code and the computer name, then approve.</span>
+              <span>Get a one-time code on this page.</span>
             </li>
             <li className="step">
               <span className="step__marker" aria-hidden="true">
                 3
               </span>
-              <span>Go back to the app. It finishes signing in by itself.</span>
+              <span>Type it into the app on that computer. It pairs itself.</span>
             </li>
           </ol>
         </div>
 
         <div className="auth__panel glass glass--text">
-          {!activeCode ? (
-            <form className="form" onSubmit={handleCodeSubmit} noValidate>
-              <h2 className="auth__title">Enter the pairing code</h2>
-              <Field
-                id="pairing-code"
-                label="Pairing code"
-                value={enteredCode}
-                onChange={setEnteredCode}
-                placeholder="ABCD-1234"
-                hint="The app shows this code on its sign-in screen."
-                error={error ?? undefined}
-                required
-              />
-              <button className="button button--primary button--block" type="submit">
-                Continue
-                <ArrowUpRight size={18} />
-              </button>
-            </form>
-          ) : paired ? (
+          {paired ? (
             <div className="stack">
               <h2 className="auth__title">Computer authorized</h2>
               <p className="panel__text">
@@ -176,7 +181,7 @@ export function DevicePage({ code }: Props) {
                 No account yet? <a href={hrefFor('signup')}>Start the free trial</a>
               </p>
             </>
-          ) : (
+          ) : activeCode ? (
             <form className="form" onSubmit={handleAuthorize} noValidate>
               <h2 className="auth__title">Approve this computer</h2>
 
@@ -229,6 +234,48 @@ export function DevicePage({ code }: Props) {
                 your model key.
               </p>
             </form>
+          ) : (
+            <div className="stack">
+              <h2 className="auth__title">Your pairing code</h2>
+
+              {codeLoading ? (
+                <p className="panel__text">
+                  <SpinnerIcon size={18} className="spin" /> Creating a one-time code…
+                </p>
+              ) : codeError ? (
+                <p className="notice notice--error" role="alert">
+                  {codeError}
+                </p>
+              ) : pairingCode ? (
+                <>
+                  <p className="code-display" aria-label={`Pairing code ${pairingCode.code}`}>
+                    {pairingCode.code}
+                  </p>
+                  <p className="panel__text">
+                    Type this into the H1Bot app on the computer you want to authorize. It works
+                    once and expires at {formatExpiry(pairingCode.expiresAt)}.
+                  </p>
+                </>
+              ) : null}
+
+              <div className="inline-actions" style={{ marginTop: '16px' }}>
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  onClick={() => setMintNonce((value) => value + 1)}
+                  disabled={codeLoading}
+                >
+                  {pairingCode ? 'Get a new code' : 'Try again'}
+                </button>
+                <a className="button button--quiet" href={hrefFor('account')}>
+                  Manage computers
+                </a>
+              </div>
+
+              <p className="field__hint">
+                Authorizing a computer never starts a task or gives the app your model key.
+              </p>
+            </div>
           )}
         </div>
       </div>

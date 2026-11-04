@@ -20,6 +20,11 @@ async function signedIn() {
   return { api, session }
 }
 
+async function mint(api: ReturnType<typeof newMock>): Promise<string> {
+  const { code } = await api.createPairingCode()
+  return code
+}
+
 describe('contract paths', () => {
   test('buildPath fills a path parameter and encodes it', () => {
     expect(buildPath('deleteDeviceByDeviceId', { deviceId: 'dev 1/2' })).toBe('/device/dev%201%2F2')
@@ -117,32 +122,52 @@ describe('mock control plane: entitlement and downloads', () => {
 describe('mock control plane: computers', () => {
   test('pairing needs a session', async () => {
     const api = newMock()
+    await expect(api.createPairingCode()).rejects.toThrow('Sign in to continue.')
     await expect(api.pairDevice({ code: 'ABCD', deviceName: 'Laptop' })).rejects.toThrow(
       'Sign in to continue.',
     )
   })
 
-  test('pairing adds the computer to the account list', async () => {
+  test('a code is minted, single-use and expiring', async () => {
     const { api } = await signedIn()
-    const device = await api.pairDevice({ code: 'ABCD-1234', deviceName: 'Studio', platform: 'macos' })
+    const { code, expiresAt } = await api.createPairingCode()
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+    expect(expiresAt).toBe(FIXED_NOW + 10 * 60 * 1000)
+
+    const device = await api.pairDevice({ code, deviceName: 'Studio', platform: 'macos' })
     expect(device.name).toBe('Studio')
     expect(device.platform).toBe('macos')
     expect(device.createdAt).toBe(FIXED_NOW)
     expect(await api.listDevices()).toHaveLength(1)
+
+    const reused = await api.pairDevice({ code, deviceName: 'Other' }).catch((e: unknown) => e)
+    expect((reused as ApiError).code).toBe('invalid_code')
   })
 
-  test('a short pairing code is rejected', async () => {
+  test('an invented code is rejected instead of accepted by its shape', async () => {
     const { api } = await signedIn()
-    await expect(api.pairDevice({ code: 'AB', deviceName: 'Studio' })).rejects.toThrow(
-      'That pairing code is not valid.',
-    )
+    const failure = await api
+      .pairDevice({ code: 'ABCD-1234', deviceName: 'Studio' })
+      .catch((error: unknown) => error)
+    expect((failure as ApiError).status).toBe(400)
+    expect((failure as ApiError).message).toContain('not valid or has expired')
+  })
+
+  test('an expired code is rejected', async () => {
+    let now = FIXED_NOW
+    const api = createMockApi({ now: () => now })
+    await api.signup({ email: 'a@example.com', password: 'correct horse' })
+    const { code } = await api.createPairingCode()
+    now = FIXED_NOW + 10 * 60 * 1000
+    const failure = await api.pairDevice({ code, deviceName: 'Studio' }).catch((e: unknown) => e)
+    expect((failure as ApiError).code).toBe('invalid_code')
   })
 
   test('the same computer name cannot be paired twice', async () => {
     const { api } = await signedIn()
-    await api.pairDevice({ code: 'ABCD', deviceName: 'Studio' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'Studio' })
     const failure = await api
-      .pairDevice({ code: 'EFGH', deviceName: 'Studio' })
+      .pairDevice({ code: await mint(api), deviceName: 'Studio' })
       .catch((error: unknown) => error)
     expect((failure as ApiError).code).toBe('device_exists')
     expect((failure as ApiError).status).toBe(409)
@@ -150,11 +175,11 @@ describe('mock control plane: computers', () => {
 
   test('pairing stops at the computer limit', async () => {
     const { api } = await signedIn()
-    await api.pairDevice({ code: 'A100', deviceName: 'One' })
-    await api.pairDevice({ code: 'A200', deviceName: 'Two' })
-    await api.pairDevice({ code: 'A300', deviceName: 'Three' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'One' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'Two' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'Three' })
     const failure = await api
-      .pairDevice({ code: 'A400', deviceName: 'Four' })
+      .pairDevice({ code: await mint(api), deviceName: 'Four' })
       .catch((error: unknown) => error)
     expect((failure as ApiError).code).toBe('device_limit')
     expect((failure as ApiError).message).toContain('maximum number of computers')
@@ -162,12 +187,58 @@ describe('mock control plane: computers', () => {
 
   test('revoking removes the computer; an unknown id is a 404', async () => {
     const { api } = await signedIn()
-    const device = await api.pairDevice({ code: 'ABCD', deviceName: 'Studio' })
+    const device = await api.pairDevice({ code: await mint(api), deviceName: 'Studio' })
     await api.revokeDevice(device.id)
     expect(await api.listDevices()).toEqual([])
 
     const failure = await api.revokeDevice(device.id).catch((error: unknown) => error)
     expect((failure as ApiError).status).toBe(404)
+  })
+})
+
+describe('mock control plane: profile', () => {
+  test('the profile comes from the account and can be updated', async () => {
+    const { api } = await signedIn()
+    expect(await api.getProfile()).toEqual({ name: 'A', email: 'a@example.com' })
+
+    const updated = await api.updateProfile({ name: 'Ada Lovelace' })
+    expect(updated).toEqual({ name: 'Ada Lovelace', email: 'a@example.com' })
+    expect(await api.getProfile()).toEqual({ name: 'Ada Lovelace', email: 'a@example.com' })
+  })
+
+  test('an invalid email or an empty name is rejected', async () => {
+    const { api } = await signedIn()
+    await expect(api.updateProfile({ email: 'nope' })).rejects.toThrow(
+      'Enter a valid email address.',
+    )
+    await expect(api.updateProfile({ name: '   ' })).rejects.toThrow('Enter a name.')
+  })
+
+  test('the profile needs a session', async () => {
+    await expect(newMock().getProfile()).rejects.toThrow('Sign in to continue.')
+  })
+})
+
+describe('mock control plane: checkout', () => {
+  test('checkout mints a hosted URL that expires in 30 minutes', async () => {
+    const { api } = await signedIn()
+    const checkout = await api.createCheckoutSession({ plan: 'monthly' })
+    expect(checkout.url.startsWith('https://')).toBe(true)
+    expect(checkout.url).toContain('/checkout/monthly-')
+    expect(checkout.expiresAt).toBe(FIXED_NOW + 30 * 60 * 1000)
+  })
+
+  test('monthly and yearly get distinct sessions', async () => {
+    const { api } = await signedIn()
+    const monthly = await api.createCheckoutSession({ plan: 'monthly' })
+    const yearly = await api.createCheckoutSession({ plan: 'yearly' })
+    expect(yearly.url).not.toBe(monthly.url)
+  })
+
+  test('checkout needs a session', async () => {
+    await expect(newMock().createCheckoutSession({ plan: 'monthly' })).rejects.toThrow(
+      'Sign in to continue.',
+    )
   })
 })
 
