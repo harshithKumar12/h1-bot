@@ -1,0 +1,62 @@
+.download-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px;
+  border-radius: var(--radius-below-hero);
+}
+
+.download-card--detected {
+  border-color: rgba(255, 255, 255, 0.58);
+}
+
+.download-card__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.download-card__os {
+  font-family: var(--font-family);
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.download-card__badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  font-size: 0.75rem;
+  color: var(--text);
+}
+
+.download-card__meta {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+.download-card__actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.download-card__actions .button {
+  justify-content: center;
+}
+
+.download-card__hash {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.75rem;
+  word-break: break-all;
+  color: var(--text-faint);
+}

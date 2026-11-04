@@ -1,0 +1,154 @@
+/* Design tokens — ported verbatim from docs/design.md §3 (see also
+   packages/design-tokens/src/tokens.css, the frozen mirror of the same spec). */
+
+:root {
+  --sky: #0593c6;
+  --white: #fcffff;
+  --pink: #d83995;
+  --maroon-700: #5e1b1a;
+  --maroon-900: #2e0a0e;
+  --deep-blue: #0a4e8a;
+  --ember: #f0705a; /* gradients only — never text, buttons or borders */
+
+  --text: var(--white);
+  --text-soft: rgba(252, 255, 255, 0.8);
+  --text-faint: rgba(252, 255, 255, 0.62); /* large text or icons only */
+  --button-text-on-white: #06284a;
+
+  --glass-tint: rgba(255, 255, 255, 0.14);
+  --glass-tint-strong: rgba(255, 255, 255, 0.22);
+  --glass-edge: rgba(255, 255, 255, 0.3);
+  --glass-shadow: 0 24px 60px rgba(46, 10, 14, 0.3);
+
+  --font-family: 'Manrope', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+
+  --radius-pill: 999px;
+  --radius-card: 18px;
+  --radius-panel: 24px;
+  --radius-hero-panel: 28px;
+  --radius-below-hero: 32px;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-xxl: 32px;
+  --space-xxxl: 48px;
+
+  --content-max-width: 1120px;
+  --page-gutter: clamp(16px, 2.4vw, 32px);
+
+  /* One entrance curve for the whole page (design.md §8). */
+  --ease-entrance: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--maroon-900);
+  color: var(--text);
+  font-family: var(--font-family);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:target {
+  scroll-margin-top: 96px;
+}
+
+/* Visible focus on every interactive element (design.md §9). */
+:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--button-text-on-white);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  transform: translateY(-160%);
+  transition: transform 160ms var(--ease-entrance);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline-color: var(--button-text-on-white);
+  outline-offset: 3px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

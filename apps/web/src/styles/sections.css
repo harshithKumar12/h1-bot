@@ -1,0 +1,80 @@
+/* The maroon part of the page, below the hero (design.md §7). Two large blurred
+   blobs sit behind the glass panels so the glass has something to refract; there
+   are no flutes here. */
+
+.below-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #5e1b1a 0%, #2e0a0e 100%);
+  padding: clamp(56px, 9vw, 112px) var(--page-gutter) 0;
+}
+
+.below-hero__glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  pointer-events: none;
+}
+
+.below-hero__glow--sky {
+  top: 4%;
+  left: -6%;
+  width: 46vw;
+  height: 46vw;
+  max-width: 620px;
+  max-height: 620px;
+  background: var(--sky);
+  opacity: 0.18;
+}
+
+.below-hero__glow--pink {
+  top: 42%;
+  right: -8%;
+  width: 42vw;
+  height: 42vw;
+  max-width: 560px;
+  max-height: 560px;
+  background: var(--pink);
+  opacity: 0.22;
+}
+
+.below-hero__inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+}
+
+/* --- Shared section primitives --- */
+
+.section + .section {
+  margin-top: clamp(52px, 8vw, 96px);
+}
+
+.section__head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+}
+
+.section__title {
+  font-size: clamp(2rem, 4.2vw, 3.5rem);
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.section__lede {
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--text-soft);
+  max-width: 58ch;
+}
+
+@media (max-width: 560px) {
+  .section__lede {
+    font-size: 1rem;
+  }
+}

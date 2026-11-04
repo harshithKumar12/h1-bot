@@ -1,0 +1,90 @@
+.app-header {
+  position: relative;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.app-header__brand {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.app-header__nav {
+  justify-self: center;
+}
+
+.app-header__controls {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-header__round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-entrance), transform 140ms var(--ease-entrance);
+}
+
+.app-header__round:active {
+  transform: scale(0.98);
+}
+
+.app-header__round--solid {
+  background: var(--white);
+  color: var(--button-text-on-white);
+  border-color: var(--white);
+}
+
+.app-header__round--solid:hover {
+  background: #ffffff;
+}
+
+/* Dark-blue ring on the white button (design.md §9). */
+.app-header__round--solid:focus-visible {
+  outline: 2px solid var(--button-text-on-white);
+  outline-offset: 3px;
+}
+
+.app-header__round--glass {
+  color: var(--text);
+}
+
+.app-header__round--glass:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Pages below the hero: the header sits on maroon, so it gets a soft hairline. */
+.app-header:not(.app-header--scene) {
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 900px) {
+  .app-header {
+    grid-template-columns: auto 1fr;
+  }
+
+  .app-header__nav {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-header__round {
+    width: 40px;
+    height: 40px;
+  }
+}

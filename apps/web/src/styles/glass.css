@@ -1,0 +1,190 @@
+/* The glass system — docs/design.md §4.
+   Layer A: fluted glass over the hero scene.
+   Layer B: frosted surfaces.
+   Layer C: a scrim under small text so it reaches 4.5:1. */
+
+/* ---------- Layer A: scene + flutes ---------- */
+
+.scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 50% at 24% 32%, var(--sky) 0%, transparent 70%),
+    radial-gradient(34% 46% at 74% 22%, #1bb3e4 0%, transparent 70%),
+    radial-gradient(36% 48% at 46% 80%, var(--pink) 0%, transparent 72%),
+    radial-gradient(26% 34% at 36% 62%, var(--ember) 0%, transparent 70%),
+    linear-gradient(160deg, #0593c6 0%, #0b6a9a 48%, #351236 100%);
+  filter: blur(36px) saturate(1.15);
+  transform: scale(1.15);
+}
+
+/* The soft dark figure in the centre-right of the reference scene. */
+.scene::after {
+  content: '';
+  position: absolute;
+  top: 22%;
+  left: 52%;
+  width: 26%;
+  height: 62%;
+  border-radius: 50% 50% 42% 42%;
+  background: var(--deep-blue);
+  filter: blur(44px);
+  opacity: 0.65;
+}
+
+.flutes-blur {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  backdrop-filter: blur(7px) saturate(1.2);
+  -webkit-backdrop-filter: blur(7px) saturate(1.2);
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 10px);
+  mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 10px);
+}
+
+.flutes-light {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.18) 0px,
+    rgba(255, 255, 255, 0.04) 5px,
+    rgba(0, 0, 0, 0.1) 10px
+  );
+  mix-blend-mode: soft-light;
+}
+
+@media (max-width: 640px) {
+  .flutes-blur {
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 6px);
+    mask-image: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 6px);
+  }
+
+  .flutes-light {
+    background-size: 6px 100%;
+  }
+}
+
+/* ---------- Layer B: frosted surfaces ---------- */
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .glass {
+    background: linear-gradient(180deg, var(--glass-tint-strong), var(--glass-tint));
+    border: 1px solid var(--glass-edge);
+    backdrop-filter: blur(22px) saturate(1.5);
+    -webkit-backdrop-filter: blur(22px) saturate(1.5);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      var(--glass-shadow);
+  }
+}
+
+/* Fallback: solid surfaces, no flutes (design.md §4). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: rgba(20, 30, 70, 0.55);
+    border: 1px solid var(--glass-edge);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      var(--glass-shadow);
+  }
+
+  .flutes-blur,
+  .flutes-light {
+    display: none;
+  }
+}
+
+/* ---------- Layer C: scrim for small text on glass ---------- */
+
+.glass--text {
+  background-color: rgba(6, 40, 74, 0.28);
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    transform 140ms var(--ease-entrance),
+    background-color 180ms var(--ease-entrance),
+    border-color 180ms var(--ease-entrance),
+    opacity 180ms var(--ease-entrance);
+}
+
+.button:active {
+  transform: scale(0.98);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The single brightest object on the page. */
+.button--primary {
+  min-height: 52px;
+  padding: 0 26px;
+  background: var(--white);
+  color: var(--button-text-on-white);
+  border-color: var(--white);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.button--primary:focus-visible {
+  outline: 2px solid var(--button-text-on-white);
+  outline-offset: 3px;
+}
+
+.button--ghost {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--glass-edge);
+  color: var(--text);
+}
+
+.button--ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.button--quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-soft);
+  padding: 0 10px;
+}
+
+.button--quiet:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.button--block {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

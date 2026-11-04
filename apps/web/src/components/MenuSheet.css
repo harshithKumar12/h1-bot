@@ -1,0 +1,129 @@
+.menu-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: var(--page-gutter);
+  background: rgba(46, 10, 14, 0.55);
+  animation: menu-fade 200ms var(--ease-entrance);
+}
+
+.menu-sheet__inner {
+  width: min(460px, 100%);
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-hero-panel);
+  padding: 20px;
+  animation: menu-slide 260ms var(--ease-entrance);
+}
+
+.menu-sheet__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.menu-sheet__title {
+  font-size: 0.875rem;
+  color: var(--text-soft);
+}
+
+.menu-sheet__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+}
+
+.menu-sheet__close:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.menu-sheet__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-sheet__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 54px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font-size: 1.375rem;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  color: var(--text-soft);
+  transition: background-color 160ms var(--ease-entrance), color 160ms var(--ease-entrance);
+}
+
+.menu-sheet__link:hover,
+.menu-sheet__link:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.menu-sheet__link[aria-current='page'] {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.menu-sheet__arrow {
+  color: var(--text-faint);
+  flex: none;
+}
+
+.menu-sheet__foot {
+  margin-top: auto;
+  padding-top: 20px;
+}
+
+.menu-sheet__foot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.menu-sheet__foot-link {
+  font-size: 0.875rem;
+  color: var(--text-soft);
+}
+
+.menu-sheet__foot-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@keyframes menu-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes menu-slide {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-sheet,
+  .menu-sheet__inner {
+    animation: none;
+  }
+}

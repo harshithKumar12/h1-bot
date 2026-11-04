@@ -1,0 +1,123 @@
+.recover__band {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(24px, 5vw, 64px);
+  padding: clamp(26px, 4vw, 44px);
+  border-radius: var(--radius-below-hero);
+}
+
+.recover__text {
+  margin-top: 16px;
+  max-width: 52ch;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--text-soft);
+}
+
+.recover__honest {
+  margin-top: 18px;
+  padding-left: 14px;
+  border-left: 2px solid var(--pink);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--text-soft);
+  max-width: 50ch;
+}
+
+.recover__timeline {
+  align-self: center;
+  padding: 20px;
+  border-radius: var(--radius-panel);
+  background: rgba(6, 40, 74, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.recover__timeline-label {
+  font-size: 0.8125rem;
+  color: var(--text-faint);
+  margin-bottom: 16px;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline__item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 18px;
+}
+
+.timeline__item:last-child {
+  padding-bottom: 0;
+}
+
+/* The connecting line between markers. */
+.timeline__item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 14px;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.timeline__marker {
+  position: relative;
+  z-index: 1;
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: var(--maroon-900);
+}
+
+.timeline__item--done .timeline__marker {
+  background: var(--white);
+  border-color: var(--white);
+}
+
+.timeline__item--interrupt .timeline__marker {
+  background: var(--maroon-900);
+  border-color: var(--pink);
+}
+
+.timeline__item--interrupt .timeline__marker::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--pink);
+}
+
+.timeline__item--active .timeline__marker {
+  background: var(--white);
+  border-color: var(--white);
+  box-shadow: 0 0 0 4px rgba(5, 147, 198, 0.35);
+}
+
+.timeline__label {
+  font-family: var(--font-family);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+.timeline__detail {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+@media (max-width: 860px) {
+  .recover__band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
