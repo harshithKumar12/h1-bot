@@ -14,14 +14,14 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] F9 design.md placed at docs/design.md and design tokens extracted [S0]
 
 ## Website
-- [ ] W1 Main landing page in the design.md theme [S1]
-- [ ] W2 Sub pages: features, pricing, download, docs, account [S1]
-- [ ] W3 .dmg and .exe download buttons with OS detection [S1]
-- [ ] W4 Post-download landing page in the same theme [S1]
-- [ ] W5 Sign-up, login, trial start, plan and billing pages [S1]
-- [ ] W6 Pricing page: Free 2 bots, Monthly 299 for 10, Yearly 2599 for 50 [S1]
-- [ ] W7 Device authorization page for the app pairing flow [S1]
-- [ ] W8 No task execution anywhere on the public site [S1]
+- [x] W1 Main landing page in the design.md theme [S1]
+- [x] W2 Sub pages: features, pricing, download, docs, account [S1]
+- [x] W3 .dmg and .exe download buttons with OS detection [S1]
+- [x] W4 Post-download landing page in the same theme [S1]
+- [x] W5 Sign-up, login, trial start, plan and billing pages [S1]
+- [x] W6 Pricing page: Free 2 bots, Monthly 299 for 10, Yearly 2599 for 50 [S1]
+- [x] W7 Device authorization page for the app pairing flow [S1]
+- [x] W8 No task execution anywhere on the public site [S1]
 
 ## Account, licensing, billing (server)
 - [x] A1 Account endpoints (sign-up, login) [S2]

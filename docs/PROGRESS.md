@@ -5,7 +5,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | Session | Area | Wave | Branch | Status | Last update | Notes |
 |---|---|---|---|---|---|---|
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
-| S1 | Website | 1 | s1-web | not started | | |
+| S1 | Website | 1 | s1-web | done | 2026-11-04 | `apps/web` React 19 + Vite; W1–W8 ticked; 76 tests, build 85.6 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
@@ -58,6 +58,40 @@ Each session edits only its own row and its own notes block. Status: not started
   Free 2 bots, Monthly 299/10, Yearly 2599/50); `docs/design.md`'s older "7 days /
   10 bots" copy is S1's to reconcile.
 ### S1
+- The site lives in `apps/web` (the design doc's `packages/web` path predates this
+  repo's layout). React 19 + Vite 8 + TypeScript strict, plain CSS with the frozen
+  `packages/design-tokens` variables, hash routing, self-hosted Manrope latin variable
+  WOFF2 with `font-display: swap`. No CSS framework or CSS-in-JS.
+- **Pricing** is generated from `docs/PRD.md` § Plans (Free 0/2 bots, Monthly 299/10,
+  Yearly 2599/50, 10-day trial) at build time because `docs/PRICING_INPUTS.md` does not
+  exist in the repo. The design doc's older "7 days / 10 bots" copy is reconciled to the
+  PRD; the PRD leaves the trial bot allowance open, so the copy never claims one. The
+  Yearly notes string is copied verbatim from the PRD ("Enterprise, automation
+  manager").
+- **API** is a typed client generated at build time from
+  `packages/contracts/openapi/api.yaml` (9 operations, 11 schemas). Until S2 lands, the
+  client talks to an in-memory mock control plane in `src/api/client.ts`; no mock lives
+  outside that file. Session tokens are kept in `sessionStorage` only; the site never
+  reads, writes or logs a model API key (`SecretsPort` only, and it is not called here).
+- **Downloads** resolve from `GET /downloads`; the mock returns `{}`, so the `.dmg`/`.exe`
+  buttons render disabled with an honest "not available yet" note instead of pointing at
+  a fabricated release URL. OS detection still selects and labels the right card.
+- **Billing** upgrades are disabled with an in-page explanation: the frozen contract has
+  only `billing-webhook` (provider → server) and no checkout-session operation. Filed in
+  `docs/CONTRACT-REQUESTS.md`, together with a missing account profile read/update.
+- **Design and accessibility**: one `h1` and header/nav/main/footer landmarks per page,
+  visible keyboard focus, `prefers-reduced-motion` honoured, a `backdrop-filter`
+  fallback, and a hero scrim above the flutes so body-size copy on the bright sky is not
+  placed straight on it (`design.md` §3–§4). Hero fits one screen: CTA bottom at 736 px
+  of 900 at 1440×900 and 662 px of 800 at 1024×800; no horizontal scroll at
+  1440/1024/768/390. `scripts/screenshots.ts` serves the build, captures those widths
+  plus pricing/download, and fails on scroll, a missing `h1`, or a below-fold hero CTA.
+- **Budgets**: 85.6 kB gzip JS and 7.2 kB gzip CSS, inside the 150 kB / 30 kB limits.
+- **Verified**: `bun test` 76 tests / 240 assertions / 0 failures in 7 files, including
+  a `no-task-execution` suite that pins the site to the contract paths, keeps `fetch`
+  inside `src/api/client.ts`, and proves nothing executes a task. `bun run build` exits
+  0. Not run: `bun run lint` — `oxlint` is not installed in this worktree. Tests are
+  excluded from `tsconfig.json`, so they are not typechecked.
 ### S2
 - Implemented the frozen OpenAPI in `apps/api` with no HTTP framework: routes are
   thin handlers over `createApi({ store, payment, config })`, so the whole surface
