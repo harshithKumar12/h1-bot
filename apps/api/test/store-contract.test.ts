@@ -17,6 +17,7 @@ describe('store contract (memory)', () => {
       await tx.createAccount({
         id: 'tx-1',
         email: `tx-${stamp}@example.com`,
+        name: '',
         passwordHash: 'h',
         createdAt: 1000,
         updatedAt: 1000,

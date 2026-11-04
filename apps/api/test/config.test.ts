@@ -16,6 +16,8 @@ describe('config', () => {
     expect(config.sessionTtlSeconds).toBe(30 * 24 * 60 * 60)
     expect(config.pairingCodeTtlSeconds).toBe(600)
     expect(config.payment.provider).toBe('fake')
+    expect(config.payment.checkoutBaseUrl).toBe('https://billing.h1bot.local')
+    expect(config.payment.checkoutTtlSeconds).toBe(1800)
     expect(config.downloads.version).toBe('0.0.0')
     expect(config.downloads.windows.file).toContain('.exe')
     expect(config.downloads.macos.file).toContain('.dmg')
@@ -35,11 +37,15 @@ describe('config', () => {
       H1BOT_DOWNLOAD_WINDOWS_SHA256: 'A'.repeat(64),
       H1BOT_PAYMENT_PROVIDER: 'fake',
       H1BOT_ACCESS_TOKEN_TTL_SECONDS: '120',
+      H1BOT_CHECKOUT_BASE_URL: 'https://billing.example.com/',
+      H1BOT_CHECKOUT_TTL_SECONDS: '900',
     })
     expect(config.downloads.version).toBe('1.2.3')
     expect(config.downloads.windows.file).toContain('1.2.3')
     expect(config.downloads.windows.sha256).toBe('a'.repeat(64))
     expect(config.accessTokenTtlSeconds).toBe(120)
+    expect(config.payment.checkoutBaseUrl).toBe('https://billing.example.com/')
+    expect(config.payment.checkoutTtlSeconds).toBe(900)
 
     expect(() => loadConfig({ H1BOT_DOWNLOAD_MACOS_SHA256: 'nope' })).toThrow(/sha256/i)
   })

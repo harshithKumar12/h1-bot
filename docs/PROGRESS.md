@@ -6,7 +6,7 @@ Each session edits only its own row and its own notes block. Status: not started
 |---|---|---|---|---|---|---|
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | not started | | |
-| S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 implemented on Postgres with forward-only migrations; 58 tests, including the real schema + store against embedded Postgres |
+| S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 implemented on Postgres with forward-only migrations, plus `POST /billing/checkout-sessions` and `GET`/`PATCH /account` from the S0c contract; 74 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
 | S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
@@ -112,6 +112,40 @@ Each session edits only its own row and its own notes block. Status: not started
   `apps/api`. Postgres was not available as a server on this machine; the
   embedded-Postgres run is the substitute, and `H1BOT_TEST_DATABASE_URL` is the
   hook for Q6.
+- Rebased onto the S0c contract commits (`b0a3069`, `880fa32`) and implemented the
+  two operations they added:
+  - `POST /billing/checkout-sessions` (201 `{ url, expiresAt }`). The URL is minted
+    by the payment-provider adapter through a new
+    `PaymentProviderPort.createCheckoutSession({ accountId, email, plan })`; the
+    fake adapter returns `https://billing.h1bot.local/checkout/<plan>?session=<id>`
+    and an expiry from `H1BOT_CHECKOUT_TTL_SECONDS` (default 30 min). Only
+    `monthly` and `yearly` are sold (`400 invalid_plan` otherwise). Nothing is
+    written locally: the plan is applied by the activation webhook, so an
+    abandoned checkout leaves no row and a trial converts once. Tests assert the
+    adapter receives account/email/plan and that the entitlement is unchanged
+    afterwards.
+  - `GET /account` and `PATCH /account`. PATCH is partial: omitted fields keep
+    their value, `name` is trimmed (max 120), `email` is normalised and must be
+    unique. The contract lists `400`, not `409`, for this operation, so a taken
+    email is `400 email_taken` (noted for S1). Sign-up has no name field, so
+    `accounts.name` starts empty; `PATCH` fills it.
+- Schema: new forward-only `002_account_profile_name.sql`
+  (`ALTER TABLE accounts ADD COLUMN name text NOT NULL DEFAULT ''`) — no table
+  renames, no back-fill. `001_init.sql` is untouched, so its checksum still
+  matches; the PGlite suite applies both files.
+- The `sessions` table and the pairing-code request both landed in `b0a3069`
+  (`POSTGRES_TABLES` updated; pairing became `POST /devices/pairing-codes`).
+  `apps/api` still returns `pairingCode` / `pairingCodeExpiresAt` on
+  signup/login and does **not** serve `/devices/pairing-codes` yet: single-use
+  redemption needs a code column or table, which is the next S2 item. Tracked in
+  `docs/CONTRACT-REQUESTS.md`; no checklist item covers it.
+- Tests: 73 pass + 1 opt-in skip across 13 files. New `test/account.test.ts` (9
+  cases) and `test/checkout.test.ts` (7 cases); the shared store suite now also
+  covers `updateAccountProfile` on both adapters, including the duplicate-email
+  and missing-account errors.
+- Verified after the rebase: `bun run typecheck`, `bun run lint`, `bun test`
+  green in `apps/api` (73 pass, 1 skip, 0 fail). No checklist item was ticked:
+  the contract additions have no checklist entry, and A7 stays `[S2, S7]`.
 ### S3
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;

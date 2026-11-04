@@ -17,9 +17,17 @@ export interface AccountRecord {
   readonly id: string
   /** Normalised (lower-cased, trimmed) email. */
   readonly email: string
+  /** Display name (`GET /account`); empty until the account fills it in. */
+  readonly name: string
   readonly passwordHash: string
   readonly createdAt: number
   readonly updatedAt: number
+}
+
+/** Fields `PATCH /account` may change; omitted fields keep their value. */
+export interface AccountProfilePatch {
+  readonly name?: string
+  readonly email?: string
 }
 
 export interface SessionRecord {
@@ -80,6 +88,8 @@ export interface StoreTransaction {
   createAccount(record: AccountRecord): Promise<void>
   findAccountByEmail(email: string): Promise<AccountRecord | null>
   findAccountById(id: string): Promise<AccountRecord | null>
+  /** Throws `AccountNotFoundError` when the row is gone; `DuplicateEmailError` on a taken email. */
+  updateAccountProfile(id: string, patch: AccountProfilePatch, updatedAt: number): Promise<AccountRecord>
 
   createSession(record: SessionRecord): Promise<void>
   findSessionById(id: string): Promise<SessionRecord | null>
@@ -112,5 +122,13 @@ export class DuplicateEmailError extends Error {
   constructor(email: string) {
     super(`An account already exists for ${email}`)
     this.name = 'DuplicateEmailError'
+  }
+}
+
+/** Thrown when a write targets an account id that does not exist. */
+export class AccountNotFoundError extends Error {
+  constructor(id: string) {
+    super(`No account exists with id ${id}`)
+    this.name = 'AccountNotFoundError'
   }
 }

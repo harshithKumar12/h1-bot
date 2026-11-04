@@ -54,7 +54,8 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function normalizeEmail(value: unknown): string {
+/** Validates and normalises an email (lower-cased, trimmed). Shared with `PATCH /account`. */
+export function normalizeEmail(value: unknown): string {
   if (typeof value !== 'string') throw badRequest('invalid_email', 'Enter a valid email address.')
   const email = value.trim().toLowerCase()
   if (email.length === 0 || email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) {
@@ -125,6 +126,8 @@ export async function signup(deps: AuthDeps, body: unknown): Promise<AuthSession
   const account: AccountRecord = {
     id: accountId,
     email,
+    // Sign-up carries no name; `PATCH /account` fills it in.
+    name: '',
     passwordHash,
     createdAt: now,
     updatedAt: now,

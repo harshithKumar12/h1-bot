@@ -3,6 +3,7 @@ import { MemoryStore } from '../../src/adapters/memory-store.js'
 import { FakePaymentProvider } from '../../src/adapters/payment/fake-provider.js'
 import { createApi, type Api } from '../../src/app.js'
 import { loadConfig, type ApiConfig } from '../../src/config.js'
+import type { PaymentProviderPort } from '../../src/ports/payment-provider.js'
 import type { AuthSessionResponse } from '../../src/services/auth.js'
 
 /** Test harness: in-memory store, fake provider, controllable clock and ids. */
@@ -15,7 +16,7 @@ export interface TestClock {
 export interface Harness {
   readonly api: Api
   readonly store: MemoryStore
-  readonly payment: FakePaymentProvider
+  readonly payment: PaymentProviderPort
   readonly config: ApiConfig
   readonly clock: TestClock
   /** Unexpected errors reported by the API (normally 500s). */
@@ -25,7 +26,9 @@ export interface Harness {
 export const TEST_WEBHOOK_SECRET = 'test-webhook-secret'
 export const TEST_START = 1_760_000_000_000
 
-export function createHarness(overrides: { config?: Partial<ApiConfig> } = {}): Harness {
+export function createHarness(
+  overrides: { config?: Partial<ApiConfig>; payment?: PaymentProviderPort } = {},
+): Harness {
   let current = TEST_START
   const clock: TestClock = {
     now: () => current,
@@ -53,7 +56,14 @@ export function createHarness(overrides: { config?: Partial<ApiConfig> } = {}): 
   }
 
   const store = new MemoryStore()
-  const payment = new FakePaymentProvider({ secret: config.payment.webhookSecret })
+  const payment =
+    overrides.payment ??
+    new FakePaymentProvider({
+      secret: config.payment.webhookSecret,
+      checkoutBaseUrl: config.payment.checkoutBaseUrl,
+      checkoutTtlMs: config.payment.checkoutTtlSeconds * 1000,
+      now: clock.now,
+    })
   const errors: unknown[] = []
   const api = createApi({
     store,

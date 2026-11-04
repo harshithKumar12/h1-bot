@@ -1,3 +1,4 @@
+import type { CheckoutSession } from '@h1bot/contracts'
 import type { BillingPlan } from './store.js'
 
 /**
@@ -44,12 +45,26 @@ export interface SubscriptionLifecycleEvent extends ProviderEventBase {
 
 export type ProviderEvent = SubscriptionStartedEvent | SubscriptionLifecycleEvent
 
+export interface CheckoutSessionInput {
+  readonly accountId: string
+  /** Billing contact, so the hosted page can prefill it. */
+  readonly email: string
+  readonly plan: BillingPlan
+}
+
 export interface PaymentProviderPort {
   /** Adapter name; must match the `provider` field on incoming events. */
   readonly name: string
   verifySignature(input: SignatureInput): boolean
   /** Parses a verified raw body. Throws `InvalidProviderEventError` on bad input. */
   parseEvent(rawBody: string): ProviderEvent
+  /**
+   * Mints a hosted checkout URL for `input.plan`.
+   *
+   * Local state must not change here: the plan is applied when the provider
+   * posts the activation webhook, so an abandoned checkout leaves no trace.
+   */
+  createCheckoutSession(input: CheckoutSessionInput): Promise<CheckoutSession>
 }
 
 export class InvalidProviderEventError extends Error {

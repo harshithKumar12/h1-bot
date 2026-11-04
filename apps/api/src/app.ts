@@ -7,8 +7,10 @@ import { Router } from './http/router.js'
 import type { PaymentProviderPort } from './ports/payment-provider.js'
 import type { ApiStore } from './ports/store.js'
 import { TokenService } from './security/tokens.js'
+import { readProfile, updateProfile } from './services/account.js'
 import { authenticate, login, logout, signup } from './services/auth.js'
 import { handleBillingWebhook } from './services/billing.js'
+import { createCheckoutSession } from './services/checkout.js'
 import { listDevices, pairDevice, revokeDevice } from './services/device.js'
 import { readEntitlement } from './services/entitlement.js'
 
@@ -32,8 +34,10 @@ export function createApi(deps: ApiDeps): Api {
   const newId = deps.newId ?? randomUUID
   const tokens = new TokenService(deps.config.tokenSecret, now)
   const authDeps = { store: deps.store, tokens, config: deps.config, now, newId }
+  const accountDeps = { store: deps.store, now }
   const deviceDeps = { store: deps.store, tokens, now, newId }
   const billingDeps = { store: deps.store, payment: deps.payment, now, newId }
+  const checkoutDeps = { store: deps.store, payment: deps.payment }
 
   const reportError =
     deps.onError ??
@@ -48,6 +52,14 @@ export function createApi(deps: ApiDeps): Api {
     })
     .add('POST', '/account/login', async ({ request }) => {
       return json(200, await login(authDeps, await readJsonBody(request)))
+    })
+    .add('GET', '/account', async ({ request }) => {
+      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      return json(200, await readProfile(accountDeps, context.accountId))
+    })
+    .add('PATCH', '/account', async ({ request }) => {
+      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      return json(200, await updateProfile(accountDeps, context.accountId, await readJsonBody(request)))
     })
     .add('POST', '/logout', async ({ request }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
@@ -70,6 +82,10 @@ export function createApi(deps: ApiDeps): Api {
     .add('GET', '/entitlement', async ({ request }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
       return json(200, await readEntitlement(deps.store, context.accountId, now()))
+    })
+    .add('POST', '/billing/checkout-sessions', async ({ request }) => {
+      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      return json(201, await createCheckoutSession(checkoutDeps, context.accountId, await readJsonBody(request)))
     })
     .add('POST', '/billing-webhook', async ({ request }) => {
       const rawBody = await readTextBody(request, 256 * 1024)

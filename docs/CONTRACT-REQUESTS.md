@@ -35,6 +35,8 @@ Template:
   duplicate or temporary name is used, so landing the contract change is a
   one-line edit for S0.
 - **Breaking?** No. Additive to a constant table list; no existing table is renamed.
+- **Status:** landed in `b0a3069` (`POSTGRES_TABLES` now lists `sessions`). The
+  schema already used that name, so nothing changed in `apps/api`.
 
 ## `AuthSession`: pairing code for the device flow
 
@@ -52,5 +54,11 @@ Template:
   signed, account-bound and expire after 10 minutes; only a code matching the
   bearer account is accepted.
 - **Breaking?** No. Additive optional fields; no client is required to read them.
+- **Status:** landed in `b0a3069` as a separate operation — `POST
+  /devices/pairing-codes` returning `PairingCode { code, expiresAt }` — instead of
+  extra `AuthSession` fields. `apps/api` still returns the two `AuthSession`
+  fields and does not serve the new path yet; implementing it needs single-use
+  state (a code column, since `POSTGRES_TABLES` has no pairing-code table) and is
+  the next S2 task. Clients should use `POST /devices/pairing-codes`.
 
 ---

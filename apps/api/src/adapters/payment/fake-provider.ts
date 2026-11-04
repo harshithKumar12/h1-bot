@@ -1,6 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import type { CheckoutSession } from '@h1bot/contracts'
 import {
   InvalidProviderEventError,
+  type CheckoutSessionInput,
   type PaymentProviderPort,
   type ProviderEvent,
   type SignatureInput,
@@ -13,6 +15,8 @@ import type { BillingPlan } from '../../ports/store.js'
  * - Signature: `X-Signature: sha256=<hex HMAC-SHA256 of the raw body>`.
  * - Body: the contract `BillingWebhookEvent` envelope
  *   `{ id, type, provider, data }` where `data` carries the account and plan.
+ * - Checkout: a hosted page under `checkoutBaseUrl` that never contacts a real
+ *   provider and expires after `checkoutTtlMs`.
  *
  * A real adapter (Stripe/Razorpay/...) implements the same port and maps the
  * provider payload; nothing in the API depends on this file's wire format.
@@ -20,7 +24,14 @@ import type { BillingPlan } from '../../ports/store.js'
 export interface FakePaymentProviderOptions {
   readonly secret: string
   readonly name?: string
+  readonly checkoutBaseUrl?: string
+  readonly checkoutTtlMs?: number
+  readonly now?: () => number
+  readonly newId?: () => string
 }
+
+const DEFAULT_CHECKOUT_BASE_URL = 'https://billing.h1bot.local'
+const DEFAULT_CHECKOUT_TTL_MS = 30 * 60 * 1000
 
 const STARTED_TYPES = new Set(['subscription.activated', 'subscription.renewed'])
 const LIFECYCLE_TYPES = new Set(['subscription.cancelled', 'subscription.expired', 'payment.failed'])
@@ -52,11 +63,28 @@ function requireTimestamp(value: unknown, field: string): number {
 export class FakePaymentProvider implements PaymentProviderPort {
   readonly name: string
   private readonly secret: string
+  private readonly checkoutBaseUrl: string
+  private readonly checkoutTtlMs: number
+  private readonly now: () => number
+  private readonly newId: () => string
 
   constructor(options: FakePaymentProviderOptions) {
     if (options.secret.trim() === '') throw new Error('FakePaymentProvider requires a webhook secret')
     this.secret = options.secret
     this.name = options.name ?? 'fake'
+    this.checkoutBaseUrl = (options.checkoutBaseUrl ?? DEFAULT_CHECKOUT_BASE_URL).replace(/\/+$/, '')
+    this.checkoutTtlMs = options.checkoutTtlMs ?? DEFAULT_CHECKOUT_TTL_MS
+    this.now = options.now ?? Date.now
+    this.newId = options.newId ?? randomUUID
+  }
+
+  /** Mints a hosted-checkout URL. The fake page never charges anything. */
+  async createCheckoutSession(input: CheckoutSessionInput): Promise<CheckoutSession> {
+    const sessionId = this.newId()
+    return {
+      url: `${this.checkoutBaseUrl}/checkout/${input.plan}?session=${encodeURIComponent(sessionId)}`,
+      expiresAt: this.now() + this.checkoutTtlMs,
+    }
   }
 
   verifySignature(input: SignatureInput): boolean {

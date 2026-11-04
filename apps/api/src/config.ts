@@ -10,6 +10,10 @@ export interface PaymentConfig {
   readonly provider: string
   /** Shared secret used to verify provider webhook signatures. */
   readonly webhookSecret: string
+  /** Origin of the hosted checkout page shown to the browser. */
+  readonly checkoutBaseUrl: string
+  /** How long a hosted checkout stays valid. */
+  readonly checkoutTtlSeconds: number
 }
 
 export interface DownloadArtifactConfig {
@@ -87,6 +91,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     payment: {
       provider: readString(env.H1BOT_PAYMENT_PROVIDER, 'fake'),
       webhookSecret,
+      checkoutBaseUrl: readString(env.H1BOT_CHECKOUT_BASE_URL, 'https://billing.h1bot.local'),
+      checkoutTtlSeconds: readPositiveInt(env.H1BOT_CHECKOUT_TTL_SECONDS, 30 * 60),
     },
     downloads: {
       baseUrl: readString(env.H1BOT_DOWNLOAD_BASE_URL, 'https://downloads.h1bot.local'),

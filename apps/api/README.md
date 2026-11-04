@@ -31,12 +31,15 @@ run the real handlers with no socket and no database.
 |---|---|---|---|
 | POST | `/account/signup` | – | Creates the account, starts the 10-day trial, returns the session + pairing code |
 | POST | `/account/login` | – | Returns a new session + pairing code |
+| GET | `/account` | bearer | `{ name, email }` for the signed-in account |
+| PATCH | `/account` | bearer | Partial update of `name` / `email`; 400 `email_taken` |
 | POST | `/logout` | bearer | Revokes exactly this session |
 | GET | `/device` | bearer | Active devices only |
 | POST | `/device/pair` | bearer | Exchanges a pairing code for a device row |
 | DELETE | `/device/{deviceId}` | bearer | Revoke; 404 when not paired |
 | GET | `/entitlement` | bearer | Plan, limits, trial end, expiry state |
 | POST | `/billing-webhook` | signature | `X-Signature`; idempotent per `(provider, event id)` |
+| POST | `/billing/checkout-sessions` | bearer | 201 `{ url, expiresAt }` for `monthly` / `yearly`; writes nothing |
 | GET | `/downloads` | – | Signed `.dmg` / `.exe` URLs |
 
 All timestamps are **epoch milliseconds**. Errors are `{ code, message }`.
@@ -57,11 +60,14 @@ readable.
 
 ## Billing adapter
 
-`PaymentProviderPort` has `verifySignature(input)` and `parseEvent(rawBody)`.
+`PaymentProviderPort` has `verifySignature(input)`, `parseEvent(rawBody)` and
+`createCheckoutSession({ accountId, email, plan })`.
 `FakePaymentProvider` (the only adapter shipped) verifies
 `X-Signature: sha256=<hex HMAC-SHA256 of the raw body>` and understands the
 contract envelope `{ id, type, provider, data }` with
-`data = { accountId, plan, providerSubscriptionId, periodEndsAt }`.
+`data = { accountId, plan, providerSubscriptionId, periodEndsAt }`. For checkout
+it returns `H1BOT_CHECKOUT_BASE_URL/checkout/<plan>?session=<id>` with an expiry
+`H1BOT_CHECKOUT_TTL_SECONDS` ahead; it never charges anything.
 
 Event types: `subscription.activated`, `subscription.renewed`,
 `subscription.cancelled`, `subscription.expired`, `payment.failed`. The event id
@@ -69,6 +75,10 @@ is claimed in `webhook_events` inside the same transaction that applies the
 change, so a failed apply can be retried and a replay is a no-op.
 A real provider is added by implementing the port and registering it in
 `src/adapters/payment/index.ts`; no route/domain changes are needed.
+
+Checkout is stateless on purpose: the endpoint mints a URL and writes nothing, so
+a cancelled checkout leaves no half-open subscription. The plan becomes active
+only when the provider posts `subscription.activated` / `.renewed`.
 
 ## Migrations
 
@@ -108,9 +118,15 @@ That database is truncated first; point it at a scratch database only.
   bots/tasks endpoints (not in the contract). `botsUsed` is therefore the stored
   mirror (0 until a reporting path exists), and S4/S7 enforce limits locally with
   the contract helpers. See `docs/PROGRESS.md` (S2 notes).
-- `sessions` is a local table addition (logout must revoke one session); a
-  contract request is filed for `POSTGRES_TABLES`.
+- `sessions` is a local table addition (logout must revoke one session); it is now
+  part of `POSTGRES_TABLES` in the contract.
 - `AuthSession` carries `pairingCode` / `pairingCodeExpiresAt` as a local
-  extension (the contract has no endpoint that mints a pairing code).
+  extension. The contract now offers `POST /devices/pairing-codes` instead; this
+  API does not serve that path yet (single-use redemption needs stored state), so
+  signup/login keep returning the fields until it does.
+- Sign-up has no name field, so `accounts.name` (migration `002`) starts empty and
+  `PATCH /account` fills it in.
+- A taken email on `PATCH /account` returns `400 email_taken` because the contract
+  lists `400` (not `409`) for that operation.
 - Trial expiry reports `plan: "trial"`, `status: "expired"` (does not silently
   fall back to Free); whether Free is the post-trial fallback is open in the PRD.

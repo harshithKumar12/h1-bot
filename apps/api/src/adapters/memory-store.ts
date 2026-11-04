@@ -1,5 +1,7 @@
 import {
+  AccountNotFoundError,
   DuplicateEmailError,
+  type AccountProfilePatch,
   type AccountRecord,
   type ApiStore,
   type DeviceRecord,
@@ -43,6 +45,27 @@ export class MemoryStore implements ApiStore {
 
   async findAccountById(id: string): Promise<AccountRecord | null> {
     return this.accounts.get(id) ?? null
+  }
+
+  async updateAccountProfile(id: string, patch: AccountProfilePatch, updatedAt: number): Promise<AccountRecord> {
+    const current = this.accounts.get(id)
+    if (current === undefined) throw new AccountNotFoundError(id)
+
+    const email = patch.email ?? current.email
+    if (email !== current.email) {
+      if (this.accountIdByEmail.has(email)) throw new DuplicateEmailError(email)
+      this.accountIdByEmail.delete(current.email)
+      this.accountIdByEmail.set(email, id)
+    }
+
+    const updated: AccountRecord = {
+      ...current,
+      email,
+      name: patch.name ?? current.name,
+      updatedAt,
+    }
+    this.accounts.set(id, updated)
+    return updated
   }
 
   async createSession(record: SessionRecord): Promise<void> {

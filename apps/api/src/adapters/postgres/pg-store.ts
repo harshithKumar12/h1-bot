@@ -1,6 +1,8 @@
 import type { Pool, PoolClient } from 'pg'
 import {
+  AccountNotFoundError,
   DuplicateEmailError,
+  type AccountProfilePatch,
   type AccountRecord,
   type ApiStore,
   type DeviceRecord,
@@ -42,6 +44,7 @@ function mapAccount(row: Record<string, unknown>): AccountRecord {
   return {
     id: str(row.id),
     email: str(row.email),
+    name: str(row.name),
     passwordHash: str(row.password_hash),
     createdAt: num(row.created_at),
     updatedAt: num(row.updated_at),
@@ -141,9 +144,9 @@ export class PostgresStore implements ApiStore {
   async createAccount(record: AccountRecord): Promise<void> {
     try {
       await this.query(
-        `INSERT INTO accounts (id, email, password_hash, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [record.id, record.email, record.passwordHash, record.createdAt, record.updatedAt],
+        `INSERT INTO accounts (id, email, name, password_hash, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [record.id, record.email, record.name, record.passwordHash, record.createdAt, record.updatedAt],
       )
     } catch (error) {
       if (isUniqueViolation(error)) throw new DuplicateEmailError(record.email)
@@ -161,6 +164,28 @@ export class PostgresStore implements ApiStore {
     const { rows } = await this.query('SELECT * FROM accounts WHERE id = $1', [id])
     const row = rows[0]
     return row === undefined ? null : mapAccount(row)
+  }
+
+  async updateAccountProfile(id: string, patch: AccountProfilePatch, updatedAt: number): Promise<AccountRecord> {
+    let result: QueryResultLike
+    try {
+      result = await this.query(
+        `UPDATE accounts
+            SET name = COALESCE($2::text, name),
+                email = COALESCE($3::text, email),
+                updated_at = $4
+          WHERE id = $1
+          RETURNING *`,
+        [id, patch.name ?? null, patch.email ?? null, updatedAt],
+      )
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new DuplicateEmailError(patch.email ?? '')
+      throw error
+    }
+
+    const row = result.rows[0]
+    if (row === undefined) throw new AccountNotFoundError(id)
+    return mapAccount(row)
   }
 
   async createSession(record: SessionRecord): Promise<void> {

@@ -9,7 +9,11 @@ import { FakePaymentProvider } from './fake-provider.js'
 export function createPaymentProvider(config: PaymentConfig): PaymentProviderPort {
   switch (config.provider) {
     case 'fake':
-      return new FakePaymentProvider({ secret: config.webhookSecret })
+      return new FakePaymentProvider({
+        secret: config.webhookSecret,
+        checkoutBaseUrl: config.checkoutBaseUrl,
+        checkoutTtlMs: config.checkoutTtlSeconds * 1000,
+      })
     default:
       throw new Error(`Unknown payment provider adapter: ${config.provider}`)
   }

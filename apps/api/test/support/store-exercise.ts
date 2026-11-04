@@ -1,5 +1,6 @@
 import { expect } from 'bun:test'
 import {
+  AccountNotFoundError,
   DuplicateEmailError,
   type ApiStore,
   type EntitlementRecord,
@@ -18,24 +19,50 @@ export async function exerciseStore(store: ApiStore, suffix: string): Promise<vo
   await store.createAccount({
     id: 'acc-1',
     email,
+    name: 'Ada',
     passwordHash: 'scrypt$fake',
     createdAt: STORE_NOW,
     updatedAt: STORE_NOW,
   })
   expect((await store.findAccountByEmail(email))?.id).toBe('acc-1')
   expect((await store.findAccountById('acc-1'))?.email).toBe(email)
+  expect((await store.findAccountById('acc-1'))?.name).toBe('Ada')
   expect(await store.findAccountById('missing')).toBeNull()
   await expect(
-    store.createAccount({ id: 'acc-dup', email, passwordHash: 'scrypt$fake', createdAt: STORE_NOW, updatedAt: STORE_NOW }),
+    store.createAccount({
+      id: 'acc-dup',
+      email,
+      name: '',
+      passwordHash: 'scrypt$fake',
+      createdAt: STORE_NOW,
+      updatedAt: STORE_NOW,
+    }),
   ).rejects.toBeInstanceOf(DuplicateEmailError)
 
   await store.createAccount({
     id: 'acc-2',
     email: `other-${email}`,
+    name: '',
     passwordHash: 'scrypt$fake',
     createdAt: STORE_NOW,
     updatedAt: STORE_NOW,
   })
+
+  const renamed = await store.updateAccountProfile('acc-1', { name: 'Grace' }, STORE_NOW + 5)
+  expect(renamed).toMatchObject({ id: 'acc-1', email, name: 'Grace', updatedAt: STORE_NOW + 5 })
+
+  const movedEmail = `moved-${suffix}@example.com`
+  const moved = await store.updateAccountProfile('acc-1', { email: movedEmail }, STORE_NOW + 6)
+  expect(moved).toMatchObject({ id: 'acc-1', email: movedEmail, name: 'Grace' })
+  expect((await store.findAccountByEmail(movedEmail))?.id).toBe('acc-1')
+  expect(await store.findAccountByEmail(email)).toBeNull()
+
+  await expect(
+    store.updateAccountProfile('acc-1', { email: `other-${email}` }, STORE_NOW + 7),
+  ).rejects.toBeInstanceOf(DuplicateEmailError)
+  await expect(
+    store.updateAccountProfile('missing', { name: 'Nobody' }, STORE_NOW + 8),
+  ).rejects.toBeInstanceOf(AccountNotFoundError)
 
   await store.createSession({
     id: 'sess-1',
