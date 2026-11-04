@@ -18,6 +18,10 @@ use a local mock until S0 lands it.
 - **Entitlement shape** — plans, limits, expiry helpers.
 - **Pairing codes** — `PairingCode` shape and the `InMemoryPairing` double for
   `POST /devices/pairing-codes`.
+- **Account profile** — `AccountProfile` shape and the `InMemoryAccountProfile` double
+  for `GET` / `PATCH /account`.
+- **Checkout sessions** — `CheckoutSession` shape and the `InMemoryCheckout` double for
+  `POST /billing/checkout-sessions`.
 - **OpenAPI** for `apps/api` — `openapi/api.yaml`.
 - **Table names** — SQLite (desktop) and Postgres (server) identifiers.
 - **In-memory mocks** for every port, so sessions ship in parallel without waiting.

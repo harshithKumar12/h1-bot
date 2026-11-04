@@ -10,6 +10,8 @@ import {
   classify,
   defaultPermissionPolicy,
   FatalError,
+  InMemoryAccountProfile,
+  InMemoryCheckout,
   InMemoryEntitlement,
   InMemoryHarness,
   InMemoryPairing,
@@ -302,6 +304,43 @@ describe('InMemoryPairing', () => {
   })
 })
 
+describe('InMemoryCheckout', () => {
+  test('mints a hosted checkout that expires in the future', async () => {
+    const checkout = new InMemoryCheckout({ now: () => 1_000, ttlMs: 60_000 })
+    const monthly = await checkout.create('monthly')
+    expect(monthly.url).toMatch(/^https:\/\//)
+    expect(monthly.url).toContain('monthly')
+    expect(monthly.expiresAt).toBe(61_000)
+  })
+
+  test('monthly and yearly get distinct sessions', async () => {
+    const checkout = new InMemoryCheckout()
+    const monthly = await checkout.create('monthly')
+    const yearly = await checkout.create('yearly')
+    expect(yearly.url).toContain('yearly')
+    expect(monthly.url).not.toBe(yearly.url)
+  })
+})
+
+describe('InMemoryAccountProfile', () => {
+  test('reads the seeded profile', async () => {
+    const account = new InMemoryAccountProfile({ name: 'Ada', email: 'ada@example.com' })
+    expect(await account.get()).toEqual({ name: 'Ada', email: 'ada@example.com' })
+  })
+
+  test('patches only the supplied fields', async () => {
+    const account = new InMemoryAccountProfile({ name: 'Ada', email: 'ada@example.com' })
+    expect(await account.update({ name: 'Ada Lovelace' })).toEqual({
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+    })
+    expect(await account.update({ email: 'ada@h1bot.app' })).toEqual({
+      name: 'Ada Lovelace',
+      email: 'ada@h1bot.app',
+    })
+  })
+})
+
 describe('OpenAPI', () => {
   const spec = YAML.parse(
     readFileSync(join(import.meta.dir, '../openapi/api.yaml'), 'utf8'),
@@ -335,5 +374,73 @@ describe('OpenAPI', () => {
     const schema = spec.components.schemas.AuthSession
     expect(schema?.required).toEqual(['accountId', 'accessToken', 'refreshToken'])
     expect(schema?.properties).not.toHaveProperty('pairingCode')
+  })
+
+  test('POST /billing/checkout-sessions is authenticated and returns a session', () => {
+    const operation = spec.paths['/billing/checkout-sessions']?.post
+    expect(operation).toBeDefined()
+    // No `security: []` override, so the document-wide bearerAuth applies.
+    expect(operation?.security).toBeUndefined()
+
+    const body = operation?.requestBody as
+      | { content: Record<string, { schema?: { $ref?: string } }> }
+      | undefined
+    expect(body?.content['application/json']?.schema?.$ref).toBe(
+      '#/components/schemas/CheckoutRequest',
+    )
+
+    const created = (operation?.responses ?? {}) as Record<string, Record<string, unknown>>
+    const content = (created['201']?.content ?? {}) as Record<string, Record<string, unknown>>
+    const schema = content['application/json']?.schema as { $ref: string } | undefined
+    expect(schema?.$ref).toBe('#/components/schemas/CheckoutSession')
+  })
+
+  test('CheckoutRequest allows only monthly and yearly', () => {
+    const schema = spec.components.schemas.CheckoutRequest
+    expect(schema?.required).toEqual(['plan'])
+    const properties = (schema?.properties ?? {}) as Record<string, { enum?: string[] }>
+    expect(properties.plan?.enum).toEqual(['monthly', 'yearly'])
+  })
+
+  test('CheckoutSession requires url and expiresAt', () => {
+    const schema = spec.components.schemas.CheckoutSession
+    expect(schema?.required).toEqual(['url', 'expiresAt'])
+    const properties = (schema?.properties ?? {}) as Record<string, unknown>
+    expect(Object.keys(properties)).toHaveLength(2)
+    expect(properties).toHaveProperty('url')
+    expect(properties).toHaveProperty('expiresAt')
+  })
+
+  test('GET and PATCH /account are authenticated profile operations', () => {
+    const get = spec.paths['/account']?.get
+    const patch = spec.paths['/account']?.patch
+    expect(get).toBeDefined()
+    expect(patch).toBeDefined()
+    // No `security: []` override, so the document-wide bearerAuth applies.
+    expect(get?.security).toBeUndefined()
+    expect(patch?.security).toBeUndefined()
+
+    const ok = (get?.responses ?? {}) as Record<string, Record<string, unknown>>
+    const content = (ok['200']?.content ?? {}) as Record<string, Record<string, unknown>>
+    const schema = content['application/json']?.schema as { $ref: string } | undefined
+    expect(schema?.$ref).toBe('#/components/schemas/AccountProfile')
+
+    const body = patch?.requestBody as
+      | { content: Record<string, { schema?: { $ref?: string } }> }
+      | undefined
+    expect(body?.content['application/json']?.schema?.$ref).toBe(
+      '#/components/schemas/AccountProfileUpdate',
+    )
+  })
+
+  test('AccountProfile requires name and email; the patch leaves both optional', () => {
+    const profile = spec.components.schemas.AccountProfile
+    expect(profile?.required).toEqual(['name', 'email'])
+    const update = spec.components.schemas.AccountProfileUpdate
+    expect(update?.required).toBeUndefined()
+    const properties = (update?.properties ?? {}) as Record<string, unknown>
+    expect(Object.keys(properties)).toHaveLength(2)
+    expect(properties).toHaveProperty('name')
+    expect(properties).toHaveProperty('email')
   })
 })

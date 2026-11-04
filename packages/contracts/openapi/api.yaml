@@ -59,6 +59,39 @@ paths:
                 $ref: '#/components/schemas/AuthSession'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /account:
+    get:
+      tags: [account]
+      summary: Read the signed-in account profile
+      responses:
+        '200':
+          description: Account profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [account]
+      summary: Update the signed-in account profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountProfileUpdate'
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /logout:
     post:
       tags: [logout]
@@ -169,6 +202,31 @@ paths:
           description: Accepted (idempotent)
         '400':
           $ref: '#/components/responses/BadRequest'
+  /billing/checkout-sessions:
+    post:
+      tags: [billing]
+      summary: Start a hosted checkout for a monthly or yearly plan
+      description: >
+        Authenticated. Returns a hosted checkout URL the browser redirects to.
+        Starting checkout while on trial converts that trial; it does not open a
+        second subscription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+      responses:
+        '201':
+          description: Checkout session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /downloads:
     get:
       tags: [downloads]
@@ -245,6 +303,23 @@ components:
         expiresAt:
           type: integer
           format: int64
+    AccountProfile:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    AccountProfileUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
     Plan:
       type: string
       enum: [trial, free, monthly, yearly]
@@ -323,6 +398,24 @@ components:
         updatedAt:
           type: integer
           format: int64
+    CheckoutRequest:
+      type: object
+      required: [plan]
+      properties:
+        plan:
+          type: string
+          enum: [monthly, yearly]
+    CheckoutSession:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+        expiresAt:
+          type: integer
+          format: int64
+          description: Epoch milliseconds after which the hosted checkout expires.
     BillingWebhookEvent:
       type: object
       required: [id, type, provider]
