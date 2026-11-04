@@ -253,6 +253,63 @@ describe('POST /device/pair (redemption)', () => {
   })
 })
 
+describe('per-IP limits and proxy headers', () => {
+  test('without trusted proxies, X-Forwarded-For cannot choose a rate-limit bucket', async () => {
+    const harness = createHarness({ peerAddress: '198.51.100.20' })
+    const session = await signup(harness)
+
+    for (let index = 0; index < 10; index += 1) {
+      const attempt = await call(harness, 'POST', '/device/pair', {
+        token: session.accessToken,
+        body: { code: WRONG_CODE, deviceName: `PC ${index}` },
+        headers: { 'x-forwarded-for': `10.0.0.${index + 1}` },
+      })
+      expect(attempt.status).toBe(400)
+    }
+
+    // Every attempt claimed a different address, yet they shared one bucket.
+    const limited = await call(harness, 'POST', '/device/pair', {
+      token: session.accessToken,
+      body: { code: WRONG_CODE, deviceName: 'Blocked' },
+      headers: { 'x-forwarded-for': '10.0.0.99' },
+    })
+    expect(limited.status).toBe(429)
+    expect(errorCode(limited)).toBe('rate_limited')
+    expect(limited.headers.get('retry-after')).toBe('60')
+  })
+
+  test('behind one trusted proxy, only the address the proxy appended counts', async () => {
+    const harness = createHarness({ config: { trustedProxyHops: 1 }, peerAddress: '10.0.0.1' })
+    const session = await signup(harness)
+
+    // The caller invents the left entry; the proxy appends the real address.
+    for (let index = 0; index < 10; index += 1) {
+      const attempt = await call(harness, 'POST', '/device/pair', {
+        token: session.accessToken,
+        body: { code: WRONG_CODE, deviceName: `PC ${index}` },
+        headers: { 'x-forwarded-for': `192.0.2.${index + 1}, 198.51.100.50` },
+      })
+      expect(attempt.status).toBe(400)
+    }
+
+    const sameClient = await call(harness, 'POST', '/device/pair', {
+      token: session.accessToken,
+      body: { code: WRONG_CODE, deviceName: 'Blocked' },
+      headers: { 'x-forwarded-for': '192.0.2.200, 198.51.100.50' },
+    })
+    expect(sameClient.status).toBe(429)
+
+    // A different real client still has its own bucket.
+    const otherClient = await call(harness, 'POST', '/device/pair', {
+      token: session.accessToken,
+      body: { code: WRONG_CODE, deviceName: 'Allowed' },
+      headers: { 'x-forwarded-for': '192.0.2.1, 198.51.100.51' },
+    })
+    expect(otherClient.status).toBe(400)
+    expect(errorCode(otherClient)).toBe('pairing_code_invalid')
+  })
+})
+
 describe('pairing codes at rest and in output', () => {
   test('only the HMAC hash is stored', async () => {
     const store = new RecordingStore()

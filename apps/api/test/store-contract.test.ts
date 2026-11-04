@@ -26,6 +26,25 @@ describe('store contract (memory)', () => {
     })
     expect(id).toBe('tx-1')
   })
+
+  test('a failed transaction discards its writes', async () => {
+    const store = new MemoryStore()
+    const id = `tx-rollback-${stamp}`
+    await expect(
+      store.transaction(async (tx) => {
+        await tx.createAccount({
+          id,
+          email: `${id}@example.com`,
+          name: '',
+          passwordHash: 'h',
+          createdAt: 1000,
+          updatedAt: 1000,
+        })
+        throw new Error('conflict after the write')
+      }),
+    ).rejects.toThrow('conflict after the write')
+    expect(await store.findAccountById(id)).toBeNull()
+  })
 })
 
 const pgUrl = process.env.H1BOT_TEST_DATABASE_URL

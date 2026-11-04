@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { buildDownloadLinks } from './domain/downloads.js'
+import { resolveClientIp } from './http/client-ip.js'
 import { ApiError } from './http/errors.js'
 import { RateLimiter } from './http/rate-limit.js'
 import { json, noContent, readJsonBody, readTextBody } from './http/respond.js'
@@ -11,24 +12,10 @@ import { TokenService } from './security/tokens.js'
 import { readProfile, updateProfile } from './services/account.js'
 import { authenticate, login, logout, signup } from './services/auth.js'
 import { handleBillingWebhook } from './services/billing.js'
-import { createCheckoutSession } from './services/checkout.js'
+import { createCheckoutSession, createPortalSession } from './services/checkout.js'
 import { listDevices, pairDevice, revokeDevice } from './services/device.js'
 import { readEntitlement } from './services/entitlement.js'
 import { createPairingCode } from './services/pairing.js'
-
-/**
- * Caller IP for per-IP rate limits. The default only looks at proxy headers,
- * so `bin/serve.ts` passes the socket address; a test can inject a fixed value.
- */
-function defaultClientIp(request: Request): string | null {
-  const forwarded = request.headers.get('x-forwarded-for')
-  if (forwarded !== null) {
-    const first = forwarded.split(',')[0]?.trim()
-    if (first !== undefined && first !== '') return first
-  }
-  const real = request.headers.get('x-real-ip')
-  return real === null || real.trim() === '' ? null : real.trim()
-}
 
 /** Dependencies are injected so tests run without a socket or a database. */
 export interface ApiDeps {
@@ -37,7 +24,13 @@ export interface ApiDeps {
   readonly config: ApiConfig
   readonly now?: () => number
   readonly newId?: () => string
-  readonly clientIp?: (request: Request) => string | null
+  /**
+   * Caller address for per-IP rate limits. Defaults to `resolveClientIp`, which
+   * trusts `X-Forwarded-For` only up to `config.trustedProxyHops`.
+   */
+  readonly clientIp?: (request: Request, peerAddress: string | null) => string | null
+  /** Socket peer address; `bin/serve.ts` wires `Bun.serve`'s `requestIP` here. */
+  readonly peerAddress?: (request: Request) => string | null
   /** Called for unexpected errors only; receives no request bodies or tokens. */
   readonly onError?: (error: unknown) => void
 }
@@ -49,7 +42,15 @@ export interface Api {
 export function createApi(deps: ApiDeps): Api {
   const now = deps.now ?? Date.now
   const newId = deps.newId ?? randomUUID
-  const clientIp = deps.clientIp ?? defaultClientIp
+  const peerAddress = deps.peerAddress ?? (() => null)
+  const clientIp =
+    deps.clientIp ??
+    ((request: Request, peer: string | null) =>
+      resolveClientIp({
+        forwardedFor: request.headers.get('x-forwarded-for'),
+        peerAddress: peer,
+        trustedProxyHops: deps.config.trustedProxyHops,
+      }))
   const tokens = new TokenService(deps.config.tokenSecret, now)
   const limiter = new RateLimiter(now)
   const authDeps = { store: deps.store, tokens, config: deps.config, now, newId }
@@ -95,7 +96,11 @@ export function createApi(deps: ApiDeps): Api {
     })
     .add('POST', '/device/pair', async ({ request }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
-      return json(200, await pairDevice(deviceDeps, context, await readJsonBody(request), clientIp(request)))
+      const peer = peerAddress(request)
+      return json(
+        200,
+        await pairDevice(deviceDeps, context, await readJsonBody(request), clientIp(request, peer)),
+      )
     })
     .add('DELETE', '/device/{deviceId}', async ({ request, params }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
@@ -109,6 +114,10 @@ export function createApi(deps: ApiDeps): Api {
     .add('POST', '/billing/checkout-sessions', async ({ request }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
       return json(201, await createCheckoutSession(checkoutDeps, context.accountId, await readJsonBody(request)))
+    })
+    .add('POST', '/billing/portal-sessions', async ({ request }) => {
+      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      return json(201, await createPortalSession(checkoutDeps, context.accountId))
     })
     .add('POST', '/billing-webhook', async ({ request }) => {
       const rawBody = await readTextBody(request, 256 * 1024)

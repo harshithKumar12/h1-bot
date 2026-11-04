@@ -10,7 +10,7 @@ export interface PaymentConfig {
   readonly provider: string
   /** Shared secret used to verify provider webhook signatures. */
   readonly webhookSecret: string
-  /** Origin of the hosted checkout page shown to the browser. */
+  /** Origin of the provider's hosted billing pages (checkout and portal). */
   readonly checkoutBaseUrl: string
   /** How long a hosted checkout stays valid. */
   readonly checkoutTtlSeconds: number
@@ -39,6 +39,11 @@ export interface ApiConfig {
   readonly accessTokenTtlSeconds: number
   readonly sessionTtlSeconds: number
   readonly pairingCodeTtlSeconds: number
+  /**
+   * Number of reverse proxies in front of the API. `0` means the deployment is
+   * direct and `X-Forwarded-For` is ignored for per-IP rate limits.
+   */
+  readonly trustedProxyHops: number
   readonly payment: PaymentConfig
   readonly downloads: DownloadsConfig
 }
@@ -59,6 +64,15 @@ function readPositiveInt(value: string | undefined, fallback: number): number {
   if (trimmed === undefined || trimmed === '') return fallback
   const parsed = Number.parseInt(trimmed, 10)
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+/** Zero is meaningful here (`0` means "no proxy"), so it is not "fall back". */
+function readNonNegativeInt(value: string | undefined, fallback: number): number {
+  const trimmed = value?.trim()
+  if (trimmed === undefined || trimmed === '') return fallback
+  if (!/^\d+$/.test(trimmed)) return fallback
+  const parsed = Number.parseInt(trimmed, 10)
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback
 }
 
 function readSha256(value: string | undefined): string | null {
@@ -94,6 +108,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     accessTokenTtlSeconds: readPositiveInt(env.H1BOT_ACCESS_TOKEN_TTL_SECONDS, 60 * 60),
     sessionTtlSeconds: readPositiveInt(env.H1BOT_SESSION_TTL_SECONDS, 30 * 24 * 60 * 60),
     pairingCodeTtlSeconds: readPositiveInt(env.H1BOT_PAIRING_CODE_TTL_SECONDS, 10 * 60),
+    trustedProxyHops: readNonNegativeInt(env.H1BOT_TRUSTED_PROXY_HOPS, 0),
     payment: {
       provider: readString(env.H1BOT_PAYMENT_PROVIDER, 'fake'),
       webhookSecret,

@@ -19,8 +19,9 @@ const pool = new Pool({ connectionString: databaseUrl })
 
 /**
  * Set after `Bun.serve` returns; the callback only runs once a request arrives,
- * which is always after that. `x-forwarded-for` is ignored on purpose: the
- * socket address cannot be spoofed by a caller.
+ * which is always after that. `x-forwarded-for` is only trusted as far as
+ * `H1BOT_TRUSTED_PROXY_HOPS` says (see `src/http/client-ip.ts`), so a direct
+ * caller cannot pick its own bucket.
  */
 let requestIp: ((request: Request) => string | null) | null = null
 
@@ -28,7 +29,7 @@ const api = createApi({
   store: PostgresStore.fromPool(pool),
   payment: createPaymentProvider(config.payment),
   config,
-  clientIp: (request) => requestIp?.(request) ?? null,
+  peerAddress: (request) => requestIp?.(request) ?? null,
 })
 
 const port = Number.parseInt(process.env.PORT ?? '8787', 10)

@@ -56,11 +56,14 @@ function readPairRequest(body: unknown): { code: string; deviceName: string; pla
 }
 
 /**
- * `POST /device/pair` — redeems a one-time code, then creates the device row.
+ * `POST /device/pair` — redeems a one-time code and creates the device row in
+ * one transaction.
  *
- * The code is consumed first, before the plan/duplicate-name checks, so a valid
- * code can never be reused by retrying: a conflict afterwards still burns it and
- * the user asks for a new code. A malformed body is rejected before redemption.
+ * The plan/limit and duplicate-name checks and the insert happen inside the same
+ * unit of work as the code consumption, so a conflict rolls the consumption back:
+ * the user fixes the problem and retries with the same code. A malformed body is
+ * rejected before redemption. Parallel attempts still produce exactly one
+ * device, because `consumePairingCode` is a single conditional update.
  */
 export async function pairDevice(
   deps: DeviceDeps,
@@ -70,39 +73,41 @@ export async function pairDevice(
 ): Promise<DeviceResponse> {
   const input = readPairRequest(body)
 
-  await redeemPairingCode(deps, auth, input.code, clientIp)
+  return deps.store.transaction(async (tx) => {
+    await redeemPairingCode(deps, tx, auth, input.code, clientIp)
 
-  const entitlement = await deps.store.getEntitlement(auth.accountId)
-  if (entitlement === null) {
-    throw notFound('entitlement_not_found', 'No entitlement exists for this account.')
-  }
-  const limits = planLimits(entitlement.plan)
+    const entitlement = await tx.getEntitlement(auth.accountId)
+    if (entitlement === null) {
+      throw notFound('entitlement_not_found', 'No entitlement exists for this account.')
+    }
+    const limits = planLimits(entitlement.plan)
 
-  const activeDevices = await deps.store.countActiveDevices(auth.accountId)
-  if (activeDevices >= limits.deviceLimit) {
-    throw conflict(
-      'device_limit_reached',
-      `This account already has the maximum number of computers (${limits.deviceLimit}). Remove one, then try again.`,
-    )
-  }
+    const activeDevices = await tx.countActiveDevices(auth.accountId)
+    if (activeDevices >= limits.deviceLimit) {
+      throw conflict(
+        'device_limit_reached',
+        `This account already has the maximum number of computers (${limits.deviceLimit}). Remove one, then try again.`,
+      )
+    }
 
-  const sameName = await deps.store.findActiveDeviceByName(auth.accountId, input.deviceName)
-  if (sameName !== null) {
-    throw conflict('device_exists', 'A computer with this name is already paired.')
-  }
+    const sameName = await tx.findActiveDeviceByName(auth.accountId, input.deviceName)
+    if (sameName !== null) {
+      throw conflict('device_exists', 'A computer with this name is already paired.')
+    }
 
-  const now = deps.now()
-  const device: DeviceRecord = {
-    id: deps.newId(),
-    accountId: auth.accountId,
-    name: input.deviceName,
-    platform: input.platform,
-    createdAt: now,
-    lastSeenAt: now,
-    revokedAt: null,
-  }
-  await deps.store.createDevice(device)
-  return toResponse(device)
+    const now = deps.now()
+    const device: DeviceRecord = {
+      id: deps.newId(),
+      accountId: auth.accountId,
+      name: input.deviceName,
+      platform: input.platform,
+      createdAt: now,
+      lastSeenAt: now,
+      revokedAt: null,
+    }
+    await tx.createDevice(device)
+    return toResponse(device)
+  })
 }
 
 /** `GET /device` — active devices only. */

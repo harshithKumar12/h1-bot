@@ -88,6 +88,41 @@ describe('postgres adapter against embedded Postgres', () => {
     expect(await store.consumePairingCode(account, codeHash, 5_000)).toBe(false)
   })
 
+  test('a failed transaction rolls back a consumed pairing code', async () => {
+    const store = PostgresStore.fromPool(pool as unknown as Pool)
+    const account = `rollback-${stamp}`
+    await store.createAccount({
+      id: account,
+      email: `${account}@example.com`,
+      name: '',
+      passwordHash: 'h',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const codeHash = `rollback-hash-${stamp}`
+    await store.createPairingCode({
+      id: `rollback-code-${stamp}`,
+      accountId: account,
+      codeHash,
+      createdAt: 1,
+      expiresAt: 10_000,
+      usedAt: null,
+    })
+
+    await expect(
+      store.transaction(async (tx) => {
+        expect(await tx.consumePairingCode(account, codeHash, 5_000)).toBe(true)
+        // Stands in for a device-limit or duplicate-name conflict.
+        throw new Error('device name taken')
+      }),
+    ).rejects.toThrow('device name taken')
+
+    // The consumption rolled back with the failed transaction, so the code is
+    // still redeemable (this is what POST /device/pair relies on).
+    expect(await store.consumePairingCode(account, codeHash, 5_000)).toBe(true)
+  })
+
   test('the pairing-code table has no column for a plaintext code', async () => {
     const columns = await db.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns

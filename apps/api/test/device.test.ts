@@ -136,6 +136,49 @@ describe('device pairing', () => {
     expect(errorCode(duplicate)).toBe('device_exists')
   })
 
+  test('a duplicate-name conflict does not burn the code', async () => {
+    const harness = createHarness()
+    const session = await signup(harness)
+
+    const first = await mintPairingCode(harness, session.accessToken)
+    expect((await pairDevice(harness, session.accessToken, first.code, 'Office')).status).toBe(200)
+
+    const second = await mintPairingCode(harness, session.accessToken)
+    const duplicate = await pairDevice(harness, session.accessToken, second.code, 'office')
+    expect(duplicate.status).toBe(409)
+
+    // The consumption rolled back with the failed insert, so the same code still
+    // works once the name changes.
+    const retried = await pairDevice(harness, session.accessToken, second.code, 'Office 2')
+    expect(retried.status).toBe(200)
+    expect(bodyOf<DeviceResponse[]>(await call(harness, 'GET', '/device', { token: session.accessToken }))).toHaveLength(2)
+  })
+
+  test('a device-limit conflict does not burn the code', async () => {
+    const harness = createHarness()
+    const session = await signup(harness)
+    const entitlement = bodyOf<Entitlement>(
+      await call(harness, 'GET', '/entitlement', { token: session.accessToken }),
+    )
+
+    const paired: DeviceResponse[] = []
+    for (let index = 0; index < entitlement.deviceLimit; index += 1) {
+      const { code } = await mintPairingCode(harness, session.accessToken)
+      const result = await pairDevice(harness, session.accessToken, code, `Computer ${index + 1}`)
+      paired.push(bodyOf<DeviceResponse>(result))
+    }
+
+    const { code } = await mintPairingCode(harness, session.accessToken)
+    const overLimit = await pairDevice(harness, session.accessToken, code, 'One too many')
+    expect(overLimit.status).toBe(409)
+    expect(errorCode(overLimit)).toBe('device_limit_reached')
+
+    // Free a slot, then retry the very same code.
+    expect((await call(harness, 'DELETE', `/device/${paired[0]?.id}`, { token: session.accessToken })).status).toBe(204)
+    const retried = await pairDevice(harness, session.accessToken, code, 'Now it fits')
+    expect(retried.status).toBe(200)
+  })
+
   test('one account cannot list or revoke another account devices', async () => {
     const harness = createHarness()
     const owner = await signup(harness)

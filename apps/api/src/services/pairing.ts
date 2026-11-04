@@ -2,7 +2,7 @@ import type { PairingCode } from '@h1bot/contracts'
 import type { ApiConfig } from '../config.js'
 import { badRequest, rateLimited, type ApiError } from '../http/errors.js'
 import type { RateLimiter, RateLimitRule } from '../http/rate-limit.js'
-import type { ApiStore, PairingCodeRecord } from '../ports/store.js'
+import type { ApiStore, PairingCodeRecord, StoreTransaction } from '../ports/store.js'
 import { generatePairingCode, hashPairingCode, normalizePairingCode } from '../security/pairing.js'
 import type { AuthContext } from './auth.js'
 
@@ -68,9 +68,16 @@ export async function createPairingCode(deps: PairingDeps, auth: AuthContext): P
   return { code, expiresAt: record.expiresAt }
 }
 
-/** Consumes a code exactly once. Any failure is the same generic error. */
+/**
+ * Consumes a code exactly once. Any failure is the same generic error.
+ *
+ * Runs on the caller's transaction so the caller can do more work (creating the
+ * device) in the same unit of work: if that work fails, the consumption rolls
+ * back instead of burning the code.
+ */
 export async function redeemPairingCode(
   deps: PairingDeps,
+  tx: StoreTransaction,
   auth: AuthContext,
   rawCode: string,
   ip: string | null,
@@ -82,11 +89,7 @@ export async function redeemPairingCode(
   const code = normalizePairingCode(rawCode)
   const consumed =
     code.length > 0 &&
-    (await deps.store.consumePairingCode(
-      auth.accountId,
-      hashPairingCode(deps.config.pairingSecret, code),
-      deps.now(),
-    ))
+    (await tx.consumePairingCode(auth.accountId, hashPairingCode(deps.config.pairingSecret, code), deps.now()))
 
   if (!consumed) {
     deps.limiter.hit(key, PAIRING_CODE_FAILED_REDEEM_RULE)

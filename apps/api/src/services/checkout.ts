@@ -1,4 +1,4 @@
-import type { CheckoutSession } from '@h1bot/contracts'
+import type { CheckoutSession, PortalSession } from '@h1bot/contracts'
 import { badRequest } from '../http/errors.js'
 import type { PaymentProviderPort } from '../ports/payment-provider.js'
 import type { ApiStore, BillingPlan } from '../ports/store.js'
@@ -40,4 +40,18 @@ export async function createCheckoutSession(
   if (account === null) throw new Error(`Authenticated account ${accountId} is missing from the store`)
 
   return deps.payment.createCheckoutSession({ accountId, email: account.email, plan: plan as BillingPlan })
+}
+
+/**
+ * `POST /billing/portal-sessions`.
+ *
+ * The account holder changes plan or cancels renewal in the provider's hosted
+ * portal. As with checkout, nothing is written locally: the provider remains the
+ * source of truth and reports changes through the billing webhook.
+ */
+export async function createPortalSession(deps: CheckoutDeps, accountId: string): Promise<PortalSession> {
+  const account = await deps.store.findAccountById(accountId)
+  if (account === null) throw new Error(`Authenticated account ${accountId} is missing from the store`)
+
+  return deps.payment.createPortalSession({ accountId, email: account.email })
 }

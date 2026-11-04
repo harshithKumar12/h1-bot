@@ -32,10 +32,17 @@ export function createHarness(
     config?: Partial<ApiConfig>
     payment?: PaymentProviderPort
     /**
-     * Caller IP for per-IP rate limits. A function lets a test change the IP
-     * mid-run (two harnesses would each get their own limiter).
+     * Caller address override for per-IP rate limits. Most tests should not set
+     * this: the default `peerAddress` plus `H1BOT_TRUSTED_PROXY_HOPS` exercises
+     * the real resolver. A function lets a test change the IP mid-run (two
+     * harnesses would each get their own limiter).
      */
     clientIp?: string | null | (() => string | null)
+    /**
+     * Socket peer address seen by the API, i.e. the caller or the closest
+     * trusted proxy. Defaults to `203.0.113.7`.
+     */
+    peerAddress?: string | null | (() => string | null)
     /** Replacement store (a `MemoryStore` subclass) for inspection in tests. */
     store?: MemoryStore
   } = {},
@@ -77,16 +84,21 @@ export function createHarness(
       now: clock.now,
     })
   const errors: unknown[] = []
-  const resolveClientIp = (): string | null => {
-    if (overrides.clientIp === undefined) return '203.0.113.7'
+  const resolveIp = (): string | null => {
+    if (overrides.clientIp === undefined) return null
     return typeof overrides.clientIp === 'function' ? overrides.clientIp() : overrides.clientIp
+  }
+  const resolvePeer = (): string | null => {
+    if (overrides.peerAddress === undefined) return '203.0.113.7'
+    return typeof overrides.peerAddress === 'function' ? overrides.peerAddress() : overrides.peerAddress
   }
   const api = createApi({
     store,
     payment,
     config,
     now: clock.now,
-    clientIp: resolveClientIp,
+    peerAddress: resolvePeer,
+    ...(overrides.clientIp === undefined ? {} : { clientIp: resolveIp }),
     newId: () => {
       nextId += 1
       return `id-${nextId}`

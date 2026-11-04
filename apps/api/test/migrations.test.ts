@@ -35,15 +35,18 @@ describe('migrations', () => {
     expect(ids.every((id) => /^\d{3}_[a-z0-9_]+\.sql$/.test(id))).toBe(true)
   })
 
-  test('the initial migration creates every contract table plus sessions', () => {
-    const sql = loadMigrations()[0]?.sql ?? ''
+  test('the migrations create every contract table plus sessions', () => {
+    const files = loadMigrations()
+    const sql = files.map((file) => file.sql).join('\n')
     for (const table of POSTGRES_TABLES) {
       if (table === 'migrations') continue
       expect(sql).toContain(`CREATE TABLE ${table}`)
     }
     expect(sql).toContain('CREATE TABLE sessions')
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i)
-    expect(sql).not.toMatch(/ALTER TABLE/i)
+
+    // Forward-only: the original file is never edited in place.
+    expect(files[0]?.sql ?? '').not.toMatch(/ALTER TABLE/i)
   })
 
   test('plan applies pending files in order and skips applied ones', () => {

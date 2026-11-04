@@ -77,6 +77,8 @@ Template:
   contract name `pairing_codes`; no temporary or alternative name is used, so
   landing the contract change is a one-line edit for S0.
 - **Breaking?** No. Additive to a constant table list; no existing table is renamed.
+- **Status:** landed in `4cf262e` (`POSTGRES_TABLES` now lists `pairing_codes`);
+  the schema already used that name, so `apps/api` needed no change.
 
 ---
 
@@ -93,6 +95,14 @@ Template:
 - **Current workaround:** `apps/api` already returns `429 rate_limited` with
   `Retry-After`; no client code has been generated yet, so nothing breaks today.
 - **Breaking?** No. Additive response documentation.
+- **Status:** landed in `4cf262e` as a reusable `TooManyRequests` response on both
+  operations; `apps/api` already returned that shape.
 
 ---
+
+## Not a request: billing portal (added by S0)
+
+`4cf262e` also added `POST /billing/portal-sessions` and `PortalSession` on S0's own
+initiative (no entry above). S2 implements it in `apps/api`; nothing was removed
+from this backlog to make room for it.
 

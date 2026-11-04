@@ -6,7 +6,7 @@ Each session edits only its own row and its own notes block. Status: not started
 |---|---|---|---|---|---|---|
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | not started | | |
-| S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited); account profile and checkout sessions; 93 tests including real SQL on embedded Postgres |
+| S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
 | S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
@@ -164,12 +164,16 @@ Each session edits only its own row and its own notes block. Status: not started
     in a body or in the reported errors.
   - Rate limits (process-local fixed windows, `src/http/rate-limit.ts`): 5
     creations / 10 min per account, 10 failed redemptions / 1 min per IP, 429 with
-    `Retry-After`; a success clears the IP window. `bin/serve.ts` passes the
-    socket address (headers are only used by the test/default fallback), so the
-    per-IP limit cannot be spoofed with `X-Forwarded-For`.
-  - Ordering: the code is consumed before the device-limit / duplicate-name
-    checks, so a conflict afterwards still burns it — deliberate, documented in
-    `apps/api/README.md`.
+    `Retry-After`; a success clears the IP window.
+  - Client address: the per-IP bucket uses the socket peer address by default, so
+    a direct caller cannot pick a bucket with `X-Forwarded-For`. Deployments
+    behind a proxy set `H1BOT_TRUSTED_PROXY_HOPS` (default `0` = ignore the
+    header); with `N` hops the resolver reads the `N`-th entry from the right.
+  - Transactions: redemption, the device-limit / duplicate-name checks and the
+    insert run in one transaction, so a conflict rolls the consumption back and
+    the same code still works after the user frees a slot or renames the
+    computer. `MemoryStore` snapshots and restores its maps on error so tests see
+    the same rule; PGlite proves the rollback against real SQL.
   - Assumption: counters are per process, so N API instances mean N × the limit.
     Moving them to Postgres needs another table (not in the contract); recorded
     in the API README.
@@ -182,6 +186,37 @@ Each session edits only its own row and its own notes block. Status: not started
   `auth.test.ts` asserts signup/login carry only the four session fields.
 - Checklist: still **A1–A6, A8, A9**; nothing new ticked (no checklist entry
   covers the pairing flow) and A7 stays `[S2, S7]`.
+- Rebased onto `4cf262e` (contracts landed S2's open requests: `pairing_codes` in
+  `POSTGRES_TABLES`, `429`/`TooManyRequests` on both pairing operations, and
+  `POST /billing/portal-sessions` with `PortalSession`).
+- Trusted proxies (`H1BOT_TRUSTED_PROXY_HOPS`, default `0`): `src/http/client-ip.ts`
+  derives the caller from `X-Forwarded-For` only as far as the deployment says.
+  With `N` trusted hops the caller is the `N`-th entry from the right (proxies
+  append what they saw, so anything further left is caller-controlled); a chain
+  shorter than `N` falls back to the socket peer. `ApiDeps` now takes
+  `peerAddress` (wired to `Bun.serve`'s `requestIP`) and only overrides
+  `clientIp` when a test needs a fixed address. Tests cover the resolver, a
+  spoofed header being ignored at `0` hops, and one proxy appending the real
+  address over the caller's fabricated prefix.
+- Pairing is transactional: `POST /device/pair` consumes the code, checks the
+  plan limit and duplicate name, and inserts the device in one
+  `store.transaction`. A `409` rolls the consumption back (`MemoryStore` now
+  snapshots every map and restores on error; PGlite has a real rollback test), so
+  a device-limit or duplicate-name conflict no longer burns the code. Invalid
+  codes still cost a failed-redemption token.
+- `POST /billing/portal-sessions` (bearer, 201 `{ url, expiresAt }`) goes through
+  `PaymentProviderPort.createPortalSession({ accountId, email })`. The fake
+  adapter returns `H1BOT_CHECKOUT_BASE_URL/portal/<account id>?session=<id>` with
+  the checkout TTL; nothing is written locally, so plan changes still arrive only
+  through the billing webhook.
+- No new migration. `test/migrations.test.ts` now checks every migration file for
+  the contract tables (they are split across `001`–`003`), so the contract's
+  `pairing_codes` addition is covered.
+- Tests: 110 pass + 1 opt-in skip across 15 files (`client-ip.test.ts` is new;
+  checkout/portal, pairing/spoofing, device-conflict and store-rollback cases
+  added). `bun run typecheck`, `bun run lint`, `bun test` green in `apps/api`.
+- Checklist: still **A1–A6, A8, A9**; A7 stays `[S2, S7]`. The portal endpoint has
+  no checklist entry of its own.
 ### S3
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;

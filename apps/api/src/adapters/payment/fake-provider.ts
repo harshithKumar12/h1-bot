@@ -1,9 +1,10 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import type { CheckoutSession } from '@h1bot/contracts'
+import type { CheckoutSession, PortalSession } from '@h1bot/contracts'
 import {
   InvalidProviderEventError,
   type CheckoutSessionInput,
   type PaymentProviderPort,
+  type PortalSessionInput,
   type ProviderEvent,
   type SignatureInput,
 } from '../../ports/payment-provider.js'
@@ -17,6 +18,7 @@ import type { BillingPlan } from '../../ports/store.js'
  *   `{ id, type, provider, data }` where `data` carries the account and plan.
  * - Checkout: a hosted page under `checkoutBaseUrl` that never contacts a real
  *   provider and expires after `checkoutTtlMs`.
+ * - Portal: the same origin and TTL, for changing plan or cancelling.
  *
  * A real adapter (Stripe/Razorpay/...) implements the same port and maps the
  * provider payload; nothing in the API depends on this file's wire format.
@@ -83,6 +85,15 @@ export class FakePaymentProvider implements PaymentProviderPort {
     const sessionId = this.newId()
     return {
       url: `${this.checkoutBaseUrl}/checkout/${input.plan}?session=${encodeURIComponent(sessionId)}`,
+      expiresAt: this.now() + this.checkoutTtlMs,
+    }
+  }
+
+  /** Mints a hosted billing-portal URL. The fake page changes nothing. */
+  async createPortalSession(input: PortalSessionInput): Promise<PortalSession> {
+    const sessionId = this.newId()
+    return {
+      url: `${this.checkoutBaseUrl}/portal/${encodeURIComponent(input.accountId)}?session=${encodeURIComponent(sessionId)}`,
       expiresAt: this.now() + this.checkoutTtlMs,
     }
   }

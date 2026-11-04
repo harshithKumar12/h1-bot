@@ -21,6 +21,7 @@ Postgres only; forward-only migrations. The website never executes tasks here.
 ├── src/adapters/payment/*         provider registry + FakePaymentProvider
 ├── src/security/*                 scrypt passwords, HMAC tokens, pairing-code hashes
 ├── src/http/rate-limit.ts         in-process fixed-window limiter (pairing only)
+├── src/http/client-ip.ts          caller address, honouring trusted proxy hops
 ```
 
 Everything is injected through `createApi({ store, payment, config })`, so tests
@@ -42,6 +43,7 @@ run the real handlers with no socket and no database.
 | GET | `/entitlement` | bearer | Plan, limits, trial end, expiry state |
 | POST | `/billing-webhook` | signature | `X-Signature`; idempotent per `(provider, event id)` |
 | POST | `/billing/checkout-sessions` | bearer | 201 `{ url, expiresAt }` for `monthly` / `yearly`; writes nothing |
+| POST | `/billing/portal-sessions` | bearer | 201 `{ url, expiresAt }` for the provider's hosted billing portal; writes nothing |
 | GET | `/downloads` | – | Signed `.dmg` / `.exe` URLs |
 
 All timestamps are **epoch milliseconds**. Errors are `{ code, message }`.
@@ -62,14 +64,17 @@ readable.
 
 ## Billing adapter
 
-`PaymentProviderPort` has `verifySignature(input)`, `parseEvent(rawBody)` and
-`createCheckoutSession({ accountId, email, plan })`.
+`PaymentProviderPort` has `verifySignature(input)`, `parseEvent(rawBody)`,
+`createCheckoutSession({ accountId, email, plan })` and
+`createPortalSession({ accountId, email })`.
 `FakePaymentProvider` (the only adapter shipped) verifies
 `X-Signature: sha256=<hex HMAC-SHA256 of the raw body>` and understands the
 contract envelope `{ id, type, provider, data }` with
 `data = { accountId, plan, providerSubscriptionId, periodEndsAt }`. For checkout
 it returns `H1BOT_CHECKOUT_BASE_URL/checkout/<plan>?session=<id>` with an expiry
-`H1BOT_CHECKOUT_TTL_SECONDS` ahead; it never charges anything.
+`H1BOT_CHECKOUT_TTL_SECONDS` ahead; the portal uses
+`H1BOT_CHECKOUT_BASE_URL/portal/<account id>?session=<id>` and the same expiry.
+Neither page charges anything.
 
 Event types: `subscription.activated`, `subscription.renewed`,
 `subscription.cancelled`, `subscription.expired`, `payment.failed`. The event id
@@ -78,9 +83,10 @@ change, so a failed apply can be retried and a replay is a no-op.
 A real provider is added by implementing the port and registering it in
 `src/adapters/payment/index.ts`; no route/domain changes are needed.
 
-Checkout is stateless on purpose: the endpoint mints a URL and writes nothing, so
-a cancelled checkout leaves no half-open subscription. The plan becomes active
-only when the provider posts `subscription.activated` / `.renewed`.
+Checkout and portal sessions are stateless on purpose: the endpoints mint a URL
+and write nothing, so a cancelled checkout leaves no half-open subscription. The
+plan becomes active only when the provider posts `subscription.activated` /
+`.renewed`.
 
 ## Pairing flow
 
@@ -97,12 +103,22 @@ older unused codes as used, so at most one code is live per account.
 `POST /device/pair` redeems with a single conditional update
 (`used_at IS NULL AND expires_at > now`), so two parallel requests cannot both
 win. Missing, wrong, expired, used and other-account codes all return the same
-`400 pairing_code_invalid` with one message. The code is burned before the
-plan/device-name checks: a conflict afterwards still costs the code.
+`400 pairing_code_invalid` with one message. The redemption, the device-limit
+and duplicate-name checks and the insert share one transaction: a `409` rolls
+the consumption back, so the user frees a slot (or renames the computer) and
+retries with the same code.
 
 Rate limits are in-process fixed windows (`src/http/rate-limit.ts`): 5 creations
 per 10 minutes per account, 10 failed redemptions per minute per IP (a success
 resets the IP window). Exceeding them is `429 rate_limited` with `Retry-After`.
+
+The per-IP bucket uses the socket peer address, so a direct caller cannot pick a
+bucket with `X-Forwarded-For`. Behind a reverse proxy, set
+`H1BOT_TRUSTED_PROXY_HOPS` to the number of proxies you run (default `0`, which
+ignores the header): with `N` hops the resolver takes the `N`-th entry from the
+right of the chain, which is the address the outermost trusted proxy appended.
+Values that are not plain non-negative integers fall back to `0`. See
+`src/http/client-ip.ts`.
 
 ## Migrations
 
@@ -144,8 +160,11 @@ That database is truncated first; point it at a scratch database only.
   the contract helpers. See `docs/PROGRESS.md` (S2 notes).
 - `sessions` is a local table addition (logout must revoke one session); it is now
   part of `POSTGRES_TABLES` in the contract.
-- `pairing_codes` is a local table (migration `003`). A contract request asks S0 to
-  add it to `POSTGRES_TABLES`; until then the schema uses that name directly.
+- `pairing_codes` is now part of `POSTGRES_TABLES`, and both pairing operations
+  document `429` through the contract's `TooManyRequests` response.
+- `H1BOT_TRUSTED_PROXY_HOPS` is the deployment's statement about its own
+  topology. Set it to the real proxy count; set it too high and a direct caller
+  can spoof the extra hop. `0` (the default) never reads `X-Forwarded-For`.
 - Pairing-code rate limits are process-local, so with N API instances the effective
   limit is N × the documented one. Fine for a short-lived secret; moving the
   counters to Postgres would need another table (not in the contract).

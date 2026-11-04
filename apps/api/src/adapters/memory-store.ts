@@ -13,6 +13,16 @@ import {
   type WebhookEventInput,
 } from '../ports/store.js'
 
+function restoreMap<K, V>(target: Map<K, V>, saved: Map<K, V>): void {
+  target.clear()
+  for (const [key, value] of saved) target.set(key, value)
+}
+
+function restoreSet<T>(target: Set<T>, saved: Set<T>): void {
+  target.clear()
+  for (const value of saved) target.add(value)
+}
+
 /**
  * In-memory implementation of the store port. Used by tests and by local runs
  * without Postgres; it follows the same rules as `PostgresStore` (that is what
@@ -29,9 +39,33 @@ export class MemoryStore implements ApiStore {
   private readonly pairingCodes = new Map<string, PairingCodeRecord>()
 
   async transaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
-    // In-memory double: no rollback emulation. Postgres provides the real
-    // transactional semantics and is exercised in test/postgres-store.test.ts.
-    return fn(this)
+    // Snapshot every collection so a thrown error discards partial writes, like
+    // Postgres does. This is a single-process test double, not a concurrency
+    // model; `test/postgres-store.test.ts` exercises the real transaction.
+    const state = {
+      accounts: new Map(this.accounts),
+      accountIdByEmail: new Map(this.accountIdByEmail),
+      sessions: new Map(this.sessions),
+      devices: new Map(this.devices),
+      entitlements: new Map(this.entitlements),
+      subscriptions: new Map(this.subscriptions),
+      webhookEvents: new Set(this.webhookEvents),
+      pairingCodes: new Map(this.pairingCodes),
+    }
+
+    try {
+      return await fn(this)
+    } catch (error) {
+      restoreMap(this.accounts, state.accounts)
+      restoreMap(this.accountIdByEmail, state.accountIdByEmail)
+      restoreMap(this.sessions, state.sessions)
+      restoreMap(this.devices, state.devices)
+      restoreMap(this.entitlements, state.entitlements)
+      restoreMap(this.subscriptions, state.subscriptions)
+      restoreSet(this.webhookEvents, state.webhookEvents)
+      restoreMap(this.pairingCodes, state.pairingCodes)
+      throw error
+    }
   }
 
   async createAccount(record: AccountRecord): Promise<void> {

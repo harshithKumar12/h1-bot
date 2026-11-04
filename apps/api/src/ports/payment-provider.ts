@@ -1,4 +1,4 @@
-import type { CheckoutSession } from '@h1bot/contracts'
+import type { CheckoutSession, PortalSession } from '@h1bot/contracts'
 import type { BillingPlan } from './store.js'
 
 /**
@@ -52,6 +52,12 @@ export interface CheckoutSessionInput {
   readonly plan: BillingPlan
 }
 
+/** Who the hosted billing portal should open for. */
+export interface PortalSessionInput {
+  readonly accountId: string
+  readonly email: string
+}
+
 export interface PaymentProviderPort {
   /** Adapter name; must match the `provider` field on incoming events. */
   readonly name: string
@@ -65,6 +71,14 @@ export interface PaymentProviderPort {
    * posts the activation webhook, so an abandoned checkout leaves no trace.
    */
   createCheckoutSession(input: CheckoutSessionInput): Promise<CheckoutSession>
+  /**
+   * Mints a hosted billing-portal URL where the account holder can change plan,
+   * cancel renewal or update payment details.
+   *
+   * Like checkout, this writes nothing locally: the provider remains the source
+   * of truth, and any change comes back as a webhook.
+   */
+  createPortalSession(input: PortalSessionInput): Promise<PortalSession>
 }
 
 export class InvalidProviderEventError extends Error {
