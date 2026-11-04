@@ -1,0 +1,630 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { SECRET_KEYS, type ApprovalOutcome, type Entitlement, type PermissionLevel } from '@h1bot/contracts'
+import type {
+  BotRecord,
+  Connectivity,
+  DesktopDeps,
+  LiveStep,
+  RoutineRecord,
+  ThreadItem,
+} from '../../data/types'
+import { DEFAULT_MODEL, modelLabel } from '../../data/types'
+import { useRuntimeTask } from '../../data/runtime-hooks'
+import { initialsOf, uid } from '../../lib/format'
+import { buildBanners, isLocked, lockedReason as lockedReasonFor, planChip, planLine } from '../../lib/plan'
+import { useGlobalShortcuts } from '../../lib/shortcuts'
+import { ACCOUNT_URL, COMPUTERS_URL } from '../../lib/links'
+import type { WindowControls } from '../window/WindowShell'
+import { Dialog } from '../ui/Dialog'
+import { Icon } from '../ui/Icon'
+import { ToastStack, type ToastItem } from '../ui/ToastStack'
+import { TopBar } from './TopBar'
+import { BotList } from './BotList'
+import { Thread } from './Thread'
+import { SidePanel } from './SidePanel'
+import { CommandPalette, type PaletteAction } from '../overlays/CommandPalette'
+import { SettingsDialog } from '../overlays/SettingsDialog'
+import { BotDialog, type BotDraft } from '../overlays/BotDialog'
+import { NewTaskDialog, type TaskDraft } from '../overlays/NewTaskDialog'
+import { PluginsDialog } from '../overlays/PluginsDialog'
+import type { SendInput } from './Composer'
+
+export interface WorkspaceProps {
+  readonly deps: DesktopDeps
+  readonly entitlement?: Entitlement
+  readonly connectivity?: Connectivity
+  readonly windowControls: WindowControls
+  readonly onSignOut: () => void
+  readonly initialBotId?: string
+}
+
+type Overlay =
+  | { readonly kind: 'palette' }
+  | { readonly kind: 'settings' }
+  | { readonly kind: 'new-task' }
+  | { readonly kind: 'bot'; readonly bot?: BotRecord }
+  | { readonly kind: 'plugins' }
+  | { readonly kind: 'profile' }
+  | { readonly kind: 'menu'; readonly botId: string }
+  | { readonly kind: 'delete'; readonly bot: BotRecord }
+  | null
+
+const TINTS = ['sky', 'pink', 'mint', 'amber'] as const
+
+export function Workspace({
+  deps,
+  entitlement = deps.entitlement,
+  connectivity = deps.connectivity,
+  windowControls,
+  onSignOut,
+  initialBotId,
+}: WorkspaceProps) {
+  const [bots, setBots] = useState<BotRecord[]>(() => [...deps.bots])
+  const [threads, setThreads] = useState<Record<string, ThreadItem[]>>(() => ({ ...deps.threads }))
+  const [routines, setRoutines] = useState<RoutineRecord[]>(() => [...deps.routines])
+  const [liveSteps, setLiveSteps] = useState<Record<string, LiveStep[]>>(() => ({ ...deps.liveSteps }))
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (initialBotId !== undefined && deps.bots.some((bot) => bot.id === initialBotId)) return initialBotId
+    return deps.bots[0]?.id ?? null
+  })
+  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [defaultPermission, setDefaultPermission] = useState<PermissionLevel>('workspace_write')
+  const [decidingId, setDecidingId] = useState<string | null>(null)
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const [hasKey, setHasKey] = useState<boolean | null>(null)
+  const [keyVersion, setKeyVersion] = useState(0)
+  const now = deps.now()
+
+  const selected = bots.find((bot) => bot.id === selectedId) ?? null
+  const task = useRuntimeTask(deps.runtime, selected?.taskId)
+  const locked = isLocked(entitlement, now)
+  const lockedReason = lockedReasonFor(entitlement, now)
+  const banners = buildBanners(entitlement, connectivity, now)
+
+  const pendingByBot = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const [botId, items] of Object.entries(threads)) {
+      const pending = items.filter((item) => item.kind === 'approval' && item.outcome === undefined).length
+      if (pending > 0) counts[botId] = pending
+    }
+    return counts
+  }, [threads])
+  const approvalCount = Object.values(pendingByBot).reduce((total, count) => total + count, 0)
+
+  const pushToast = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
+    setToasts((current) => [...current, { id: uid('toast'), message, tone }])
+  }, [])
+  const dismissToast = useCallback((id: string) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id))
+  }, [])
+
+  useEffect(() => {
+    if (selectedId !== null && bots.some((bot) => bot.id === selectedId)) return
+    setSelectedId(bots[0]?.id ?? null)
+  }, [bots, selectedId])
+
+  useEffect(() => {
+    let active = true
+    void deps.secrets
+      .has(SECRET_KEYS.modelApiKey(DEFAULT_MODEL.provider))
+      .then((value) => {
+        if (active) setHasKey(value)
+      })
+      .catch(() => {
+        if (active) setHasKey(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [deps.secrets, keyVersion])
+
+  useEffect(() => {
+    if (overlay?.kind !== 'profile' && overlay?.kind !== 'menu') return
+    const onPointerDown = (event: MouseEvent): void => {
+      const target = event.target
+      if (target instanceof Element && target.closest('[data-keep-overlay]') !== null) return
+      setOverlay(null)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [overlay])
+
+  const selectBot = useCallback((botId: string) => {
+    setSelectedId(botId)
+    setBots((current) => current.map((bot) => (bot.id === botId ? { ...bot, unread: 0 } : bot)))
+    setOverlay(null)
+  }, [])
+
+  const openNewTask = (): void => {
+    setOverlay(bots.length === 0 ? { kind: 'bot' } : { kind: 'new-task' })
+  }
+
+  const cycleRegions = (backwards: boolean): void => {
+    if (overlay !== null) return
+    const regions = ['topbar', 'bots', 'thread', 'side']
+      .map((name) => document.querySelector<HTMLElement>(`[data-region="${name}"]`))
+      .filter((element): element is HTMLElement => element !== null)
+    if (regions.length === 0) return
+    const active = document.activeElement
+    const index = regions.findIndex((region) => region.contains(active))
+    const next =
+      index === -1
+        ? backwards
+          ? regions.length - 1
+          : 0
+        : (index + (backwards ? -1 : 1) + regions.length) % regions.length
+    regions[next]?.focus()
+  }
+
+  useGlobalShortcuts(
+    {
+      toggleCommand: () => setOverlay((current) => (current?.kind === 'palette' ? null : { kind: 'palette' })),
+      newTask: openNewTask,
+      settings: () =>
+        setOverlay((current) => (current?.kind === 'settings' ? null : { kind: 'settings' })),
+      cycleRegions,
+      escape: () => {
+        if (overlay !== null) setOverlay(null)
+      },
+    },
+    true,
+  )
+
+  const dispatchGoal = async (
+    bot: BotRecord,
+    text: string,
+    attachments: SendInput['attachments'],
+    permissionLevel: PermissionLevel,
+  ): Promise<boolean> => {
+    const liveTask = bot.id === selectedId ? task : null
+    const canReply =
+      liveTask !== null &&
+      (liveTask.state === 'running' ||
+        liveTask.state === 'waiting_approval' ||
+        liveTask.state === 'paused' ||
+        liveTask.state === 'queued')
+
+    try {
+      let taskId = bot.taskId
+      if (!canReply) {
+        const created = await deps.runtime.createTask({
+          botId: bot.id,
+          goal: text,
+          workspaceDir: bot.workspaceDir,
+          permissionLevel,
+          model: bot.model,
+          idempotencyKey: uid('task'),
+          ...(bot.standingInstructions === '' ? {} : { instructions: bot.standingInstructions }),
+        })
+        await deps.runtime.transition(created.id, 'running')
+        taskId = created.id
+      }
+
+      const message: ThreadItem = {
+        kind: 'message',
+        id: uid('msg'),
+        role: 'user',
+        text,
+        ts: deps.now(),
+        attachments,
+      }
+      setThreads((current) => ({ ...current, [bot.id]: [...(current[bot.id] ?? []), message] }))
+      setBots((current) =>
+        current.map((entry) =>
+          entry.id === bot.id
+            ? {
+                ...entry,
+                taskId,
+                status: 'running',
+                lastActivity: text,
+                lastActivityAt: deps.now(),
+                unread: 0,
+              }
+            : entry,
+        ),
+      )
+      return true
+    } catch {
+      pushToast('Could not start the task. Check the runtime and try again.', 'error')
+      return false
+    }
+  }
+
+  const sendFromComposer = async (input: SendInput): Promise<boolean> => {
+    if (selected === null) return false
+    if (locked) {
+      pushToast(lockedReason ?? 'New tasks are locked.', 'error')
+      return false
+    }
+    return dispatchGoal(selected, input.text, input.attachments, input.permissionLevel)
+  }
+
+  const startTaskFromDialog = async (draft: TaskDraft): Promise<boolean> => {
+    const bot = bots.find((entry) => entry.id === draft.botId)
+    if (bot === undefined) return false
+    if (locked) {
+      pushToast(lockedReason ?? 'New tasks are locked.', 'error')
+      return false
+    }
+    const started = await dispatchGoal(bot, draft.goal, [], draft.permissionLevel)
+    if (started) {
+      setSelectedId(bot.id)
+      setOverlay(null)
+      pushToast('Task started')
+    }
+    return started
+  }
+
+  const decide = async (
+    botId: string,
+    row: Extract<ThreadItem, { kind: 'approval' }>,
+    outcome: ApprovalOutcome,
+  ): Promise<void> => {
+    setDecidingId(row.id)
+    try {
+      await deps.runtime.approve(row.taskId, row.requestId, outcome)
+      if (outcome === 'approved') {
+        const current = await deps.runtime.getTask(row.taskId)
+        if (current?.state === 'waiting_approval') await deps.runtime.transition(row.taskId, 'running')
+      }
+      setThreads((current) => ({
+        ...current,
+        [botId]: (current[botId] ?? []).map((item) =>
+          item.id === row.id && item.kind === 'approval'
+            ? { ...item, outcome, decidedAt: deps.now() }
+            : item,
+        ),
+      }))
+      setBots((current) =>
+        current.map((bot) =>
+          bot.id === botId
+            ? {
+                ...bot,
+                status: outcome === 'approved' ? 'running' : 'needs_you',
+                lastActivity: `${outcome === 'approved' ? 'Approved' : 'Rejected'}: ${row.operation}`,
+                lastActivityAt: deps.now(),
+                unread: 0,
+              }
+            : bot,
+        ),
+      )
+      pushToast(outcome === 'approved' ? 'Approved' : 'Rejected')
+    } catch {
+      pushToast('Could not save the decision. Try again.', 'error')
+    } finally {
+      setDecidingId(null)
+    }
+  }
+
+  const createBot = (draft: BotDraft): void => {
+    const id = uid('bot')
+    const tint = TINTS[bots.length % TINTS.length] ?? 'sky'
+    const bot: BotRecord = {
+      id,
+      name: draft.name,
+      initials: initialsOf(draft.name),
+      tint,
+      status: 'idle',
+      lastActivity: 'Created just now',
+      lastActivityAt: deps.now(),
+      unread: 0,
+      workspaceDir: draft.workspaceDir,
+      permissionLevel: draft.permissionLevel,
+      model: DEFAULT_MODEL,
+      standingInstructions: draft.standingInstructions,
+    }
+    setBots((current) => [...current, bot])
+    setThreads((current) => ({ ...current, [id]: [] }))
+    setLiveSteps((current) => ({ ...current, [id]: [] }))
+    setSelectedId(id)
+    setOverlay(null)
+    pushToast('Bot created')
+  }
+
+  const editBot = (id: string, draft: BotDraft): void => {
+    setBots((current) =>
+      current.map((bot) =>
+        bot.id === id
+          ? {
+              ...bot,
+              name: draft.name,
+              initials: initialsOf(draft.name),
+              workspaceDir: draft.workspaceDir,
+              permissionLevel: draft.permissionLevel,
+              standingInstructions: draft.standingInstructions,
+            }
+          : bot,
+      ),
+    )
+    setOverlay(null)
+    pushToast('Bot updated')
+  }
+
+  const deleteBot = (id: string): void => {
+    setBots((current) => current.filter((bot) => bot.id !== id))
+    setThreads((current) => {
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    setOverlay(null)
+    pushToast('Bot deleted')
+  }
+
+  const toggleRoutine = (routineId: string): void => {
+    const routine = routines.find((entry) => entry.id === routineId)
+    if (routine === undefined) return
+    const paused = routine.state === 'scheduled'
+    setRoutines((current) =>
+      current.map((entry) => (entry.id === routineId ? { ...entry, state: paused ? 'paused' : 'scheduled' } : entry)),
+    )
+    pushToast(paused ? 'Routine paused' : 'Routine resumed')
+  }
+
+  const handleSignOut = (): void => {
+    setOverlay(null)
+    onSignOut()
+  }
+
+  const managePlan = (): void => deps.openExternal(ACCOUNT_URL)
+  const manageComputers = (): void => deps.openExternal(COMPUTERS_URL)
+
+  const paletteActions: PaletteAction[] = [
+    { id: 'new-task', label: 'New task', hint: 'Ctrl N', icon: 'plus', run: openNewTask },
+    {
+      id: 'new-bot',
+      label: 'New bot',
+      icon: 'bot',
+      run: () => setOverlay({ kind: 'bot' }),
+    },
+    {
+      id: 'settings',
+      label: 'Open settings',
+      hint: 'Ctrl ,',
+      icon: 'settings',
+      run: () => setOverlay({ kind: 'settings' }),
+    },
+    {
+      id: 'plugins',
+      label: 'Open plugins',
+      icon: 'plug',
+      run: () => setOverlay({ kind: 'plugins' }),
+    },
+  ]
+
+  const openApprovals = (): void => {
+    const first = bots.find((bot) => (pendingByBot[bot.id] ?? 0) > 0)
+    if (first !== undefined) selectBot(first.id)
+  }
+
+  return (
+    <div className="workspace">
+      <TopBar
+        online={connectivity.online}
+        modelConnected={hasKey}
+        planText={planChip(entitlement, now)}
+        planTitle={planLine(entitlement, now)}
+        approvalCount={approvalCount}
+        onOpenApprovals={openApprovals}
+        onOpenCommand={() => setOverlay({ kind: 'palette' })}
+        onOpenSettings={() => setOverlay({ kind: 'settings' })}
+        onGoHome={() => {
+          setOverlay(null)
+          if (selected === null && bots[0] !== undefined) setSelectedId(bots[0].id)
+          document.querySelector<HTMLElement>('[data-region="thread"]')?.focus()
+        }}
+        controls={windowControls}
+      />
+
+      <div className="workspace__panes">
+        <BotList
+          bots={bots}
+          selectedId={selectedId}
+          pendingByBot={pendingByBot}
+          account={deps.account}
+          planDetail={planLine(entitlement, now)}
+          botsUsed={bots.length}
+          botLimit={entitlement.botLimit}
+          pluginsCount={deps.plugins.length}
+          locked={locked}
+          lockedReason={lockedReason}
+          profileOpen={overlay?.kind === 'profile'}
+          menuBotId={overlay?.kind === 'menu' ? overlay.botId : null}
+          now={now}
+          onSelect={selectBot}
+          onNewBot={() => setOverlay({ kind: 'bot' })}
+          onOpenPlugins={() => setOverlay({ kind: 'plugins' })}
+          onToggleProfile={() =>
+            setOverlay((current) => (current?.kind === 'profile' ? null : { kind: 'profile' }))
+          }
+          onOpenMenu={(botId) =>
+            setOverlay((current) =>
+              current?.kind === 'menu' && current.botId === botId ? null : { kind: 'menu', botId },
+            )
+          }
+          onEditBot={(bot) => setOverlay({ kind: 'bot', bot })}
+          onDeleteBot={(bot) => setOverlay({ kind: 'delete', bot })}
+          onManagePlan={managePlan}
+          onManageComputers={manageComputers}
+          onSignOut={handleSignOut}
+        />
+
+        {selected === null ? (
+          <section className="pane thread thread--empty" aria-label="Workspace" tabIndex={-1} data-region="thread">
+            <div className="empty-state">
+              <h1 className="empty-state__title">Create your first bot</h1>
+              <p className="empty-state__text">
+                A bot holds a workspace folder, a permission level and your model key. Its tasks keep their state on
+                this computer.
+              </p>
+              <ol className="empty-steps">
+                <li className="empty-step">
+                  <span className="empty-step__number">1</span>
+                  <div className="empty-step__body">
+                    <p className="empty-step__title">Add your model key</p>
+                    <p className="empty-step__text">The key is stored in the system credential store.</p>
+                  </div>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'settings' })}>
+                    Open settings
+                  </button>
+                </li>
+                <li className="empty-step">
+                  <span className="empty-step__number">2</span>
+                  <div className="empty-step__body">
+                    <p className="empty-step__title">Choose a workspace folder</p>
+                    <p className="empty-step__text">The bot stays inside this folder.</p>
+                  </div>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'bot' })}>
+                    Create bot
+                  </button>
+                </li>
+                <li className="empty-step">
+                  <span className="empty-step__number">3</span>
+                  <div className="empty-step__body">
+                    <p className="empty-step__title">Describe a goal</p>
+                    <p className="empty-step__text">Use the composer once the bot exists.</p>
+                  </div>
+                  <span className="empty-step__muted">Then</span>
+                </li>
+              </ol>
+              <button type="button" className="btn btn--white" onClick={() => setOverlay({ kind: 'bot' })}>
+                <Icon name="plus" size={16} />
+                Create a bot
+              </button>
+            </div>
+          </section>
+        ) : (
+          <Thread
+            bot={selected}
+            items={threads[selected.id] ?? []}
+            task={task}
+            banners={banners}
+            locked={locked}
+            lockedReason={lockedReason}
+            decidingId={decidingId}
+            onDecision={(row, outcome) => void decide(selected.id, row, outcome)}
+            onSend={sendFromComposer}
+            onEditBot={() => setOverlay({ kind: 'bot', bot: selected })}
+            onNewTask={openNewTask}
+            onManagePlan={managePlan}
+            onOpenSettings={() => setOverlay({ kind: 'settings' })}
+          />
+        )}
+
+        <SidePanel
+          bot={selected}
+          task={task}
+          liveSteps={selected === null ? [] : (liveSteps[selected.id] ?? [])}
+          routines={selected === null ? [] : routines.filter((routine) => routine.botId === selected.id)}
+          entitlement={entitlement}
+          onToggleRoutine={toggleRoutine}
+          onManagePlan={managePlan}
+        />
+      </div>
+
+      {overlay?.kind === 'palette' ? (
+        <CommandPalette
+          bots={bots}
+          pendingByBot={pendingByBot}
+          now={now}
+          actions={paletteActions}
+          onClose={() => setOverlay(null)}
+          onSelectBot={selectBot}
+        />
+      ) : null}
+
+      {overlay?.kind === 'settings' ? (
+        <SettingsDialog
+          secrets={deps.secrets}
+          account={deps.account}
+          entitlement={entitlement}
+          botsUsed={bots.length}
+          now={now}
+          hasKey={hasKey}
+          defaultPermission={defaultPermission}
+          onDefaultPermissionChange={setDefaultPermission}
+          onKeySaved={() => setKeyVersion((version) => version + 1)}
+          onSignOut={handleSignOut}
+          onManagePlan={managePlan}
+          onManageComputers={manageComputers}
+          onToast={pushToast}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+
+      {overlay?.kind === 'new-task' ? (
+        <NewTaskDialog
+          bots={bots}
+          defaultBotId={selectedId}
+          locked={locked}
+          lockedReason={lockedReason}
+          onStart={startTaskFromDialog}
+          onNewBot={() => setOverlay({ kind: 'bot' })}
+          onManagePlan={managePlan}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+
+      {overlay?.kind === 'bot' ? (
+        <BotDialog
+          mode={overlay.bot === undefined ? 'create' : 'edit'}
+          bot={overlay.bot}
+          botsUsed={bots.length}
+          botLimit={entitlement.botLimit}
+          defaultPermission={defaultPermission}
+          locked={locked}
+          lockedReason={lockedReason}
+          onSubmit={(draft) => {
+            if (overlay.bot === undefined) {
+              createBot(draft)
+            } else {
+              editBot(overlay.bot.id, draft)
+            }
+          }}
+          onDelete={
+            overlay.bot === undefined ? undefined : () => setOverlay({ kind: 'delete', bot: overlay.bot as BotRecord })
+          }
+          onManagePlan={managePlan}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+
+      {overlay?.kind === 'delete' ? (
+        <Dialog
+          title={`Delete ${overlay.bot.name}?`}
+          onClose={() => setOverlay(null)}
+          size="sm"
+          footer={
+            <>
+              <button type="button" className="btn btn--ghost" onClick={() => setOverlay(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn--danger" onClick={() => deleteBot(overlay.bot.id)}>
+                Delete bot
+              </button>
+            </>
+          }
+        >
+          <p className="form__text">
+            This removes the bot and its place in the list. Task history stored by the local runtime is not deleted.
+          </p>
+          <p className="form__text">
+            Workspace: <span className="mono">{overlay.bot.workspaceDir}</span>
+          </p>
+          <p className="form__text">Model: {modelLabel(overlay.bot.model)}</p>
+        </Dialog>
+      ) : null}
+
+      {overlay?.kind === 'plugins' ? (
+        <PluginsDialog
+          pluginsCount={deps.plugins.length}
+          entitlement={entitlement}
+          onManagePlan={managePlan}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+
+      <ToastStack items={toasts} onDismiss={dismissToast} />
+    </div>
+  )
+}
