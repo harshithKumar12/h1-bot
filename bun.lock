@@ -44,6 +44,9 @@
     "packages/runtime": {
       "name": "@h1bot/runtime",
       "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+      },
     },
     "packages/runtime-server": {
       "name": "@h1bot/runtime-server",

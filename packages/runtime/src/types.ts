@@ -1,0 +1,232 @@
+import type {
+  CheckpointId,
+  HarnessPort,
+  ModelRef,
+  PermissionLevel,
+  PermissionPort,
+  SecretsPort,
+  Task,
+  TaskId,
+  TaskState,
+  ToolCall,
+  ToolCallResult,
+} from '@h1bot/contracts'
+
+/** A persisted bot (G1/G2). Deleting is soft so task history stays readable. */
+export interface Bot {
+  readonly id: string
+  readonly name: string
+  readonly instructions?: string
+  readonly permissionLevel: PermissionLevel
+  readonly model: ModelRef
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly deletedAt?: number
+}
+
+export interface CreateBotInput {
+  readonly name: string
+  readonly instructions?: string
+  readonly permissionLevel?: PermissionLevel
+  readonly model: ModelRef
+}
+
+export interface UpdateBotInput {
+  readonly name?: string
+  readonly instructions?: string | null
+  readonly permissionLevel?: PermissionLevel
+  readonly model?: ModelRef
+}
+
+export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'skipped'
+
+export interface TodoItem {
+  readonly id: string
+  readonly title: string
+  readonly detail?: string
+  readonly status: TodoStatus
+}
+
+export interface TodoInput {
+  readonly id?: string
+  readonly title: string
+  readonly detail?: string
+  readonly status?: TodoStatus
+}
+
+/** Per-task durable-runner settings applied at creation (not in the frozen port). */
+export interface TaskOverrides {
+  readonly instructions?: string
+  readonly todos?: readonly TodoInput[]
+  readonly maxAttempts?: number
+  readonly maxStepAttempts?: number
+  readonly stepTimeoutMs?: number
+  readonly taskTimeoutMs?: number
+}
+
+export interface LeaseInfo {
+  readonly owner: string
+  readonly expiresAt: number
+  readonly heartbeatAt: number
+}
+
+/** Contract `Task` plus the durable-runner fields S7/UI needs. */
+export interface RuntimeTask extends Task {
+  readonly instructions?: string
+  readonly todos: readonly TodoItem[]
+  readonly maxStepAttempts: number
+  readonly stepTimeoutMs?: number
+  readonly taskTimeoutMs?: number
+  readonly idempotencyKey?: string
+  readonly lease?: LeaseInfo
+}
+
+export type StepState = 'running' | 'done' | 'failed' | 'cancelled'
+
+export interface StepRecord {
+  readonly id: string
+  readonly taskId: TaskId
+  readonly seq: number
+  readonly todoId?: string
+  readonly label: string
+  readonly state: StepState
+  readonly attempts: number
+  readonly startedAt: number
+  readonly endedAt?: number
+  readonly error?: TaskErrorInfo
+  readonly idempotencyKey?: string
+}
+
+export interface TaskErrorInfo {
+  readonly kind: string
+  readonly code?: string
+  readonly message: string
+}
+
+export interface WorkspaceSnapshotMeta {
+  readonly id: string
+  readonly workspaceDir: string
+  readonly dir: string
+  readonly files: number
+  readonly bytes: number
+  readonly createdAt: number
+}
+
+export interface CheckpointRecord {
+  readonly id: CheckpointId
+  readonly taskId: TaskId
+  readonly stepId?: string
+  readonly label?: string
+  readonly state: unknown
+  readonly snapshot?: WorkspaceSnapshotMeta
+  readonly createdAt: number
+}
+
+export interface ApprovalRecord {
+  readonly id: string
+  readonly taskId: TaskId
+  readonly requestId: string
+  readonly toolCall: ToolCall
+  readonly reason: string
+  readonly outcome?: 'approved' | 'rejected'
+  readonly createdAt: number
+  readonly resolvedAt?: number
+}
+
+export interface RevertReport {
+  readonly taskId: TaskId
+  readonly checkpointId: CheckpointId
+  readonly restored: readonly string[]
+  readonly removed: readonly string[]
+}
+
+export type RunStatus =
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'paused'
+  | 'waiting_approval'
+  | 'leased_elsewhere'
+  | 'lease_lost'
+
+export interface RunResult {
+  readonly taskId: TaskId
+  readonly status: RunStatus
+  readonly state: TaskState
+  readonly steps: number
+  readonly error?: TaskErrorInfo
+}
+
+export interface TaskProgress {
+  readonly taskId: TaskId
+  readonly state: TaskState
+  readonly totalTodos: number
+  readonly doneTodos: number
+  readonly currentTodoId?: string
+  readonly steps: number
+  readonly attempts: number
+  readonly lastCheckpointId?: CheckpointId
+}
+
+export interface RecoveryReport {
+  readonly reclaimed: readonly TaskId[]
+  readonly resumable: readonly TaskId[]
+  readonly waitingApproval: readonly TaskId[]
+}
+
+/** What a step implementation sees. It never receives secrets. */
+export interface StepContext {
+  readonly task: RuntimeTask
+  readonly bot: Bot
+  readonly todo: TodoItem
+  readonly step: StepRecord
+  readonly attempt: number
+  readonly instructions?: string
+  readonly idempotencyKey: string
+  /** Permission-gated and idempotent tool invocation (R8). */
+  callTool(call: ToolCall, options?: { idempotencyKey?: string; runId?: string }): Promise<ToolCallResult>
+  /** Run a local side effect once per key; replays return the cached result. */
+  runSideEffect<T>(key: string, fn: () => Promise<T>): Promise<T>
+  /** Append a follow-up todo; the driver keeps working until the list is done. */
+  addTodo(input: TodoInput): TodoItem
+  /** Register the active harness run so `callTool` can address it. */
+  useRun(runId: string): void
+  /** Forward a harness event into the durable event log. */
+  forward(event: { readonly type: string; readonly payload: unknown; readonly ts?: number }): void
+}
+
+export interface StepOutcome {
+  /** Updates/additions to the todo list. The executed todo is marked done. */
+  readonly todos?: readonly TodoInput[]
+  readonly result?: unknown
+}
+
+export interface StepRunner {
+  run(context: StepContext, signal: AbortSignal): Promise<StepOutcome>
+}
+
+export interface RuntimeOptions {
+  readonly dbPath: string
+  /** Ports for step execution, permission gating and secret redaction. */
+  readonly harness?: HarnessPort
+  readonly permission?: PermissionPort
+  readonly secrets?: SecretsPort
+  readonly workspaceRoot?: string
+  readonly ownerId?: string
+  readonly leaseTtlMs?: number
+  readonly heartbeatIntervalMs?: number
+  readonly maxAttempts?: number
+  readonly maxStepAttempts?: number
+  readonly stepTimeoutMs?: number
+  readonly taskTimeoutMs?: number
+  readonly retryBaseDelayMs?: number
+  readonly maxConcurrency?: number
+  readonly snapshotDir?: string
+  readonly snapshotLimits?: { readonly maxFiles?: number; readonly maxBytes?: number }
+  readonly backupBeforeMigration?: boolean
+  readonly migrations?: readonly import('./migrations.js').Migration[]
+  readonly now?: () => number
+  readonly stepRunner?: StepRunner
+  readonly defaultPermission?: PermissionLevel
+  readonly defaultModel?: ModelRef
+}

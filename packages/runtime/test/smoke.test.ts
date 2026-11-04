@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { PACKAGE, describe as describePkg } from '../src/index.js'
+import { DurableRuntime, MIGRATIONS } from '../src/index.js'
 
-describe('@h1bot/runtime stub', () => {
-  test('exposes its package name', () => {
-    expect(PACKAGE).toBe('@h1bot/runtime')
-    expect(describePkg()).toContain('@h1bot/runtime')
+describe('@h1bot/runtime package surface', () => {
+  test('exports the runner and ordered migrations', () => {
+    expect(typeof DurableRuntime.open).toBe('function')
+    expect(MIGRATIONS.length).toBeGreaterThan(0)
+    expect(MIGRATIONS.map((migration) => migration.name)).toEqual(['0001_initial', '0002_task_progress_index'])
   })
 })
