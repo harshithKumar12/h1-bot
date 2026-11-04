@@ -108,25 +108,47 @@ from this backlog to make room for it.
 
 ---
 
-## Checkout session for plan upgrades
+## Checkout session for plan upgrades — landed (S0c, `880fa32`)
 
 - **Requested by:** S1
 - **Date:** 2026-11-04
-- **Contract:** OpenAPI `POST /billing/checkout-session` (new operation), plus the `BillingPort` method that backs it
-- **Change:** Add an operation that takes a `planId` (`monthly` | `yearly`) and returns a hosted checkout URL the browser can redirect to. Include the trial state so a running trial converts instead of starting a second subscription.
-- **Why:** The website's billing page (`/billing`) can show the current plan and the renewal date, but it has no way to start a paid upgrade. The contract only exposes `billing-webhook` (provider → server), so the plan buttons must ship disabled with an explanation. Self-serve billing is blocked until this exists.
-- **Current workaround:** Plan buttons render `disabled` with an in-page note saying checkout is not open yet; no request is invented or sent. The pricing page only links to sign-up and the trial.
-- **Breaking?** No. Additive operation; only S1 (web) consumes it now, the S2 server implements it later.
+- **Contract:** OpenAPI `POST /billing/checkout-sessions` (new operation), plus the
+  `InMemoryCheckout` double
+- **Change:** Add an operation that takes a `plan` (`monthly` | `yearly`) and returns a
+  hosted `CheckoutSession { url, expiresAt }` the browser can redirect to.
+- **Why:** The website's billing page (`/billing`) can show the current plan and the
+  renewal date, but it had no way to start a paid upgrade. Only `billing-webhook`
+  (provider → server) existed, so the plan buttons shipped disabled.
+- **Status:** Shipped as requested. The billing page now calls the operation; the Free
+  card stays disabled because there is still no downgrade operation.
+- **Breaking?** No. Additive operation; only S1 (web) consumes it now, S2 implements it.
 
-## Account profile read and update
+## Account profile read and update — landed (S0c, `880fa32`)
 
 - **Requested by:** S1
 - **Date:** 2026-11-04
-- **Contract:** OpenAPI `GET /account` / `PATCH /account` (or an `AccountPort.getProfile` / `updateProfile` pair)
-- **Change:** Expose the signed-in user's display name and email so the account page can show (and optionally edit) them, instead of only plan, device count and sign-out state.
-- **Why:** The account page (`/account`) is required by CHECKLIST W5 but the frozen contract has no profile read or write, so the page shows plan and devices and stops there. Editing a name or email has no endpoint to call.
-- **Current workaround:** The account page renders plan, bot count, device list and sign-out from the operations that do exist; profile fields are omitted rather than faked into local state.
+- **Contract:** OpenAPI `GET /account` / `PATCH /account`, plus `InMemoryAccountProfile`
+- **Change:** Expose the signed-in user's display name and email for read and edit.
+- **Why:** CHECKLIST W5 needs the account page to show the user's details, not just plan,
+  device count and sign-out state.
+- **Status:** Shipped as requested. `/account` shows and edits both fields; `PATCH` sends
+  only what changed, and an `ApiError` is surfaced verbatim.
 - **Breaking?** No. Additive; affects S1 (web) and the S2 account service.
+
+## Remaining gap: no downgrade or cancel operation
+
+- **Requested by:** S1
+- **Date:** 2026-11-04
+- **Contract:** OpenAPI `POST /billing/cancel` or a `plan: "free"` option on
+  `checkout-sessions` (whichever S2 prefers)
+- **Change:** A way for a paid account to move back to Free, or to stop the renewal.
+- **Why:** The billing page can now upgrade, but the Free card must stay disabled: there
+  is no operation that downgrades or cancels, and inventing one locally would misreport
+  the account's state.
+- **Current workaround:** The Free card renders disabled with a short note; nothing is
+  sent.
+- **Breaking?** No. Additive; S1 and S2.
+
 
 ---
 

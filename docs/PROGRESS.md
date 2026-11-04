@@ -5,7 +5,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | Session | Area | Wave | Branch | Status | Last update | Notes |
 |---|---|---|---|---|---|---|
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
-| S1 | Website | 1 | s1-web | done | 2026-11-04 | `apps/web` React 19 + Vite; W1–W8 ticked; 76 tests, build 85.6 kB JS / 7.2 kB CSS gzip |
+| S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
@@ -69,16 +69,35 @@ Each session edits only its own row and its own notes block. Status: not started
   Yearly notes string is copied verbatim from the PRD ("Enterprise, automation
   manager").
 - **API** is a typed client generated at build time from
-  `packages/contracts/openapi/api.yaml` (9 operations, 11 schemas). Until S2 lands, the
+  `packages/contracts/openapi/api.yaml` (13 operations, 16 schemas, after S0c added
+  pairing codes, the account profile and checkout sessions). Until S2 lands, the
   client talks to an in-memory mock control plane in `src/api/client.ts`; no mock lives
   outside that file. Session tokens are kept in `sessionStorage` only; the site never
   reads, writes or logs a model API key (`SecretsPort` only, and it is not called here).
+- **Device pairing (W7)**: the signed-in page mints a single-use code with
+  `POST /devices/pairing-codes` and shows it with its expiry; the desktop redeems it with
+  `POST /device/pair`. A `#/device/:code` deep link still redeems the supplied code.
+  The mock mints codes too, so an invented code is rejected instead of being accepted by
+  its shape. W7 stays unticked: the real endpoint is S2's, and the browser → desktop half
+  is only proven by the Q7 end-to-end journey.
+- **Billing (W5)**: the paid plan buttons start a hosted checkout with
+  `POST /billing/checkout-sessions`; the mock mints a placeholder URL and the page says
+  so rather than navigating to a fake host, and with a real API it redirects. The Free
+  card stays disabled because the contract has no downgrade operation. W5 stays unticked
+  for the same two reasons as W7: the endpoint is not implemented yet (S2), so billing and
+  the profile edit cannot be verified end to end until Q7.
+- **Account profile**: `GET /account` / `PATCH /account` back an editable Profile panel
+  on `/account`; name and email are validated, and an `ApiError` is shown verbatim.
+- **Toolchain**: `bun run test` and `bun run lint` go through `scripts/test.ts` and
+  `scripts/lint.ts`. Both spawn the real command and forward stderr to stdout, because
+  bun writes its test summary to stderr and Windows PowerShell 5.1 treats a native
+  command's stderr as a failure — a green run reported exit 1 while `bun test` itself
+  exited 0 under bash, cmd and three repeat runs (no unhandled rejection, leaked handle
+  or preload error). A deliberately failing test still exits 1. `oxlint` was never
+  missing; it is a root devDependency, and the three real findings it reported are fixed.
 - **Downloads** resolve from `GET /downloads`; the mock returns `{}`, so the `.dmg`/`.exe`
   buttons render disabled with an honest "not available yet" note instead of pointing at
   a fabricated release URL. OS detection still selects and labels the right card.
-- **Billing** upgrades are disabled with an in-page explanation: the frozen contract has
-  only `billing-webhook` (provider → server) and no checkout-session operation. Filed in
-  `docs/CONTRACT-REQUESTS.md`, together with a missing account profile read/update.
 - **Design and accessibility**: one `h1` and header/nav/main/footer landmarks per page,
   visible keyboard focus, `prefers-reduced-motion` honoured, a `backdrop-filter`
   fallback, and a hero scrim above the flutes so body-size copy on the bright sky is not
@@ -86,11 +105,11 @@ Each session edits only its own row and its own notes block. Status: not started
   of 900 at 1440×900 and 662 px of 800 at 1024×800; no horizontal scroll at
   1440/1024/768/390. `scripts/screenshots.ts` serves the build, captures those widths
   plus pricing/download, and fails on scroll, a missing `h1`, or a below-fold hero CTA.
-- **Budgets**: 85.6 kB gzip JS and 7.2 kB gzip CSS, inside the 150 kB / 30 kB limits.
-- **Verified**: `bun test` 76 tests / 240 assertions / 0 failures in 7 files, including
+- **Budgets**: 86.9 kB gzip JS and 7.2 kB gzip CSS, inside the 150 kB / 30 kB limits.
+- **Verified**: `bun run test` 87 tests / 276 assertions / 0 failures in 7 files, including
   a `no-task-execution` suite that pins the site to the contract paths, keeps `fetch`
-  inside `src/api/client.ts`, and proves nothing executes a task. `bun run build` exits
-  0. Not run: `bun run lint` — `oxlint` is not installed in this worktree. Tests are
+  inside `src/api/client.ts`, and proves nothing executes a task. `bun run lint` (oxlint
+  with `--deny-warnings`), `bun run build` and `bun run screenshots` all exit 0. Tests are
   excluded from `tsconfig.json`, so they are not typechecked.
 ### S2
 - Implemented the frozen OpenAPI in `apps/api` with no HTTP framework: routes are
