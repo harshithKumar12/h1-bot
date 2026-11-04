@@ -12,8 +12,8 @@
     "generate": "bun run generate:api && bun run generate:pricing",
     "build": "bun run generate && tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "bun test",
-    "lint": "oxlint src test scripts",
+    "test": "bun run scripts/test.ts",
+    "lint": "bun run scripts/lint.ts",
     "screenshots": "bun run scripts/screenshots.ts"
   },
   "dependencies": {

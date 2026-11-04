@@ -13,20 +13,19 @@ import { setSession, useSession } from '../session'
  * Only account data lives here. Bots and tasks are never fetched or shown: they
  * belong to the desktop app on each machine.
  */
+async function signOut(): Promise<void> {
+  try {
+    await api.logout()
+  } finally {
+    setSession(null)
+    navigate(hrefFor('home'))
+  }
+}
 export function AccountPage() {
   const session = useSession()
   const { entitlement, devices, loading, error, reload } = useAccountOverview(session !== null)
   const [revoking, setRevoking] = useState<string | null>(null)
   const [revokeError, setRevokeError] = useState<string | null>(null)
-
-  async function handleSignOut(): Promise<void> {
-    try {
-      await api.logout()
-    } finally {
-      setSession(null)
-      navigate(hrefFor('home'))
-    }
-  }
 
   async function handleRevoke(deviceId: string): Promise<void> {
     setRevoking(deviceId)
@@ -185,7 +184,7 @@ export function AccountPage() {
       </div>
 
       <div className="inline-actions" style={{ marginTop: '26px' }}>
-        <button className="button button--quiet" type="button" onClick={() => void handleSignOut()}>
+        <button className="button button--quiet" type="button" onClick={() => void signOut()}>
           Sign out
         </button>
         <a className="button button--quiet" href={hrefFor('docs')}>

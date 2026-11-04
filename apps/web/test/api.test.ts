@@ -189,9 +189,8 @@ describe('http client', () => {
     expect(await api.listDevices()).toEqual([])
     expect(calls[0]?.url).toBe('https://api.example.com/device')
     expect(calls[0]?.init?.method).toBe('GET')
-    expect((calls[0]?.init?.headers as Record<string, string>).Authorization).toBe(
-      'Bearer token-123',
-    )
+    const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>
+    expect(headers.Authorization).toBe('Bearer token-123')
   })
 
   test('refuses an authenticated call when there is no token', async () => {

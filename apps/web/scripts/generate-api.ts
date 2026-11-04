@@ -130,7 +130,7 @@ function operations(): OperationRecord[] {
       if (!operation) continue
       const successStatus = Object.keys(operation.responses ?? {})
         .filter((status) => status.startsWith('2'))
-        .sort()[0]
+        .toSorted()[0]
       if (!successStatus) throw new Error(`${method} ${path} has no 2xx response`)
       const success = operation.responses?.[successStatus]
       const responseSchema =
