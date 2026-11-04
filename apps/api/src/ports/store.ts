@@ -83,6 +83,19 @@ export interface WebhookEventInput {
   readonly at: number
 }
 
+/**
+ * A pairing code is stored only as an HMAC hash. `usedAt` doubles as the
+ * invalidation marker: a newer code marks older unused rows as used.
+ */
+export interface PairingCodeRecord {
+  readonly id: string
+  readonly accountId: string
+  readonly codeHash: string
+  readonly createdAt: number
+  readonly expiresAt: number
+  readonly usedAt: number | null
+}
+
 /** Everything a request needs inside one database transaction. */
 export interface StoreTransaction {
   createAccount(record: AccountRecord): Promise<void>
@@ -111,6 +124,15 @@ export interface StoreTransaction {
 
   /** Returns true when this is the first time the event id is seen. */
   claimWebhookEvent(input: WebhookEventInput): Promise<boolean>
+
+  /** Marks every unused code for the account as used, at `at`. */
+  invalidatePairingCodes(accountId: string, at: number): Promise<void>
+  createPairingCode(record: PairingCodeRecord): Promise<void>
+  /**
+   * Redeems a code with one conditional update: true only for a hash that is
+   * unused and unexpired at `now`. Two callers cannot both receive true.
+   */
+  consumePairingCode(accountId: string, codeHash: string, now: number): Promise<boolean>
 }
 
 export interface ApiStore extends StoreTransaction {

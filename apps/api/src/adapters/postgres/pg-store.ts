@@ -7,6 +7,7 @@ import {
   type ApiStore,
   type DeviceRecord,
   type EntitlementRecord,
+  type PairingCodeRecord,
   type Platform,
   type SessionRecord,
   type StoreTransaction,
@@ -332,6 +333,33 @@ export class PostgresStore implements ApiStore {
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (provider, event_id) DO NOTHING`,
       [input.provider, input.eventId, input.type, input.at],
+    )
+    return (rowCount ?? 0) === 1
+  }
+
+  async invalidatePairingCodes(accountId: string, at: number): Promise<void> {
+    await this.query('UPDATE pairing_codes SET used_at = $2 WHERE account_id = $1 AND used_at IS NULL', [accountId, at])
+  }
+
+  async createPairingCode(record: PairingCodeRecord): Promise<void> {
+    await this.query(
+      `INSERT INTO pairing_codes (id, account_id, code_hash, created_at, expires_at, used_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [record.id, record.accountId, record.codeHash, record.createdAt, record.expiresAt, record.usedAt],
+    )
+  }
+
+  async consumePairingCode(accountId: string, codeHash: string, now: number): Promise<boolean> {
+    // One statement, so two parallel redemptions cannot both match: the row lock
+    // serialises them and the loser sees `used_at` set.
+    const { rowCount } = await this.query(
+      `UPDATE pairing_codes
+          SET used_at = $3
+        WHERE account_id = $1
+          AND code_hash = $2
+          AND used_at IS NULL
+          AND expires_at > $3`,
+      [accountId, codeHash, now],
     )
     return (rowCount ?? 0) === 1
   }

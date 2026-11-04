@@ -34,6 +34,8 @@ export interface DownloadsConfig {
 
 export interface ApiConfig {
   readonly tokenSecret: string
+  /** HMAC key for pairing-code hashes; codes are never stored in plaintext. */
+  readonly pairingSecret: string
   readonly accessTokenTtlSeconds: number
   readonly sessionTtlSeconds: number
   readonly pairingCodeTtlSeconds: number
@@ -43,6 +45,7 @@ export interface ApiConfig {
 
 /** Development-only defaults. `loadConfig` refuses them when NODE_ENV=production. */
 const DEV_TOKEN_SECRET = 'dev-only-token-secret-change-me'
+const DEV_PAIRING_SECRET = 'dev-only-pairing-secret-change-me'
 const DEV_DOWNLOAD_SECRET = 'dev-only-download-secret-change-me'
 const DEV_WEBHOOK_SECRET = 'dev-only-webhook-secret-change-me'
 
@@ -74,10 +77,12 @@ function readSha256(value: string | undefined): string | null {
 export function loadConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
   const production = env.NODE_ENV === 'production'
   const tokenSecret = readString(env.H1BOT_TOKEN_SECRET, production ? '' : DEV_TOKEN_SECRET)
+  const pairingSecret = readString(env.H1BOT_PAIRING_SECRET, production ? '' : DEV_PAIRING_SECRET)
   const webhookSecret = readString(env.H1BOT_WEBHOOK_SECRET, production ? '' : DEV_WEBHOOK_SECRET)
   const downloadSecret = readString(env.H1BOT_DOWNLOAD_SECRET, production ? '' : DEV_DOWNLOAD_SECRET)
 
   if (tokenSecret === '') throw new Error('H1BOT_TOKEN_SECRET is required in production')
+  if (pairingSecret === '') throw new Error('H1BOT_PAIRING_SECRET is required in production')
   if (webhookSecret === '') throw new Error('H1BOT_WEBHOOK_SECRET is required in production')
   if (downloadSecret === '') throw new Error('H1BOT_DOWNLOAD_SECRET is required in production')
 
@@ -85,6 +90,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   return {
     tokenSecret,
+    pairingSecret,
     accessTokenTtlSeconds: readPositiveInt(env.H1BOT_ACCESS_TOKEN_TTL_SECONDS, 60 * 60),
     sessionTtlSeconds: readPositiveInt(env.H1BOT_SESSION_TTL_SECONDS, 30 * 24 * 60 * 60),
     pairingCodeTtlSeconds: readPositiveInt(env.H1BOT_PAIRING_CODE_TTL_SECONDS, 10 * 60),

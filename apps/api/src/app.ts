@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { buildDownloadLinks } from './domain/downloads.js'
 import { ApiError } from './http/errors.js'
+import { RateLimiter } from './http/rate-limit.js'
 import { json, noContent, readJsonBody, readTextBody } from './http/respond.js'
 import { Router } from './http/router.js'
 import type { PaymentProviderPort } from './ports/payment-provider.js'
@@ -13,6 +14,21 @@ import { handleBillingWebhook } from './services/billing.js'
 import { createCheckoutSession } from './services/checkout.js'
 import { listDevices, pairDevice, revokeDevice } from './services/device.js'
 import { readEntitlement } from './services/entitlement.js'
+import { createPairingCode } from './services/pairing.js'
+
+/**
+ * Caller IP for per-IP rate limits. The default only looks at proxy headers,
+ * so `bin/serve.ts` passes the socket address; a test can inject a fixed value.
+ */
+function defaultClientIp(request: Request): string | null {
+  const forwarded = request.headers.get('x-forwarded-for')
+  if (forwarded !== null) {
+    const first = forwarded.split(',')[0]?.trim()
+    if (first !== undefined && first !== '') return first
+  }
+  const real = request.headers.get('x-real-ip')
+  return real === null || real.trim() === '' ? null : real.trim()
+}
 
 /** Dependencies are injected so tests run without a socket or a database. */
 export interface ApiDeps {
@@ -21,6 +37,7 @@ export interface ApiDeps {
   readonly config: ApiConfig
   readonly now?: () => number
   readonly newId?: () => string
+  readonly clientIp?: (request: Request) => string | null
   /** Called for unexpected errors only; receives no request bodies or tokens. */
   readonly onError?: (error: unknown) => void
 }
@@ -32,10 +49,12 @@ export interface Api {
 export function createApi(deps: ApiDeps): Api {
   const now = deps.now ?? Date.now
   const newId = deps.newId ?? randomUUID
+  const clientIp = deps.clientIp ?? defaultClientIp
   const tokens = new TokenService(deps.config.tokenSecret, now)
+  const limiter = new RateLimiter(now)
   const authDeps = { store: deps.store, tokens, config: deps.config, now, newId }
   const accountDeps = { store: deps.store, now }
-  const deviceDeps = { store: deps.store, tokens, now, newId }
+  const deviceDeps = { store: deps.store, config: deps.config, now, newId, limiter }
   const billingDeps = { store: deps.store, payment: deps.payment, now, newId }
   const checkoutDeps = { store: deps.store, payment: deps.payment }
 
@@ -70,9 +89,13 @@ export function createApi(deps: ApiDeps): Api {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
       return json(200, await listDevices(deviceDeps, context))
     })
+    .add('POST', '/devices/pairing-codes', async ({ request }) => {
+      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      return json(201, await createPairingCode(deviceDeps, context))
+    })
     .add('POST', '/device/pair', async ({ request }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
-      return json(200, await pairDevice(deviceDeps, context, await readJsonBody(request)))
+      return json(200, await pairDevice(deviceDeps, context, await readJsonBody(request), clientIp(request)))
     })
     .add('DELETE', '/device/{deviceId}', async ({ request, params }) => {
       const context = await authenticate(authDeps, request.headers.get('authorization'))
@@ -120,7 +143,7 @@ export function createApi(deps: ApiDeps): Api {
         return await match.handler({ request, url, params: match.params })
       } catch (error) {
         if (error instanceof ApiError) {
-          return json(error.status, { code: error.code, message: error.message })
+          return json(error.status, { code: error.code, message: error.message }, { ...error.headers })
         }
         reportError(error)
         return json(500, { code: 'internal_error', message: 'Something went wrong.' })

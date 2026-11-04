@@ -5,26 +5,19 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  *
  * - Access token: `base64url(payload).base64url(signature)`, checked against the
  *   session row on every request so logout revokes it immediately.
- * - Pairing code: same envelope, short-lived, exchanged once by the desktop.
  * - Refresh token: random bytes, only its SHA-256 hash is stored.
+ *
+ * Pairing codes are not tokens any more: they are short, human-typed secrets
+ * stored as HMAC hashes (see `security/pairing.ts`).
  */
 const TOKEN_VERSION = 1
 const ACCESS = 'access'
-const PAIR = 'pair'
 
 export interface AccessTokenPayload {
   readonly v: 1
   readonly typ: 'access'
   readonly sub: string
   readonly sid: string
-  readonly iat: number
-  readonly exp: number
-}
-
-export interface PairingCodePayload {
-  readonly v: 1
-  readonly typ: 'pair'
-  readonly sub: string
   readonly iat: number
   readonly exp: number
 }
@@ -81,26 +74,6 @@ export class TokenService {
     return payload
   }
 
-  signPairingCode(input: { accountId: string; ttlSeconds: number }): IssuedToken {
-    const issuedAt = this.now()
-    const expiresAt = issuedAt + input.ttlSeconds * 1000
-    const payload: PairingCodePayload = {
-      v: TOKEN_VERSION,
-      typ: PAIR,
-      sub: input.accountId,
-      iat: issuedAt,
-      exp: expiresAt,
-    }
-    return { token: this.sign(payload), expiresAt }
-  }
-
-  verifyPairingCode(code: string): PairingCodePayload | null {
-    const payload = this.verify(code)
-    if (payload === null || payload.typ !== PAIR) return null
-    if (typeof payload.sub !== 'string') return null
-    return payload as PairingCodePayload
-  }
-
   /** Opaque bearer secret for the session. Only its hash is persisted. */
   newRefreshToken(): string {
     return randomBytes(32).toString('base64url')
@@ -110,12 +83,12 @@ export class TokenService {
     return createHash('sha256').update(token).digest('hex')
   }
 
-  private sign(payload: AccessTokenPayload | PairingCodePayload): string {
+  private sign(payload: AccessTokenPayload): string {
     const body = encode(JSON.stringify(payload))
     return `${body}.${signBody(body, this.secret)}`
   }
 
-  private verify(token: string): (AccessTokenPayload | PairingCodePayload) | null {
+  private verify(token: string): AccessTokenPayload | null {
     const parts = token.split('.')
     if (parts.length !== 2) return null
     const [body, signature] = parts
@@ -135,7 +108,7 @@ export class TokenService {
     if (parsed.v !== TOKEN_VERSION) return null
     if (typeof parsed.exp !== 'number' || parsed.exp <= this.now()) return null
     if (typeof parsed.iat !== 'number') return null
-    if (parsed.typ !== ACCESS && parsed.typ !== PAIR) return null
-    return parsed as unknown as AccessTokenPayload | PairingCodePayload
+    if (parsed.typ !== ACCESS) return null
+    return parsed as unknown as AccessTokenPayload
   }
 }

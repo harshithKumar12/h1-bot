@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { createHmac } from 'node:crypto'
 import { TokenService } from '../src/security/tokens.js'
 
 const START = 1_760_000_000_000
@@ -50,14 +51,18 @@ describe('signed tokens', () => {
     expect(other.verifyAccess(issued.token)).toBeNull()
   })
 
-  test('pairing codes are a different token kind', () => {
+  test('access tokens are the only kind this service signs', () => {
     const { tokens } = makeTokens()
-    const pairing = tokens.signPairingCode({ accountId: 'acct_1', ttlSeconds: 600 })
-    expect(tokens.verifyPairingCode(pairing.token)?.sub).toBe('acct_1')
-    expect(tokens.verifyAccess(pairing.token)).toBeNull()
-
     const access = tokens.signAccess({ accountId: 'acct_1', sessionId: 'sess_1', ttlSeconds: 600 })
-    expect(tokens.verifyPairingCode(access.token)).toBeNull()
+
+    // A payload with the old `typ: 'pair'` marker is signed like a real token
+    // here on purpose: the type check alone must reject it.
+    const forgedBody = Buffer.from(
+      JSON.stringify({ v: 1, typ: 'pair', sub: 'acct_1', iat: START, exp: START + 600_000 }),
+    ).toString('base64url')
+    const forgedSignature = createHmac('sha256', 'unit-test-secret').update(forgedBody).digest('base64url')
+    expect(tokens.verifyAccess(`${forgedBody}.${forgedSignature}`)).toBeNull()
+    expect(tokens.verifyAccess(access.token)?.typ).toBe('access')
   })
 
   test('refresh tokens are opaque and hashed deterministically', () => {

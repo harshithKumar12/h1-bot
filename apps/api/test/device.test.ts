@@ -1,16 +1,25 @@
 import { describe, expect, test } from 'bun:test'
 import type { Entitlement } from '@h1bot/contracts'
 import type { DeviceResponse } from '../src/services/device.js'
-import { bodyOf, call, createHarness, errorCode, signup } from './support/harness.js'
+import {
+  bodyOf,
+  call,
+  createHarness,
+  errorCode,
+  mintPairingCode,
+  pairDevice,
+  signup,
+} from './support/harness.js'
 
 describe('device pairing', () => {
   test('pairs, lists and revokes a computer', async () => {
     const harness = createHarness()
     const session = await signup(harness)
+    const { code } = await mintPairingCode(harness, session.accessToken)
 
     const paired = await call(harness, 'POST', '/device/pair', {
       token: session.accessToken,
-      body: { code: session.pairingCode, deviceName: 'Studio PC', platform: 'windows' },
+      body: { code, deviceName: 'Studio PC', platform: 'windows' },
     })
     expect(paired.status).toBe(200)
     const device = bodyOf<DeviceResponse>(paired)
@@ -31,6 +40,20 @@ describe('device pairing', () => {
     expect(errorCode(again)).toBe('device_not_found')
   })
 
+  test('accepts the code as typed and only once', async () => {
+    const harness = createHarness()
+    const session = await signup(harness)
+    const { code } = await mintPairingCode(harness, session.accessToken)
+
+    // Lower case, with a dash inserted: the desktop may render it either way.
+    const typed = `${code.slice(0, 5)}-${code.slice(5)}`.toLowerCase()
+    expect((await pairDevice(harness, session.accessToken, typed, 'Laptop')).status).toBe(200)
+
+    const replay = await pairDevice(harness, session.accessToken, code, 'Laptop 2')
+    expect(replay.status).toBe(400)
+    expect(errorCode(replay)).toBe('pairing_code_invalid')
+  })
+
   test('requires a valid pairing code for this account', async () => {
     const harness = createHarness()
     const owner = await signup(harness)
@@ -43,54 +66,45 @@ describe('device pairing', () => {
     expect(missing.status).toBe(400)
     expect(errorCode(missing)).toBe('pairing_code_invalid')
 
-    const wrongAccount = await call(harness, 'POST', '/device/pair', {
-      token: owner.accessToken,
-      body: { code: other.pairingCode, deviceName: 'PC' },
-    })
+    const otherAccountCode = await mintPairingCode(harness, other.accessToken)
+    const wrongAccount = await pairDevice(harness, owner.accessToken, otherAccountCode.code, 'PC')
     expect(wrongAccount.status).toBe(400)
     expect(errorCode(wrongAccount)).toBe('pairing_code_invalid')
 
-    const expired = await call(harness, 'POST', '/device/pair', {
-      token: owner.accessToken,
-      body: { code: owner.pairingCode, deviceName: 'PC' },
-    })
-    // still inside the 10 minute window
+    const ownCode = await mintPairingCode(harness, owner.accessToken)
+    const expired = await pairDevice(harness, owner.accessToken, ownCode.code, 'PC')
     expect(expired.status).toBe(200)
-
-    harness.clock.advance(601 * 1000)
-    const stale = await call(harness, 'POST', '/device/pair', {
-      token: owner.accessToken,
-      body: { code: owner.pairingCode, deviceName: 'Another PC' },
-    })
-    expect(stale.status).toBe(400)
-    expect(errorCode(stale)).toBe('pairing_code_invalid')
   })
 
-  test('rejects unauthenticated and malformed pairing requests', async () => {
+  test('rejects unauthenticated and malformed pairing requests without burning a code', async () => {
     const harness = createHarness()
     const session = await signup(harness)
+    const { code } = await mintPairingCode(harness, session.accessToken)
 
     const noToken = await call(harness, 'POST', '/device/pair', {
-      body: { code: session.pairingCode, deviceName: 'PC' },
+      body: { code, deviceName: 'PC' },
     })
     expect(noToken.status).toBe(401)
 
     const badPlatform = await call(harness, 'POST', '/device/pair', {
       token: session.accessToken,
-      body: { code: session.pairingCode, deviceName: 'PC', platform: 'beos' },
+      body: { code, deviceName: 'PC', platform: 'beos' },
     })
     expect(badPlatform.status).toBe(400)
     expect(errorCode(badPlatform)).toBe('invalid_platform')
 
     const noName = await call(harness, 'POST', '/device/pair', {
       token: session.accessToken,
-      body: { code: session.pairingCode, deviceName: '   ' },
+      body: { code, deviceName: '   ' },
     })
     expect(noName.status).toBe(400)
     expect(errorCode(noName)).toBe('invalid_device_name')
+
+    // None of those consumed the code.
+    expect((await pairDevice(harness, session.accessToken, code, 'PC')).status).toBe(200)
   })
 
-  test('enforces the plan device limit and duplicate names', async () => {
+  test('enforces the plan device limit', async () => {
     const harness = createHarness()
     const session = await signup(harness)
     const entitlement = bodyOf<Entitlement>(
@@ -98,17 +112,13 @@ describe('device pairing', () => {
     )
 
     for (let index = 0; index < entitlement.deviceLimit; index += 1) {
-      const result = await call(harness, 'POST', '/device/pair', {
-        token: session.accessToken,
-        body: { code: session.pairingCode, deviceName: `Computer ${index + 1}` },
-      })
+      const { code } = await mintPairingCode(harness, session.accessToken)
+      const result = await pairDevice(harness, session.accessToken, code, `Computer ${index + 1}`)
       expect(result.status).toBe(200)
     }
 
-    const overLimit = await call(harness, 'POST', '/device/pair', {
-      token: session.accessToken,
-      body: { code: session.pairingCode, deviceName: 'One too many' },
-    })
+    const { code } = await mintPairingCode(harness, session.accessToken)
+    const overLimit = await pairDevice(harness, session.accessToken, code, 'One too many')
     expect(overLimit.status).toBe(409)
     expect(errorCode(overLimit)).toBe('device_limit_reached')
   })
@@ -117,14 +127,11 @@ describe('device pairing', () => {
     const harness = createHarness()
     const session = await signup(harness)
 
-    await call(harness, 'POST', '/device/pair', {
-      token: session.accessToken,
-      body: { code: session.pairingCode, deviceName: 'Office' },
-    })
-    const duplicate = await call(harness, 'POST', '/device/pair', {
-      token: session.accessToken,
-      body: { code: session.pairingCode, deviceName: 'office' },
-    })
+    const first = await mintPairingCode(harness, session.accessToken)
+    expect((await pairDevice(harness, session.accessToken, first.code, 'Office')).status).toBe(200)
+
+    const second = await mintPairingCode(harness, session.accessToken)
+    const duplicate = await pairDevice(harness, session.accessToken, second.code, 'office')
     expect(duplicate.status).toBe(409)
     expect(errorCode(duplicate)).toBe('device_exists')
   })
@@ -134,12 +141,8 @@ describe('device pairing', () => {
     const owner = await signup(harness)
     const other = await signup(harness)
 
-    const device = bodyOf<DeviceResponse>(
-      await call(harness, 'POST', '/device/pair', {
-        token: owner.accessToken,
-        body: { code: owner.pairingCode, deviceName: 'Private PC' },
-      }),
-    )
+    const { code } = await mintPairingCode(harness, owner.accessToken)
+    const device = bodyOf<DeviceResponse>(await pairDevice(harness, owner.accessToken, code, 'Private PC'))
 
     expect(bodyOf<DeviceResponse[]>(await call(harness, 'GET', '/device', { token: other.accessToken }))).toHaveLength(0)
     const revoke = await call(harness, 'DELETE', `/device/${device.id}`, { token: other.accessToken })

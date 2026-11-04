@@ -11,15 +11,16 @@ Postgres only; forward-only migrations. The website never executes tasks here.
 ## Layering
 
 ```
-src/app.ts                     HTTP routes (thin), error mapping, no framework
-src/services/*                 use cases: auth, device, entitlement, billing
-src/domain/*                   pure rules: plan limits, expiry, billing transitions,
-                               signed download URLs
-src/ports/*                    internal ports: ApiStore, PaymentProviderPort
-src/adapters/memory-store.ts   in-memory ApiStore for tests/local
-src/adapters/postgres/*        Postgres ApiStore + migration runner + SQL
-src/adapters/payment/*         provider registry + FakePaymentProvider
-src/security/*                 scrypt passwords, HMAC tokens, refresh hashes
+├── src/app.ts                     HTTP routes (thin), error mapping, no framework
+├── src/services/*                 use cases: auth, device, pairing, entitlement, billing
+├── src/domain/*                   pure rules: plan limits, expiry, billing transitions,
+│                                  signed download URLs
+├── src/ports/*                    internal ports: ApiStore, PaymentProviderPort
+├── src/adapters/memory-store.ts   in-memory ApiStore for tests/local
+├── src/adapters/postgres/*        Postgres ApiStore + migration runner + SQL
+├── src/adapters/payment/*         provider registry + FakePaymentProvider
+├── src/security/*                 scrypt passwords, HMAC tokens, pairing-code hashes
+├── src/http/rate-limit.ts         in-process fixed-window limiter (pairing only)
 ```
 
 Everything is injected through `createApi({ store, payment, config })`, so tests
@@ -29,13 +30,14 @@ run the real handlers with no socket and no database.
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/account/signup` | – | Creates the account, starts the 10-day trial, returns the session + pairing code |
-| POST | `/account/login` | – | Returns a new session + pairing code |
+| POST | `/account/signup` | – | Creates the account, starts the 10-day trial, returns the session |
+| POST | `/account/login` | – | Returns a new session |
 | GET | `/account` | bearer | `{ name, email }` for the signed-in account |
 | PATCH | `/account` | bearer | Partial update of `name` / `email`; 400 `email_taken` |
 | POST | `/logout` | bearer | Revokes exactly this session |
 | GET | `/device` | bearer | Active devices only |
-| POST | `/device/pair` | bearer | Exchanges a pairing code for a device row |
+| POST | `/devices/pairing-codes` | bearer | 201 `{ code, expiresAt }`; invalidates older unused codes |
+| POST | `/device/pair` | bearer | Redeems a code once, then creates the device row |
 | DELETE | `/device/{deviceId}` | bearer | Revoke; 404 when not paired |
 | GET | `/entitlement` | bearer | Plan, limits, trial end, expiry state |
 | POST | `/billing-webhook` | signature | `X-Signature`; idempotent per `(provider, event id)` |
@@ -80,6 +82,28 @@ Checkout is stateless on purpose: the endpoint mints a URL and writes nothing, s
 a cancelled checkout leaves no half-open subscription. The plan becomes active
 only when the provider posts `subscription.activated` / `.renewed`.
 
+## Pairing flow
+
+`POST /devices/pairing-codes` mints a one-time code for the signed-in account:
+10 characters from `ABCDEFGHJKMNPQRSTVWXYZ23456789` (no `I`, `L`, `O`, `U`, `0`,
+`1`, so it can be read off a screen and typed without guessing), generated with
+`crypto.randomInt`. The TTL is `H1BOT_PAIRING_CODE_TTL_SECONDS` (default 600).
+
+Only an HMAC-SHA256 hash keyed by `H1BOT_PAIRING_SECRET` is stored, in
+`pairing_codes` (account, hash, created/expires/used timestamps). The plaintext
+code exists only in the 201 response. Minting a new code marks the account's
+older unused codes as used, so at most one code is live per account.
+
+`POST /device/pair` redeems with a single conditional update
+(`used_at IS NULL AND expires_at > now`), so two parallel requests cannot both
+win. Missing, wrong, expired, used and other-account codes all return the same
+`400 pairing_code_invalid` with one message. The code is burned before the
+plan/device-name checks: a conflict afterwards still costs the code.
+
+Rate limits are in-process fixed windows (`src/http/rate-limit.ts`): 5 creations
+per 10 minutes per account, 10 failed redemptions per minute per IP (a success
+resets the IP window). Exceeding them is `429 rate_limited` with `Retry-After`.
+
 ## Migrations
 
 Forward-only SQL in `src/adapters/postgres/migrations/NNN_name.sql`.
@@ -120,10 +144,11 @@ That database is truncated first; point it at a scratch database only.
   the contract helpers. See `docs/PROGRESS.md` (S2 notes).
 - `sessions` is a local table addition (logout must revoke one session); it is now
   part of `POSTGRES_TABLES` in the contract.
-- `AuthSession` carries `pairingCode` / `pairingCodeExpiresAt` as a local
-  extension. The contract now offers `POST /devices/pairing-codes` instead; this
-  API does not serve that path yet (single-use redemption needs stored state), so
-  signup/login keep returning the fields until it does.
+- `pairing_codes` is a local table (migration `003`). A contract request asks S0 to
+  add it to `POSTGRES_TABLES`; until then the schema uses that name directly.
+- Pairing-code rate limits are process-local, so with N API instances the effective
+  limit is N × the documented one. Fine for a short-lived secret; moving the
+  counters to Postgres would need another table (not in the contract).
 - Sign-up has no name field, so `accounts.name` (migration `002`) starts empty and
   `PATCH /account` fills it in.
 - A taken email on `PATCH /account` returns `400 email_taken` because the contract

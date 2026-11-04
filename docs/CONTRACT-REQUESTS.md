@@ -56,9 +56,43 @@ Template:
 - **Breaking?** No. Additive optional fields; no client is required to read them.
 - **Status:** landed in `b0a3069` as a separate operation — `POST
   /devices/pairing-codes` returning `PairingCode { code, expiresAt }` — instead of
-  extra `AuthSession` fields. `apps/api` still returns the two `AuthSession`
-  fields and does not serve the new path yet; implementing it needs single-use
-  state (a code column, since `POSTGRES_TABLES` has no pairing-code table) and is
-  the next S2 task. Clients should use `POST /devices/pairing-codes`.
+  extra `AuthSession` fields. Implemented in `apps/api`: signup/login no longer
+  return pairing fields, and the operation now serves single-use codes. Clients
+  should use `POST /devices/pairing-codes`.
 
 ---
+
+## Add `pairing_codes` to `POSTGRES_TABLES`
+
+- **Requested by:** S2
+- **Date:** 2026-11-04
+- **Contract:** `POSTGRES_TABLES` in `packages/contracts/src/db/table-names.ts`
+- **Change:** add `pairing_codes` (one-time device pairing codes) to the list.
+- **Why:** `POST /devices/pairing-codes` must attach a code hash to an account and
+  record created/expires/used timestamps; the hash column lives in a dedicated
+  table because `pairing_codes` is a many-per-account history (used/expired rows
+  stay for auditing) rather than a single column on `accounts`.
+- **Current workaround:** the table is created by
+  `apps/api/src/adapters/postgres/migrations/003_pairing_codes.sql` with the
+  contract name `pairing_codes`; no temporary or alternative name is used, so
+  landing the contract change is a one-line edit for S0.
+- **Breaking?** No. Additive to a constant table list; no existing table is renamed.
+
+---
+
+## `429` responses for the pairing operations
+
+- **Requested by:** S2
+- **Date:** 2026-11-04
+- **Contract:** OpenAPI `POST /devices/pairing-codes` and `POST /device/pair`
+- **Change:** document `429` (`ApiError` `code: rate_limited`, `Retry-After` header)
+  on both operations, ideally via a reusable `TooManyRequests` response component.
+- **Why:** creating codes is limited per account and failed redemptions per IP, so
+  a well-behaved client must be able to back off. Without the response in the
+  spec, a generated client may treat it as an unknown status.
+- **Current workaround:** `apps/api` already returns `429 rate_limited` with
+  `Retry-After`; no client code has been generated yet, so nothing breaks today.
+- **Breaking?** No. Additive response documentation.
+
+---
+

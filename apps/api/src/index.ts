@@ -32,12 +32,15 @@ export {
   type SignatureInput,
 } from './ports/payment-provider.js'
 export {
+  AccountNotFoundError,
   DuplicateEmailError,
+  type AccountProfilePatch,
   type AccountRecord,
   type ApiStore,
   type BillingPlan,
   type DeviceRecord,
   type EntitlementRecord,
+  type PairingCodeRecord,
   type Platform,
   type SessionRecord,
   type StoreTransaction,
@@ -61,7 +64,14 @@ export {
   type DownloadLinks,
 } from './domain/downloads.js'
 export { hashPassword, verifyPassword } from './security/password.js'
-export { TokenService, type AccessTokenPayload, type PairingCodePayload } from './security/tokens.js'
+export { TokenService, type AccessTokenPayload } from './security/tokens.js'
+export {
+  PAIRING_CODE_ALPHABET,
+  PAIRING_CODE_LENGTH,
+  generatePairingCode,
+  hashPairingCode,
+  normalizePairingCode,
+} from './security/pairing.js'
 export type { AuthContext, AuthSessionResponse } from './services/auth.js'
 export type { DeviceResponse } from './services/device.js'
 export type { BillingWebhookResult } from './services/billing.js'

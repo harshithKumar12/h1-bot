@@ -157,4 +157,51 @@ export async function exerciseStore(store: ApiStore, suffix: string): Promise<vo
   expect(await store.claimWebhookEvent(event)).toBe(true)
   expect(await store.claimWebhookEvent(event)).toBe(false)
   expect(await store.claimWebhookEvent({ ...event, provider: 'other' })).toBe(true)
+
+  // Pairing codes: only the hash is stored, redemption is single use and the
+  // expiry boundary belongs to the store, not to the service.
+  await store.createPairingCode({
+    id: `pair-1-${suffix}`,
+    accountId: 'acc-2',
+    codeHash: `hash-1-${suffix}`,
+    createdAt: STORE_NOW,
+    expiresAt: STORE_NOW + 600_000,
+    usedAt: null,
+  })
+  expect(await store.consumePairingCode('acc-1', `hash-1-${suffix}`, STORE_NOW)).toBe(false)
+  expect(await store.consumePairingCode('acc-2', 'wrong-hash', STORE_NOW)).toBe(false)
+  expect(await store.consumePairingCode('acc-2', `hash-1-${suffix}`, STORE_NOW)).toBe(true)
+  expect(await store.consumePairingCode('acc-2', `hash-1-${suffix}`, STORE_NOW + 1)).toBe(false)
+
+  await store.createPairingCode({
+    id: `pair-2-${suffix}`,
+    accountId: 'acc-2',
+    codeHash: `hash-2-${suffix}`,
+    createdAt: STORE_NOW,
+    expiresAt: STORE_NOW + 600_000,
+    usedAt: null,
+  })
+  await store.createPairingCode({
+    id: `pair-3-${suffix}`,
+    accountId: 'acc-2',
+    codeHash: `hash-3-${suffix}`,
+    createdAt: STORE_NOW + 1,
+    expiresAt: STORE_NOW + 600_001,
+    usedAt: null,
+  })
+  await store.invalidatePairingCodes('acc-2', STORE_NOW + 2)
+  expect(await store.consumePairingCode('acc-2', `hash-2-${suffix}`, STORE_NOW + 3)).toBe(false)
+  expect(await store.consumePairingCode('acc-2', `hash-3-${suffix}`, STORE_NOW + 3)).toBe(false)
+
+  // Expiry is exclusive: a code expiring at `now` is already gone.
+  await store.createPairingCode({
+    id: `pair-4-${suffix}`,
+    accountId: 'acc-2',
+    codeHash: `hash-4-${suffix}`,
+    createdAt: STORE_NOW,
+    expiresAt: STORE_NOW + 10,
+    usedAt: null,
+  })
+  expect(await store.consumePairingCode('acc-2', `hash-4-${suffix}`, STORE_NOW + 10)).toBe(false)
+  expect(await store.consumePairingCode('acc-2', `hash-4-${suffix}`, STORE_NOW + 9)).toBe(true)
 }

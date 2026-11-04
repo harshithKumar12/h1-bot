@@ -29,12 +29,6 @@ export interface AuthSessionResponse {
   readonly refreshToken: string
   /** Epoch ms at which `accessToken` stops working. */
   readonly expiresAt: number
-  /**
-   * Local extension (not in the frozen OpenAPI): short-lived code the desktop
-   * exchanges at `POST /device/pair`. Requested in docs/CONTRACT-REQUESTS.md.
-   */
-  readonly pairingCode: string
-  readonly pairingCodeExpiresAt: number
 }
 
 export interface AuthContext {
@@ -99,17 +93,11 @@ function respondWithSession(deps: AuthDeps, accountId: string, sessionId: string
     sessionId,
     ttlSeconds: deps.config.accessTokenTtlSeconds,
   })
-  const pairing = deps.tokens.signPairingCode({
-    accountId,
-    ttlSeconds: deps.config.pairingCodeTtlSeconds,
-  })
   return {
     accountId,
     accessToken: access.token,
     refreshToken,
     expiresAt: access.expiresAt,
-    pairingCode: pairing.token,
-    pairingCodeExpiresAt: pairing.expiresAt,
   }
 }
 

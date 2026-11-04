@@ -1,16 +1,11 @@
 import { planLimits } from '../domain/entitlement.js'
 import { badRequest, conflict, notFound } from '../http/errors.js'
-import type { TokenService } from '../security/tokens.js'
-import type { ApiStore, DeviceRecord, Platform } from '../ports/store.js'
+import type { DeviceRecord, Platform } from '../ports/store.js'
 import type { AuthContext } from './auth.js'
+import { redeemPairingCode, type PairingDeps } from './pairing.js'
 
 /** Device pairing, listing and revocation (A2). */
-export interface DeviceDeps {
-  readonly store: ApiStore
-  readonly tokens: TokenService
-  readonly now: () => number
-  readonly newId: () => string
-}
+export type DeviceDeps = PairingDeps
 
 export interface DeviceResponse {
   readonly id: string
@@ -41,9 +36,9 @@ function toResponse(device: DeviceRecord): DeviceResponse {
 
 function readPairRequest(body: unknown): { code: string; deviceName: string; platform: Platform | null } {
   const input = asRecord(body)
-  if (typeof input.code !== 'string' || input.code.trim() === '') {
-    throw badRequest('pairing_code_invalid', 'This pairing code is missing. Start pairing again.')
-  }
+  // A missing or non-string code is treated like any other wrong code so the
+  // error never reveals whether a code was recognised.
+  const code = typeof input.code === 'string' ? input.code : ''
   if (typeof input.deviceName !== 'string') {
     throw badRequest('invalid_device_name', 'Give this computer a name.')
   }
@@ -52,22 +47,30 @@ function readPairRequest(body: unknown): { code: string; deviceName: string; pla
     throw badRequest('invalid_device_name', `Use a name between 1 and ${MAX_DEVICE_NAME_LENGTH} characters.`)
   }
   if (input.platform === undefined || input.platform === null) {
-    return { code: input.code, deviceName, platform: null }
+    return { code, deviceName, platform: null }
   }
   if (typeof input.platform !== 'string' || !PLATFORMS.has(input.platform as Platform)) {
     throw badRequest('invalid_platform', 'Platform must be windows, macos or linux.')
   }
-  return { code: input.code, deviceName, platform: input.platform as Platform }
+  return { code, deviceName, platform: input.platform as Platform }
 }
 
-/** `POST /device/pair` — authorization-code exchange, then a device row. */
-export async function pairDevice(deps: DeviceDeps, auth: AuthContext, body: unknown): Promise<DeviceResponse> {
+/**
+ * `POST /device/pair` — redeems a one-time code, then creates the device row.
+ *
+ * The code is consumed first, before the plan/duplicate-name checks, so a valid
+ * code can never be reused by retrying: a conflict afterwards still burns it and
+ * the user asks for a new code. A malformed body is rejected before redemption.
+ */
+export async function pairDevice(
+  deps: DeviceDeps,
+  auth: AuthContext,
+  body: unknown,
+  clientIp: string | null,
+): Promise<DeviceResponse> {
   const input = readPairRequest(body)
 
-  const payload = deps.tokens.verifyPairingCode(input.code)
-  if (payload === null || payload.sub !== auth.accountId) {
-    throw badRequest('pairing_code_invalid', 'This pairing code is not valid. Start pairing again.')
-  }
+  await redeemPairingCode(deps, auth, input.code, clientIp)
 
   const entitlement = await deps.store.getEntitlement(auth.accountId)
   if (entitlement === null) {

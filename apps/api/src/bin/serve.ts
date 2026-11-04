@@ -16,10 +16,19 @@ if (databaseUrl === undefined || databaseUrl.trim() === '') {
 
 const config = loadConfig(process.env)
 const pool = new Pool({ connectionString: databaseUrl })
+
+/**
+ * Set after `Bun.serve` returns; the callback only runs once a request arrives,
+ * which is always after that. `x-forwarded-for` is ignored on purpose: the
+ * socket address cannot be spoofed by a caller.
+ */
+let requestIp: ((request: Request) => string | null) | null = null
+
 const api = createApi({
   store: PostgresStore.fromPool(pool),
   payment: createPaymentProvider(config.payment),
   config,
+  clientIp: (request) => requestIp?.(request) ?? null,
 })
 
 const port = Number.parseInt(process.env.PORT ?? '8787', 10)
@@ -31,5 +40,7 @@ const server = Bun.serve({
   port: listenPort,
   fetch: (request) => api.handle(request),
 })
+
+requestIp = (request) => server.requestIP(request)?.address ?? null
 
 console.log(`[api] listening on ${server.hostname}:${server.port} (payments: ${config.payment.provider})`)

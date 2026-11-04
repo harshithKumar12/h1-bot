@@ -58,6 +58,52 @@ describe('postgres adapter against embedded Postgres', () => {
     await exerciseStore(PostgresStore.fromPool(pool as unknown as Pool), `pglite-${stamp}`)
   })
 
+  test('pairing codes are single use and only one concurrent redemption wins', async () => {
+    const store = PostgresStore.fromPool(pool as unknown as Pool)
+    const account = `race-${stamp}`
+    await store.createAccount({
+      id: account,
+      email: `${account}@example.com`,
+      name: '',
+      passwordHash: 'h',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    const codeHash = `race-hash-${stamp}`
+    await store.createPairingCode({
+      id: `race-code-${stamp}`,
+      accountId: account,
+      codeHash,
+      createdAt: 1,
+      expiresAt: 10_000,
+      usedAt: null,
+    })
+
+    const results = await Promise.all([
+      store.consumePairingCode(account, codeHash, 5_000),
+      store.consumePairingCode(account, codeHash, 5_000),
+    ])
+    expect(results.filter((won) => won)).toHaveLength(1)
+    expect(await store.consumePairingCode(account, codeHash, 5_000)).toBe(false)
+  })
+
+  test('the pairing-code table has no column for a plaintext code', async () => {
+    const columns = await db.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'pairing_codes'
+        ORDER BY column_name`,
+    )
+    expect(columns.rows.map((row) => row.column_name)).toEqual([
+      'account_id',
+      'code_hash',
+      'created_at',
+      'expires_at',
+      'id',
+      'used_at',
+    ])
+  })
+
   test('the schema enforces plan, status and foreign keys', async () => {
     await db.query(
       'INSERT INTO accounts (id, email, password_hash, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)',

@@ -25,8 +25,9 @@ describe('POST /account/signup', () => {
     expect(session.accessToken.split('.')).toHaveLength(2)
     expect(session.refreshToken.length).toBeGreaterThan(30)
     expect(session.expiresAt).toBe(TEST_START + 3600 * 1000)
-    expect(session.pairingCodeExpiresAt).toBe(TEST_START + 600 * 1000)
-    expect(session.pairingCode.length).toBeGreaterThan(10)
+    // Pairing codes moved to POST /devices/pairing-codes; they are not session data.
+    expect(Object.keys(session).toSorted()).toEqual(['accessToken', 'accountId', 'expiresAt', 'refreshToken'])
+    expect(JSON.stringify(result.body)).not.toContain('pairingCode')
 
     const account = await harness.store.findAccountByEmail('person@example.com')
     expect(account?.email).toBe('person@example.com')
@@ -61,6 +62,7 @@ describe('POST /account/login', () => {
     expect(session.accountId).toBe(original.accountId)
     expect(session.accessToken).not.toBe(original.accessToken)
     expect(session.refreshToken).not.toBe(original.refreshToken)
+    expect(Object.keys(session).toSorted()).toEqual(['accessToken', 'accountId', 'expiresAt', 'refreshToken'])
   })
 
   test('uses one error for unknown email and wrong password', async () => {

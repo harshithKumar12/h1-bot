@@ -6,6 +6,7 @@ import {
   type ApiStore,
   type DeviceRecord,
   type EntitlementRecord,
+  type PairingCodeRecord,
   type SessionRecord,
   type StoreTransaction,
   type SubscriptionRecord,
@@ -25,6 +26,7 @@ export class MemoryStore implements ApiStore {
   private readonly entitlements = new Map<string, EntitlementRecord>()
   private readonly subscriptions = new Map<string, SubscriptionRecord>()
   private readonly webhookEvents = new Set<string>()
+  private readonly pairingCodes = new Map<string, PairingCodeRecord>()
 
   async transaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
     // In-memory double: no rollback emulation. Postgres provides the real
@@ -158,5 +160,27 @@ export class MemoryStore implements ApiStore {
     if (this.webhookEvents.has(key)) return false
     this.webhookEvents.add(key)
     return true
+  }
+
+  async invalidatePairingCodes(accountId: string, at: number): Promise<void> {
+    for (const [id, record] of this.pairingCodes) {
+      if (record.accountId === accountId && record.usedAt === null) {
+        this.pairingCodes.set(id, { ...record, usedAt: at })
+      }
+    }
+  }
+
+  async createPairingCode(record: PairingCodeRecord): Promise<void> {
+    this.pairingCodes.set(record.id, record)
+  }
+
+  async consumePairingCode(accountId: string, codeHash: string, now: number): Promise<boolean> {
+    for (const [id, record] of this.pairingCodes) {
+      if (record.accountId !== accountId || record.codeHash !== codeHash) continue
+      if (record.usedAt !== null || record.expiresAt <= now) return false
+      this.pairingCodes.set(id, { ...record, usedAt: now })
+      return true
+    }
+    return false
   }
 }

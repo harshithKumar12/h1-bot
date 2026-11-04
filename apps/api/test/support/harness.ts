@@ -24,10 +24,21 @@ export interface Harness {
 }
 
 export const TEST_WEBHOOK_SECRET = 'test-webhook-secret'
+export const TEST_PAIRING_SECRET = 'test-pairing-secret'
 export const TEST_START = 1_760_000_000_000
 
 export function createHarness(
-  overrides: { config?: Partial<ApiConfig>; payment?: PaymentProviderPort } = {},
+  overrides: {
+    config?: Partial<ApiConfig>
+    payment?: PaymentProviderPort
+    /**
+     * Caller IP for per-IP rate limits. A function lets a test change the IP
+     * mid-run (two harnesses would each get their own limiter).
+     */
+    clientIp?: string | null | (() => string | null)
+    /** Replacement store (a `MemoryStore` subclass) for inspection in tests. */
+    store?: MemoryStore
+  } = {},
 ): Harness {
   let current = TEST_START
   const clock: TestClock = {
@@ -45,6 +56,7 @@ export function createHarness(
     ...loadConfig({
       NODE_ENV: 'test',
       H1BOT_TOKEN_SECRET: 'test-token-secret',
+      H1BOT_PAIRING_SECRET: TEST_PAIRING_SECRET,
       H1BOT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
       H1BOT_DOWNLOAD_SECRET: 'test-download-secret',
       H1BOT_PAYMENT_PROVIDER: 'fake',
@@ -55,7 +67,7 @@ export function createHarness(
     ...overrides.config,
   }
 
-  const store = new MemoryStore()
+  const store = overrides.store ?? new MemoryStore()
   const payment =
     overrides.payment ??
     new FakePaymentProvider({
@@ -65,11 +77,16 @@ export function createHarness(
       now: clock.now,
     })
   const errors: unknown[] = []
+  const resolveClientIp = (): string | null => {
+    if (overrides.clientIp === undefined) return '203.0.113.7'
+    return typeof overrides.clientIp === 'function' ? overrides.clientIp() : overrides.clientIp
+  }
   const api = createApi({
     store,
     payment,
     config,
     now: clock.now,
+    clientIp: resolveClientIp,
     newId: () => {
       nextId += 1
       return `id-${nextId}`
@@ -122,8 +139,6 @@ export interface Session {
   readonly accessToken: string
   readonly refreshToken: string
   readonly expiresAt: number
-  readonly pairingCode: string
-  readonly pairingCodeExpiresAt: number
 }
 
 let emailCounter = 0
@@ -149,6 +164,29 @@ export async function login(
 
 export async function signupResponse(harness: Harness, body: unknown): Promise<CallResult> {
   return call(harness, 'POST', '/account/signup', { body })
+}
+
+export interface PairingCodeBody {
+  readonly code: string
+  readonly expiresAt: number
+}
+
+/** Mints a one-time pairing code for the signed-in account. */
+export async function mintPairingCode(harness: Harness, token: string): Promise<PairingCodeBody> {
+  const result = await call(harness, 'POST', '/devices/pairing-codes', { token })
+  if (result.status !== 201) throw new Error(`pairing code failed: ${result.status} ${JSON.stringify(result.body)}`)
+  return result.body as PairingCodeBody
+}
+
+/** Redeems a code and returns the raw result, so tests can assert failures. */
+export async function pairDevice(
+  harness: Harness,
+  token: string,
+  code: string,
+  deviceName = 'Studio PC',
+  platform = 'windows',
+): Promise<CallResult> {
+  return call(harness, 'POST', '/device/pair', { token, body: { code, deviceName, platform } })
 }
 
 export interface SignedWebhook {
