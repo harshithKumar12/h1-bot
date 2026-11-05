@@ -10,7 +10,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | not started | | |
 | S5 | Harness adapter and DeepSeek | 1 | s5-harness | not started | | |
-| S6 | Safety, secrets, local API guard | 1 | s6-safety | not started | | |
+| S6 | Safety, secrets, local API guard | 1 | s6-safety | in progress | 2026-11-05 | P1–P15 ticked; R10 workspace side done (wiring waits on S4); PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | not started | | |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
@@ -63,6 +63,54 @@ Each session edits only its own row and its own notes block. Status: not started
 ### S4
 ### S5
 ### S6
+- `packages/safety` implements P1–P15. Layers, bottom-up: `SafetyError`/
+  `ApprovalRequiredError` with stable `SafetyErrorCode`; strict per-tool input
+  schemas; lexical + `realpath` bounded workspace; snapshot/revert journal;
+  permission levels, policy, shell classification and the approval gate; the
+  permission engine (evaluate → authorize → single-use grant); `SafeExecutor`
+  (authorize → consume grant → validate → snapshot → run → redact → audit);
+  `Redactor` + redacting logger; OS secret stores; loopback API guard.
+- Decisions worth knowing for later sessions:
+  - Shell never goes through a shell. `argv` arrays are spawned directly; a
+    `command` string is tokenized with metacharacters (`| & ; < > $ ( ) { } [ ]
+    * ? ! #` and newlines) refused. Explicit program paths must resolve inside
+    the workspace, so callers use bare names (`bun`, `git`) and let the OS PATH
+    lookup find them.
+  - Every declared path field is checked by the policy (no approval can override
+    an escape) and again by the bounded workspace on disk.
+  - Approvals bind task + bot + workspace + tool + hashed input, are single-use,
+    and mandatory approvals (delete/network/browser/computer) cannot be
+    remembered. Always-approve flags are task/bot scoped, expire and have a use
+    cap.
+  - `toolInput` in an approval record is redacted; only a fingerprint of the raw
+    input is stored. Audit entries hold no input or output.
+  - API guard: token only in `Authorization: Bearer` / `x-h1bot-token` (never in
+    the query string), literal loopback `Host` + listening port, loopback or
+    declared app `Origin`, `Sec-Fetch-*` must describe a programmatic request,
+    JSON bodies with declared `Content-Length` and a 1 MB cap, cookies refused,
+    CSP + `X-Frame-Options: DENY` on every response (errors included).
+  - Secrets: Windows Credential Manager via PowerShell P/Invoke and macOS
+    Keychain via `security`, both fed on stdin so values never reach argv; values
+    are stored as `h1b1.` + base64url. Linux has no approved store yet, so
+    `createOsSecrets()` throws `SecretStoreUnavailableError` instead of falling
+    back to plaintext.
+- Tests: 247 across 11 files (`bun test`), including adversarial cases for
+  path/symlink escapes, approval replay and fingerprint mismatch, shell
+  injection, prototype-pollution input, DNS-rebinding Host values, duplicate
+  headers, CORS preflights and secret redaction. `typecheck`, `build` and `lint`
+  exit 0. No test touches the real Credential Manager or Keychain; the platform
+  stores are exercised through an injected `CommandRunner`.
+- Open items / not claimed:
+  - R10 stays unticked: the workspace snapshot/revert side is done and exposed as
+    `SafeExecutor.revert`, but checkpoint ids, retention and task wiring belong
+    to S4.
+  - `network`, `browser`, `computer` have permission profiles but no local
+    implementation; `SafeExecutor` refuses them with `tool_not_supported`.
+    S8's MCP tools need a registered profile and an executor branch.
+  - P14 is verified against fake command runners here, not against a live
+    credential store on this machine. A manual smoke run on Windows/macOS before
+    release is recommended.
+  - No changes were needed in `packages/contracts`; no contract requests filed.
 ### S7
 ### S8
 ### S9

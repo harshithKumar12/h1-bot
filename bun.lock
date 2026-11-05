@@ -49,6 +49,9 @@
     "packages/safety": {
       "name": "@h1bot/safety",
       "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+      },
     },
   },
   "packages": {
