@@ -1,6 +1,11 @@
 /**
  * @h1bot/runtime-server — owns: S7.
- * Stub created by S0 (Wave 0). Replace with the real implementation.
+ *
+ * Loopback-only HTTP/SSE server wiring the desktop UI to the durable runtime
+ * (S4), the harness adapter (S5) and the safety guard (S6). Public surface:
+ * `startLocalServer` for the app, `createRequestHandler` for tests and tools,
+ * and the supporting services (instance lock, cached entitlement, approvals,
+ * event hub, diagnostics).
  */
 export const PACKAGE = '@h1bot/runtime-server'
 export const OWNER = 'S7'
@@ -8,3 +13,40 @@ export const OWNER = 'S7'
 export function describe(): string {
   return `${PACKAGE} (owner: ${OWNER})`
 }
+
+export { startLocalServer, type LocalServerHandle, type StartLocalServerOptions } from './app.js'
+export { createRequestHandler, type LocalServerOptions } from './server.js'
+export { loadServerConfig, linkConfig, type LinkConfig, type ServerConfig } from './config.js'
+export { LocalServerError, badRequest, conflict, notFound, planBlocked, serviceUnavailable } from './errors.js'
+export {
+  InstanceLock,
+  InstanceLockedError,
+  defaultIsAlive,
+  inspectLock,
+  type LockRecord,
+  type LockStatus,
+} from './instance-lock.js'
+export { ControlPlaneClient, ControlPlaneError, type ControlPlaneAccount } from './control-plane.js'
+export { EntitlementService, type EntitlementCheck, type PlanSnapshot } from './entitlement.js'
+export { ApprovalBroker, type ApprovalBrokerOptions, type ApprovalView } from './approvals.js'
+export { RuntimeEventHub, type EventFilter, type EventListener } from './event-hub.js'
+export { BotWorkspaceStore } from './workspace-store.js'
+export { buildDiagnostics, type DiagnosticsSources } from './diagnostics.js'
+export {
+  doneTodos,
+  initialsOf,
+  tintFor,
+  toAccountView,
+  toBotView,
+  toTaskSummary,
+  type AccountView,
+  type AvatarTint,
+  type BotStatus,
+  type BotView,
+  type DiagnosticsExport,
+  type DiagnosticsReport,
+  type LinkView,
+  type ServerInfo,
+  type TaskDetail,
+  type TaskSummary,
+} from './views.js'

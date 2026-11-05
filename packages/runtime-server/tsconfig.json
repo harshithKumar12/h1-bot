@@ -2,9 +2,11 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
-    "noEmit": true
+    "noEmit": true,
+    "lib": ["ES2023"]
   },
   "include": [
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "../runtime/src/sqlite/bun-sqlite.d.ts"
   ]
 }

@@ -96,6 +96,12 @@
     "packages/runtime-server": {
       "name": "@h1bot/runtime-server",
       "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+        "@h1bot/harness-adapter": "workspace:*",
+        "@h1bot/runtime": "workspace:*",
+        "@h1bot/safety": "workspace:*",
+      },
     },
     "packages/safety": {
       "name": "@h1bot/safety",

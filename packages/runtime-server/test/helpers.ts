@@ -1,0 +1,247 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  makeEvent,
+  type EventEnvelope,
+  type HarnessPort,
+  type HarnessRun,
+  type HarnessStartOptions,
+  type PermissionContext,
+  type PermissionDecision,
+  type PermissionPort,
+  type ToolCall,
+  type ToolCallResult,
+  type ApprovalResult,
+  type Entitlement,
+  type RuntimePort,
+} from '@h1bot/contracts'
+import { DurableRuntime } from '@h1bot/runtime'
+import { InMemorySecretStore } from '@h1bot/safety'
+import { loadServerConfig, startLocalServer, type LocalServerHandle } from '../src/index.js'
+
+/**
+ * Test-only doubles. No network, no OS credential store, no real model key.
+ */
+
+export class FakeHarness implements HarnessPort {
+  private counter = 0
+  private readonly runs = new Map<string, { options: HarnessStartOptions; seq: number }>()
+  readonly started: HarnessStartOptions[] = []
+
+  async start(options: HarnessStartOptions): Promise<HarnessRun> {
+    this.counter += 1
+    const runId = `run_test_${this.counter}`
+    this.runs.set(runId, { options, seq: 0 })
+    this.started.push(options)
+    return { runId }
+  }
+
+  async stream(runId: string, handler: (event: EventEnvelope) => void, signal?: AbortSignal): Promise<void> {
+    const run = this.runs.get(runId)
+    if (run === undefined) return
+    run.seq += 1
+    handler(
+      makeEvent(
+        {
+          taskId: run.options.taskId,
+          botId: run.options.botId,
+          type: 'agent.message',
+          payload: { text: `Working on: ${run.options.goal}` },
+        },
+        run.seq,
+      ),
+    )
+    await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    if (signal?.aborted) return
+    run.seq += 1
+    handler(
+      makeEvent(
+        {
+          taskId: run.options.taskId,
+          botId: run.options.botId,
+          type: 'agent.message',
+          payload: { text: 'Done with this step.' },
+        },
+        run.seq,
+      ),
+    )
+  }
+
+  async callTool(_request: { runId: string; call: ToolCall }): Promise<ToolCallResult> {
+    return { ok: true }
+  }
+
+  async stop(_runId: string): Promise<void> {
+    return undefined
+  }
+
+  isRunning(_runId: string): boolean {
+    return false
+  }
+}
+
+export class AllowPermission implements PermissionPort {
+  async check(_context: PermissionContext, _call: ToolCall): Promise<PermissionDecision> {
+    return 'allow'
+  }
+
+  async requestApproval(
+    context: PermissionContext,
+    _call: ToolCall,
+    _reason: string,
+  ): Promise<ApprovalResult> {
+    return { requestId: `apr_${context.taskId}` as never, outcome: 'approved', decidedAt: Date.now() }
+  }
+}
+
+export interface TestServer {
+  readonly handle: LocalServerHandle
+  readonly url: string
+  readonly token: string
+  readonly runtime: DurableRuntime
+  readonly config: ReturnType<typeof loadServerConfig>
+  readonly harness: FakeHarness
+  readonly secrets: InMemorySecretStore
+  request(method: string, path: string, body?: unknown): Promise<Response>
+  json<T = unknown>(method: string, path: string, body?: unknown): Promise<T>
+  close(): Promise<void>
+}
+
+export interface TestServerOptions {
+  readonly entitlement?: Partial<Entitlement> | null
+  readonly now?: number
+  readonly autoResume?: boolean
+}
+
+export function testEntitlement(overrides: Partial<Entitlement> = {}, now = Date.now()): Entitlement {
+  return {
+    accountId: 'acct_test',
+    plan: 'monthly',
+    status: 'active',
+    botLimit: 10,
+    botsUsed: 0,
+    deviceLimit: 3,
+    trialEndsAt: now - 86_400_000,
+    periodEndsAt: now + 30 * 86_400_000,
+    features: { automation: true, integrations: true },
+    updatedAt: now,
+    ...overrides,
+  }
+}
+
+/** Write the on-disk cache the entitlement service reads at boot (A7). */
+export function writeEntitlementCache(path: string, entitlement: Entitlement, now = Date.now()): void {
+  mkdirSync(join(path, '..'), { recursive: true })
+  writeFileSync(
+    path,
+    JSON.stringify({
+      version: 1,
+      accountId: entitlement.accountId,
+      entitlement,
+      account: { email: 'ada@example.com', name: 'Ada Rao' },
+      devices: 2,
+      fetchedAt: now,
+    }),
+    { mode: 0o600 },
+  )
+}
+
+export async function createTestServer(options: TestServerOptions = {}): Promise<TestServer> {
+  const dir = mkdtempSync(join(tmpdir(), 'h1bot-s7-'))
+  const now = options.now ?? Date.now()
+  const config = loadServerConfig({
+    H1BOT_DATA_DIR: dir,
+    H1BOT_DB_PATH: ':memory:',
+    H1BOT_SNAPSHOT_DIR: join(dir, 'snapshots'),
+    H1BOT_WORKSPACE_ROOT: join(dir, 'workspaces'),
+    H1BOT_LOCK_PATH: join(dir, 'local-server.lock'),
+    H1BOT_DESCRIPTOR_PATH: join(dir, 'local-server.json'),
+    H1BOT_ENTITLEMENT_CACHE: join(dir, 'entitlement-cache.json'),
+    H1BOT_LOCAL_PORT: '0',
+    H1BOT_LOCAL_HOST: '127.0.0.1',
+    H1BOT_AUTO_RESUME: 'false',
+  })
+  const entitlement = options.entitlement === null ? null : testEntitlement(options.entitlement ?? {}, now)
+  if (entitlement !== null) writeEntitlementCache(config.entitlementCachePath, entitlement, now)
+
+  const secrets = new InMemorySecretStore()
+  const harness = new FakeHarness()
+  const permission = new AllowPermission()
+  const runtime = await DurableRuntime.open({
+    dbPath: ':memory:',
+    harness,
+    permission,
+    secrets,
+    snapshotDir: config.snapshotDir,
+    ownerId: 'test-owner',
+    ...(options.now === undefined ? {} : { now: () => now }),
+  })
+
+  const handle = await startLocalServer({
+    config,
+    secrets,
+    harness,
+    permission,
+    runtime,
+    autoResume: options.autoResume ?? false,
+    writeDescriptor: false,
+    logger: () => undefined,
+    now: () => now,
+  })
+
+  const token = handle.token
+  const request = (method: string, path: string, body?: unknown): Promise<Response> => {
+    // The guard requires a declared JSON body for non-GET requests, so an
+    // action with no payload still sends an empty object.
+    const payload =
+      body === undefined && method !== 'GET' && method !== 'HEAD' ? {} : body
+    return fetch(`${handle.url}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+    })
+  }
+
+  return {
+    handle,
+    url: handle.url,
+    token,
+    runtime,
+    config,
+    harness,
+    secrets,
+    request,
+    async json<T>(method: string, path: string, body?: unknown): Promise<T> {
+      const response = await request(method, path, body)
+      const text = await response.text()
+      if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}: ${text}`)
+      return JSON.parse(text) as T
+    },
+    async close(): Promise<void> {
+      await handle.close()
+      await runtime.close()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+/** Poll a predicate; used instead of fixed sleeps for durable state changes. */
+export async function waitFor<T>(
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+  timeoutMs = 5_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await read()
+    if (done(value)) return value
+    if (Date.now() > deadline) throw new Error('waitFor timed out')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+export type { RuntimePort }

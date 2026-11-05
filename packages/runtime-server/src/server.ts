@@ -1,0 +1,841 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isH1BotError, type ApprovalOutcome, type EventEnvelope, type ModelRef, type PermissionLevel, type TaskState } from '@h1bot/contracts'
+import type { DurableRuntime, RecoveryReport, RuntimeTask, TodoInput } from '@h1bot/runtime'
+import {
+  Redactor,
+  SafetyError,
+  isPermissionLevel,
+  validateSecretKey,
+  validateSecretValue,
+  type LocalApiGuard,
+} from '@h1bot/safety'
+import type { SecretsPort } from '@h1bot/contracts'
+import { ApprovalBroker, type ApprovalView } from './approvals.js'
+import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
+import { ControlPlaneClient, ControlPlaneError } from './control-plane.js'
+import { buildDiagnostics } from './diagnostics.js'
+import { EntitlementService } from './entitlement.js'
+import { badRequest, conflict, LocalServerError, notFound, planBlocked } from './errors.js'
+import { RuntimeEventHub } from './event-hub.js'
+import { inspectLock } from './instance-lock.js'
+import {
+  toAccountView,
+  toBotView,
+  toTaskSummary,
+  type BotView,
+  type DiagnosticsExport,
+  type ServerInfo,
+  type TaskDetail,
+  type TaskSummary,
+} from './views.js'
+import type { BotWorkspaceStore } from './workspace-store.js'
+
+/**
+ * The loopback HTTP/SSE API (H7, G4, G6–G8, V1–V4, A7).
+ *
+ * Requests arrive only from the app on this machine: every one passes the S6
+ * guard (launch token, loopback Host with port, declared origin, JSON bodies).
+ * Responses are JSON; the two stream endpoints speak server-sent events.
+ */
+
+export interface LocalServerOptions {
+  readonly config: ServerConfig
+  readonly runtime: DurableRuntime
+  readonly secrets: SecretsPort
+  readonly guard: LocalApiGuard
+  readonly entitlement: EntitlementService
+  readonly hub: RuntimeEventHub
+  readonly approvals: ApprovalBroker
+  readonly workspaceStore: BotWorkspaceStore
+  readonly controlPlane: ControlPlaneClient | null
+  readonly recovery: RecoveryReport | null
+  readonly startedAt: number
+  readonly getPort: () => number
+  readonly now?: () => number
+  readonly logger?: (line: string) => void
+}
+
+const DEFAULT_MODEL: ModelRef = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
+const MAX_EVENT_HISTORY = 200
+
+interface JsonObject {
+  readonly [key: string]: unknown
+}
+
+function isObject(value: unknown): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+}
+
+function optionalStr(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
+
+function parseModel(value: unknown): ModelRef | null {
+  if (!isObject(value)) return null
+  const provider = str(value.provider)
+  const model = str(value.model)
+  if (provider === null || model === null) return null
+  return { provider, model }
+}
+
+function parsePermission(value: unknown): PermissionLevel | null {
+  return typeof value === 'string' && isPermissionLevel(value) ? value : null
+}
+
+function parseState(value: unknown): TaskState | null {
+  return typeof value === 'string' &&
+    ['queued', 'running', 'waiting_approval', 'paused', 'failed', 'cancelled', 'done'].includes(value)
+    ? (value as TaskState)
+    : null
+}
+
+function parseTodos(value: unknown): TodoInput[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const todos: TodoInput[] = []
+  for (const item of value) {
+    if (!isObject(item)) throw badRequest('invalid_todos', 'Each todo needs a title.')
+    const title = str(item.title)
+    if (title === null) throw badRequest('invalid_todos', 'Each todo needs a title.')
+    const detail = optionalStr(item.detail)
+    const status = optionalStr(item.status)
+    todos.push({
+      title,
+      ...(optionalStr(item.id) === undefined ? {} : { id: item.id as string }),
+      ...(detail === undefined ? {} : { detail }),
+      ...(status === 'pending' || status === 'in_progress' || status === 'done' || status === 'skipped'
+        ? { status }
+        : {}),
+    })
+  }
+  return todos
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body)
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.setHeader('content-length', String(Buffer.byteLength(text, 'utf8')))
+  res.end(text)
+}
+
+function errorBody(code: string, message: string, kind?: string): unknown {
+  return { error: { code, message, ...(kind === undefined ? {} : { kind }) } }
+}
+
+function sendError(res: ServerResponse, error: unknown, logger?: (line: string) => void): void {
+  if (error instanceof LocalServerError) {
+    sendJson(res, error.status, errorBody(error.code, error.message))
+    return
+  }
+  if (error instanceof ControlPlaneError) {
+    sendJson(res, 502, errorBody(error.code, error.message))
+    return
+  }
+  if (error instanceof SafetyError) {
+    sendJson(res, 400, errorBody(error.safetyCode, error.message))
+    return
+  }
+  if (isH1BotError(error)) {
+    sendJson(res, error.kind === 'needs_approval' ? 409 : 400, errorBody(error.code, error.message, error.kind))
+    return
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  logger?.(`request failed: ${message}`)
+  sendJson(res, 500, errorBody('internal_error', 'The local server could not complete that request.'))
+}
+
+async function readJson(req: IncomingMessage): Promise<JsonObject> {
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string)
+    total += buffer.length
+    if (total > 8 * 1024 * 1024) throw badRequest('body_too_large', 'That request body is too large.')
+    chunks.push(buffer)
+  }
+  if (total === 0) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+  } catch {
+    throw badRequest('invalid_json', 'The request body is not valid JSON.')
+  }
+  if (!isObject(parsed)) throw badRequest('invalid_json', 'The request body must be a JSON object.')
+  return parsed
+}
+
+function approvalToDetail(approval: ApprovalView): TaskDetail['approvals'][number] {
+  return {
+    id: approval.id,
+    requestId: approval.requestId,
+    toolCall: approval.toolCall,
+    reason: approval.reason,
+    ...(approval.outcome === undefined ? {} : { outcome: approval.outcome }),
+    createdAt: approval.createdAt,
+    ...(approval.decidedAt === undefined ? {} : { resolvedAt: approval.decidedAt }),
+  }
+}
+
+function eventRoute(
+  res: ServerResponse,
+  backlog: readonly EventEnvelope[],
+  subscribe: (handler: (event: EventEnvelope) => void) => () => void,
+  close: () => void,
+): void {
+  res.statusCode = 200
+  res.setHeader('content-type', 'text/event-stream; charset=utf-8')
+  res.setHeader('connection', 'keep-alive')
+  res.setHeader('x-accel-buffering', 'no')
+  res.write(': connected\n\n')
+  for (const event of backlog) {
+    res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+  }
+  const unsubscribe = subscribe((event) => {
+    if (res.writableEnded) return
+    res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+  })
+  const keepAlive = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n')
+  }, 15_000)
+  if (typeof keepAlive.unref === 'function') keepAlive.unref()
+  const cleanup = (): void => {
+    clearInterval(keepAlive)
+    unsubscribe()
+    close()
+  }
+  res.on('close', cleanup)
+  res.on('error', cleanup)
+}
+
+function eventIds(runtime: DurableRuntime, taskId: string, since: number): Promise<EventEnvelope[]> {
+  return runtime.history(taskId, since)
+}
+
+export function createRequestHandler(
+  options: LocalServerOptions,
+): (req: IncomingMessage, res: ServerResponse) => void {
+  const now = options.now ?? (() => Date.now())
+  const redactor = new Redactor()
+  const responseHeaders = options.guard.responseHeaders()
+
+  const serverInfo = (): ServerInfo => {
+    const port = options.getPort()
+    return {
+      version: options.config.version,
+      pid: process.pid,
+      port,
+      host: options.config.host,
+      startedAt: options.startedAt,
+      uptimeMs: Math.max(0, now() - options.startedAt),
+      dbPath: options.config.dbPath,
+    }
+  }
+
+  const workspaceDirFor = (botId: string): string =>
+    options.workspaceStore.get(botId) ?? options.workspaceStore.resolveFor(botId, null)
+
+  const botView = (bot: { id: string; name: string; permissionLevel: PermissionLevel; model: ModelRef; instructions?: string; updatedAt: number; createdAt: number }, tasks: readonly RuntimeTask[]): BotView =>
+    toBotView(
+      {
+        id: bot.id,
+        name: bot.name,
+        permissionLevel: bot.permissionLevel,
+        model: bot.model,
+        createdAt: bot.createdAt,
+        updatedAt: bot.updatedAt,
+        ...(bot.instructions === undefined ? {} : { instructions: bot.instructions }),
+      },
+      tasks,
+      workspaceDirFor(bot.id),
+    )
+
+  const listBotViews = async (): Promise<BotView[]> => {
+    const tasks = await options.runtime.listTasks()
+    return (await options.runtime.listBots()).map((bot) => toBotView(bot, tasks, workspaceDirFor(bot.id)))
+  }
+
+  const accountView = async () => {
+    const plan = await options.entitlement.snapshot()
+    return toAccountView(plan.account, plan.devices)
+  }
+
+  const taskDetail = async (taskId: string): Promise<TaskDetail> => {
+    const task = await options.runtime.getTask(taskId)
+    if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+    const [steps, checkpoints, durableApprovals] = await Promise.all([
+      options.runtime.listSteps(taskId),
+      options.runtime.listCheckpoints(taskId),
+      options.runtime.listApprovals(taskId),
+    ])
+    const fromGate = options.approvals.list({ taskId }).map(approvalToDetail)
+    const seen = new Set(fromGate.map((approval) => approval.requestId))
+    const fromRuntime = durableApprovals
+      .filter((approval) => !seen.has(approval.requestId))
+      .map((approval) => ({
+        id: approval.id,
+        requestId: approval.requestId,
+        toolCall: {
+          name: approval.toolCall.name,
+          input: redactor.redact(approval.toolCall.input),
+        },
+        reason: approval.reason,
+        ...(approval.outcome === undefined ? {} : { outcome: approval.outcome }),
+        createdAt: approval.createdAt,
+        ...(approval.resolvedAt === undefined ? {} : { resolvedAt: approval.resolvedAt }),
+      }))
+    return {
+      ...toTaskSummary(task),
+      progress: options.runtime.getProgress(taskId),
+      steps,
+      checkpoints: checkpoints.map((checkpoint) => ({
+        id: checkpoint.id,
+        ...(checkpoint.label === undefined ? {} : { label: checkpoint.label }),
+        createdAt: checkpoint.createdAt,
+      })),
+      approvals: [...fromGate, ...fromRuntime],
+    }
+  }
+
+  const startTask = async (taskId: string): Promise<RuntimeTask> => {
+    void options.runtime.runTask(taskId).catch((error: unknown) => {
+      options.logger?.(`task ${taskId} stopped: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    // `runTask` enters `running` synchronously before its first await, so the
+    // answer describes the state the caller is about to observe.
+    const task = await options.runtime.getTask(taskId)
+    if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+    return task
+  }
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    for (const [name, value] of Object.entries(responseHeaders)) res.setHeader(name, value)
+
+    const decision = options.guard.check(req)
+    if (!decision.ok) {
+      sendJson(res, decision.status, errorBody(decision.code, decision.message))
+      return
+    }
+
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const path = url.pathname
+    const method = (req.method ?? 'GET').toUpperCase()
+    const parts = path.split('/').filter((part) => part !== '')
+    const query = url.searchParams
+
+    if (parts[0] !== 'api') {
+      throw notFound('unknown_route', 'That route does not exist.')
+    }
+    const route = parts.slice(1)
+
+    // ------------------------------------------------------------------ meta
+    if (route.length === 1 && route[0] === 'health' && method === 'GET') {
+      sendJson(res, 200, { ok: true, ...serverInfo(), lock: inspectLock(options.config.lockPath) })
+      return
+    }
+    if (route.length === 1 && route[0] === 'config' && method === 'GET') {
+      sendJson(res, 200, {
+        server: serverInfo(),
+        links: linkConfig(options.config.websiteUrl),
+        accountId: options.entitlement.accountId,
+      })
+      return
+    }
+    if (route.length === 1 && route[0] === 'links' && method === 'GET') {
+      sendJson(res, 200, linkConfig(options.config.websiteUrl))
+      return
+    }
+    if (route.length === 1 && route[0] === 'bootstrap' && method === 'GET') {
+      const [plan, bots, tasks] = await Promise.all([
+        options.entitlement.snapshot({ fresh: query.get('fresh') === '1' }),
+        listBotViews(),
+        options.runtime.listTasks(),
+      ])
+      const events: Record<string, readonly EventEnvelope[]> = {}
+      for (const task of tasks) {
+        try {
+          events[task.id] = (await options.runtime.history(task.id)).slice(-MAX_EVENT_HISTORY)
+        } catch {
+          events[task.id] = []
+        }
+      }
+      sendJson(res, 200, {
+        server: serverInfo(),
+        account: toAccountView(plan.account, plan.devices),
+        entitlement: plan.entitlement,
+        plan,
+        connectivity: options.entitlement.connectivity(),
+        links: linkConfig(options.config.websiteUrl),
+        bots,
+        tasks: tasks.map(toTaskSummary),
+        events,
+        approvals: options.approvals.pending(),
+        recovery: options.recovery,
+      })
+      return
+    }
+    if (route.length === 1 && route[0] === 'account' && method === 'GET') {
+      sendJson(res, 200, await accountView())
+      return
+    }
+    if (route.length === 1 && route[0] === 'entitlement' && method === 'GET') {
+      const plan = await options.entitlement.snapshot({ fresh: query.get('fresh') === '1' })
+      sendJson(res, 200, plan)
+      return
+    }
+    if (route.length === 1 && route[0] === 'connectivity' && method === 'GET') {
+      sendJson(res, 200, options.entitlement.connectivity())
+      return
+    }
+
+    // ------------------------------------------------------------------ bots
+    if (route.length === 1 && route[0] === 'bots' && method === 'GET') {
+      sendJson(res, 200, await listBotViews())
+      return
+    }
+    if (route.length === 1 && route[0] === 'bots' && method === 'POST') {
+      const body = await readJson(req)
+      const name = str(body.name)
+      if (name === null) throw badRequest('invalid_bot_name', 'A bot needs a name.')
+      const permissionLevel = body.permissionLevel === undefined ? null : parsePermission(body.permissionLevel)
+      if (body.permissionLevel !== undefined && permissionLevel === null) {
+        throw badRequest('invalid_permission_level', 'That permission level is not recognised.')
+      }
+      const requested = str(body.workspaceDir)
+      if (requested !== null && !/^(?:[A-Za-z]:[\\/]|\/)/.test(requested)) {
+        throw badRequest('invalid_workspace', 'A bot workspace must be an absolute folder path.')
+      }
+      const localBots = (await options.runtime.listBots()).length
+      const check = await options.entitlement.checkCreateBot(localBots)
+      if (!check.allowed) throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan does not allow another bot.')
+      const bot = await options.runtime.createBot(
+        {
+          name,
+          ...(optionalStr(body.instructions) === undefined ? {} : { instructions: body.instructions as string }),
+          ...(permissionLevel === null ? {} : { permissionLevel }),
+          model: parseModel(body.model) ?? DEFAULT_MODEL,
+        },
+        check.entitlement === null ? {} : { maxBots: check.entitlement.botLimit },
+      )
+      options.workspaceStore.set(bot.id, requested)
+      sendJson(res, 201, toBotView(bot, await options.runtime.listTasks(), workspaceDirFor(bot.id)))
+      return
+    }
+    if (route.length === 2 && route[0] === 'bots' && method === 'GET') {
+      const bot = await options.runtime.getBot(route[1] as string)
+      if (bot === null || bot.deletedAt !== undefined) throw notFound('unknown_bot', 'That bot does not exist.')
+      sendJson(res, 200, toBotView(bot, await options.runtime.listTasks({ botId: bot.id }), workspaceDirFor(bot.id)))
+      return
+    }
+    if (route.length === 2 && route[0] === 'bots' && method === 'PATCH') {
+      const botId = route[1] as string
+      const body = await readJson(req)
+      const permission = body.permissionLevel === undefined ? undefined : parsePermission(body.permissionLevel)
+      if (body.permissionLevel !== undefined && permission === null) {
+        throw badRequest('invalid_permission_level', 'That permission level is not recognised.')
+      }
+      const updated = await options.runtime.updateBot(botId, {
+        ...(body.name === undefined ? {} : { name: String(body.name) }),
+        ...(body.instructions === undefined
+          ? {}
+          : { instructions: body.instructions === null ? null : String(body.instructions) }),
+        ...(permission === null || permission === undefined ? {} : { permissionLevel: permission }),
+        ...(body.model === undefined ? {} : { model: parseModel(body.model) ?? DEFAULT_MODEL }),
+      })
+      if (body.workspaceDir !== undefined) {
+        options.workspaceStore.set(botId, str(body.workspaceDir))
+      }
+      sendJson(res, 200, toBotView(updated, await options.runtime.listTasks({ botId }), workspaceDirFor(botId)))
+      return
+    }
+    if (route.length === 2 && route[0] === 'bots' && method === 'DELETE') {
+      const botId = route[1] as string
+      const deleted = await options.runtime.deleteBot(botId)
+      sendJson(res, 200, { deleted: true, botId: deleted.id })
+      return
+    }
+    if (route.length === 3 && route[0] === 'bots' && route[2] === 'tasks' && method === 'GET') {
+      const botId = route[1] as string
+      sendJson(res, 200, (await options.runtime.listTasks({ botId })).map(toTaskSummary))
+      return
+    }
+    if (route.length === 3 && route[0] === 'bots' && route[2] === 'thread' && method === 'GET') {
+      const botId = route[1] as string
+      const tasks = await options.runtime.listTasks({ botId })
+      const out: Record<string, EventEnvelope[]> = {}
+      for (const task of tasks) out[task.id] = (await options.runtime.history(task.id)).slice(-MAX_EVENT_HISTORY)
+      sendJson(res, 200, out)
+      return
+    }
+
+    // ----------------------------------------------------------------- tasks
+    if (route.length === 1 && route[0] === 'tasks' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      const state = parseState(query.get('state'))
+      const tasks = await options.runtime.listTasks({
+        ...(botId === null ? {} : { botId }),
+        ...(state === null ? {} : { state }),
+      })
+      sendJson(res, 200, tasks.map(toTaskSummary))
+      return
+    }
+    if (route.length === 1 && route[0] === 'tasks' && method === 'POST') {
+      const body = await readJson(req)
+      const botId = str(body.botId)
+      const goal = str(body.goal)
+      if (botId === null) throw badRequest('invalid_bot', 'A task needs a bot.')
+      if (goal === null) throw badRequest('invalid_goal', 'A task needs a goal.')
+      const bot = await options.runtime.getBot(botId)
+      if (bot === null) throw notFound('unknown_bot', 'That bot does not exist.')
+      const check = await options.entitlement.checkStartTask()
+      if (!check.allowed) throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan has ended.')
+      const permissionLevel = body.permissionLevel === undefined ? null : parsePermission(body.permissionLevel)
+      if (body.permissionLevel !== undefined && permissionLevel === null) {
+        throw badRequest('invalid_permission_level', 'That permission level is not recognised.')
+      }
+      const workspaceDir = str(body.workspaceDir) ?? workspaceDirFor(bot.id)
+      const todos = parseTodos(body.todos)
+      const task = await options.runtime.createTask(
+        {
+          botId,
+          goal,
+          workspaceDir,
+          permissionLevel: permissionLevel ?? bot.permissionLevel,
+          model: parseModel(body.model) ?? bot.model,
+          ...(str(body.instructions) === null
+            ? bot.instructions === undefined
+              ? {}
+              : { instructions: bot.instructions }
+            : { instructions: str(body.instructions) as string }),
+          ...(str(body.idempotencyKey) === null ? {} : { idempotencyKey: str(body.idempotencyKey) as string }),
+        },
+        todos === undefined ? {} : { todos },
+      )
+      options.hub.watch(task.id)
+      sendJson(res, 201, await taskDetail(task.id))
+      return
+    }
+    if (route.length === 2 && route[0] === 'tasks' && method === 'GET') {
+      sendJson(res, 200, await taskDetail(route[1] as string))
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'GET' && route[2] === 'todos') {
+      const taskId = route[1] as string
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      sendJson(res, 200, task.todos)
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'PUT' && route[2] === 'todos') {
+      const body = await readJson(req)
+      const todos = parseTodos(body.todos)
+      if (todos === undefined) throw badRequest('invalid_todos', 'Provide a list of todos.')
+      const task = await options.runtime.setTodos(route[1] as string, todos)
+      sendJson(res, 200, toTaskSummary(task))
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'GET' && route[2] === 'events') {
+      const taskId = route[1] as string
+      const since = Number(query.get('since') ?? '0')
+      sendJson(res, 200, await eventIds(options.runtime, taskId, Number.isFinite(since) ? since : 0))
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'POST' && route[2] === 'events') {
+      const taskId = route[1] as string
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      const body = await readJson(req)
+      const type = str(body.type)
+      if (type === null) throw badRequest('invalid_event_type', 'An event needs a type.')
+      await options.runtime.appendEvent(taskId, type, body.payload)
+      sendJson(res, 201, { ok: true, taskId })
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'GET' && route[2] === 'approvals') {
+      const taskId = route[1] as string
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      const durable = (await options.runtime.listApprovals(taskId)).map((approval) => ({
+        id: approval.id,
+        requestId: approval.requestId,
+        toolCall: { name: approval.toolCall.name, input: redactor.redact(approval.toolCall.input) },
+        reason: approval.reason,
+        createdAt: approval.createdAt,
+        ...(approval.outcome === undefined ? {} : { outcome: approval.outcome }),
+        ...(approval.resolvedAt === undefined ? {} : { resolvedAt: approval.resolvedAt }),
+      }))
+      const gate = options.approvals.list({ taskId })
+      const seen = new Set(gate.map((approval) => approval.requestId))
+      sendJson(res, 200, [...gate, ...durable.filter((approval) => !seen.has(approval.requestId))])
+      return
+    }
+    if (
+      route.length === 4 &&
+      route[0] === 'tasks' &&
+      method === 'POST' &&
+      route[2] === 'approvals'
+    ) {
+      const taskId = route[1] as string
+      const requestId = route[3] as string
+      const body = await readJson(req)
+      const outcome = body.outcome
+      if (outcome !== 'approved' && outcome !== 'rejected') {
+        throw badRequest('invalid_outcome', 'An approval outcome must be approved or rejected.')
+      }
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      const gateRecord = options.approvals.list({ taskId }).find((approval) => approval.requestId === requestId)
+      if (gateRecord !== undefined) {
+        if (gateRecord.outcome !== undefined) throw conflict('approval_already_resolved', 'That approval was already decided.')
+        options.approvals.decide(taskId, requestId, outcome as ApprovalOutcome)
+      } else {
+        await options.runtime.approve(taskId, requestId, outcome as ApprovalOutcome)
+      }
+      sendJson(res, 200, { ok: true, taskId, requestId, outcome })
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && route[2] === 'checkpoints' && method === 'POST') {
+      const taskId = route[1] as string
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      const body = await readJson(req)
+      const stepId = str(body.stepId)
+      const label = str(body.label)
+      sendJson(
+        res,
+        201,
+        await options.runtime.checkpoint(taskId, {
+          ...(stepId === null ? {} : { stepId }),
+          ...(label === null ? {} : { label }),
+          state: body.state ?? null,
+        }),
+      )
+      return
+    }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'POST') {
+      const taskId = route[1] as string
+      const action = route[2]
+      const existing = await options.runtime.getTask(taskId)
+      if (existing === null) throw notFound('unknown_task', 'That task does not exist.')
+      if (action === 'start' || action === 'resume') {
+        const check = await options.entitlement.checkStartTask()
+        if (!check.allowed) throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan has ended.')
+        sendJson(res, 200, toTaskSummary(await startTask(taskId)))
+        return
+      }
+      if (action === 'pause') {
+        sendJson(res, 200, toTaskSummary(await options.runtime.pause(taskId)))
+        return
+      }
+      if (action === 'cancel') {
+        options.approvals.rejectPending(taskId)
+        sendJson(res, 200, toTaskSummary(await options.runtime.cancel(taskId)))
+        return
+      }
+      if (action === 'revert') {
+        const body = await readJson(req)
+        const checkpointId = str(body.checkpointId)
+        if (checkpointId === null) throw badRequest('invalid_checkpoint', 'A checkpoint id is required.')
+        sendJson(res, 200, await options.runtime.revert(taskId, checkpointId as never))
+        return
+      }
+      if (action === 'transition') {
+        const body = await readJson(req)
+        const to = parseState(body.to)
+        if (to === null) throw badRequest('invalid_state', 'That task state is not recognised.')
+        if (to === 'running') {
+          const check = await options.entitlement.checkStartTask()
+          if (!check.allowed) throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan has ended.')
+          sendJson(res, 200, toTaskSummary(await startTask(taskId)))
+          return
+        }
+        sendJson(res, 200, toTaskSummary(await options.runtime.transition(taskId, to)))
+        return
+      }
+      throw notFound('unknown_route', 'That task action does not exist.')
+    }
+
+    // ------------------------------------------------------------ diagnostics
+    if (route.length === 1 && route[0] === 'diagnostics' && method === 'GET') {
+      const bundle = await diagnostics()
+      sendJson(res, 200, bundle.report)
+      return
+    }
+    if (route.length === 2 && route[0] === 'diagnostics' && route[1] === 'export' && method === 'GET') {
+      const bundle = await diagnostics()
+      res.setHeader('content-disposition', 'attachment; filename="h1bot-diagnostics.json"')
+      sendJson(res, 200, bundle)
+      return
+    }
+
+    // --------------------------------------------------------------- sessions
+    if (route.length === 1 && route[0] === 'active' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      const tasks = (await options.runtime.listTasks(botId === null ? {} : { botId })).filter(
+        (task) => task.state === 'running' || task.state === 'queued' || task.state === 'waiting_approval',
+      )
+      sendJson(res, 200, { tasks: tasks.map(toTaskSummary), bots: await listBotViews() })
+      return
+    }
+    if (route.length === 1 && route[0] === 'sessions' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      const tasks = await options.runtime.listTasks(botId === null ? {} : { botId })
+      const grouped: Record<string, TaskSummary[]> = {}
+      for (const task of tasks) {
+        const bucket = grouped[task.botId] ?? []
+        bucket.push(toTaskSummary(task))
+        grouped[task.botId] = bucket
+      }
+      sendJson(res, 200, Object.fromEntries(Object.entries(grouped).map(([bot, list]) => [bot, list.toSorted((a, b) => b.createdAt - a.createdAt)])))
+      return
+    }
+    if (route.length === 1 && route[0] === 'approvals' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      const all = await options.runtime.listTasks(botId === null ? {} : { botId })
+      const durable: ApprovalView[] = []
+      for (const task of all) {
+        for (const approval of await options.runtime.listApprovals(task.id)) {
+          if (approval.outcome !== undefined) continue
+          durable.push({
+            id: approval.id,
+            taskId: approval.taskId,
+            requestId: approval.requestId,
+            botId: task.botId,
+            toolCall: { name: approval.toolCall.name, input: redactor.redact(approval.toolCall.input) },
+            workspaceDir: task.workspaceDir,
+            reason: approval.reason,
+            createdAt: approval.createdAt,
+            expiresAt: approval.createdAt,
+            mandatory: true,
+          })
+        }
+      }
+      const gate = options.approvals.pending(botId === null ? {} : { botId })
+      const seen = new Set(gate.map((approval) => approval.requestId))
+      sendJson(res, 200, [...gate, ...durable.filter((approval) => !seen.has(approval.requestId))])
+      return
+    }
+
+    // ---------------------------------------------------------------- secrets
+    if (route.length === 1 && route[0] === 'secrets' && method === 'GET') {
+      sendJson(res, 200, await options.secrets.list())
+      return
+    }
+    if (route.length === 1 && route[0] === 'secrets' && method === 'POST') {
+      const body = await readJson(req)
+      const key = str(body.key)
+      const value = typeof body.value === 'string' ? body.value : null
+      if (key === null || value === null) throw badRequest('invalid_secret', 'A secret needs a name and a value.')
+      validateSecretKey(key)
+      validateSecretValue(value)
+      await options.secrets.set(key, value)
+      sendJson(res, 200, { saved: true, key })
+      return
+    }
+    if (route.length === 2 && route[0] === 'secrets' && route[1] === 'delete' && method === 'POST') {
+      const body = await readJson(req)
+      const key = str(body.key)
+      if (key === null) throw badRequest('invalid_secret', 'A secret name is required.')
+      validateSecretKey(key)
+      await options.secrets.delete(key)
+      sendJson(res, 200, { deleted: true, key })
+      return
+    }
+
+    // ---------------------------------------------------------------- pairing
+    if (route.length === 1 && route[0] === 'pairing-code' && method === 'POST') {
+      if (options.controlPlane === null) {
+        throw conflict(
+          'control_plane_unconfigured',
+          'This computer is not connected to an account yet. Open the account page to sign in.',
+        )
+      }
+      sendJson(res, 200, await options.controlPlane.createPairingCode())
+      return
+    }
+
+    // ------------------------------------------------------------------ streams
+    if (route.length === 3 && route[0] === 'tasks' && route[2] === 'stream' && method === 'GET') {
+      const taskId = route[1] as string
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      const since = Math.max(0, Number(query.get('since') ?? '0') || 0)
+      options.hub.watch(taskId)
+      eventRoute(
+        res,
+        await eventIds(options.runtime, taskId, since),
+        (handler) => options.hub.subscribe({ taskId }, handler),
+        () => undefined,
+      )
+      return
+    }
+    if (route.length === 2 && route[0] === 'events' && route[1] === 'stream' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      const taskId = str(query.get('taskId'))
+      const backlog: EventEnvelope[] = []
+      if (taskId !== null) {
+        options.hub.watch(taskId)
+        backlog.push(...(await eventIds(options.runtime, taskId, 0)).slice(-MAX_EVENT_HISTORY))
+      } else if (botId !== null) {
+        for (const task of await options.runtime.listTasks({ botId })) {
+          options.hub.watch(task.id)
+          backlog.push(...(await options.runtime.history(task.id)).slice(-MAX_EVENT_HISTORY))
+        }
+        backlog.sort((left, right) => left.ts - right.ts)
+      }
+      eventRoute(
+        res,
+        backlog,
+        (handler) =>
+          options.hub.subscribe(
+            {
+              ...(botId === null ? {} : { botId }),
+              ...(taskId === null ? {} : { taskId }),
+            },
+            handler,
+          ),
+        () => undefined,
+      )
+      return
+    }
+
+    throw notFound('unknown_route', 'That route does not exist.')
+  }
+
+  // `runTask` is fire-and-forget from a route, so the response reflects the
+  // durable row as it is now rather than blocking until the run ends.
+  // `DurableRuntime` has no synchronous getter, so read the promise above.
+  return (req, res) => {
+    void handle(req, res).catch((error: unknown) => {
+      if (res.headersSent) {
+        if (!res.writableEnded) res.end()
+        return
+      }
+      sendError(res, error, options.logger)
+    })
+  }
+
+  async function diagnostics(): Promise<DiagnosticsExport> {
+    return buildDiagnostics({
+      runtime: options.runtime,
+      entitlement: options.entitlement,
+      guard: options.guard,
+      lock: () => inspectLock(options.config.lockPath),
+      recovery: options.recovery,
+      server: {
+        version: options.config.version,
+        pid: process.pid,
+        port: options.getPort(),
+        host: options.config.host,
+        startedAt: options.startedAt,
+        dbPath: options.config.dbPath,
+      },
+      workspaceStore: options.workspaceStore,
+      secretNames: () => options.secrets.list(),
+      now,
+    })
+  }
+}

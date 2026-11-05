@@ -1,0 +1,264 @@
+import type { Entitlement, EventEnvelope, PairingCode } from '@h1bot/contracts'
+import type {
+  AccountRecord,
+  BotDraftInput,
+  BotRecord,
+  Connectivity,
+  DesktopBackend,
+  DesktopDeps,
+  DesktopSnapshot,
+  LiveStep,
+  ThreadItem,
+} from '../renderer/data/types.js'
+import { DEFAULT_MODEL } from '../renderer/data/types.js'
+import type { LinkConfig } from '../renderer/config/links.js'
+import { HttpEntitlementPort } from './entitlement.js'
+import { LocalApiClient, parseSseJson, type LocalApiTarget } from './http.js'
+import { HttpPairingClient } from './pairing.js'
+import { HttpRuntimePort } from './runtime-port.js'
+import { HttpSecretsPort } from './secrets-port.js'
+import { eventsToThread, type TaskHints } from './threads.js'
+
+interface AccountView {
+  readonly email: string
+  readonly name: string
+  readonly initials: string
+  readonly computers: number
+}
+
+interface TaskView {
+  readonly id: string
+  readonly botId: string
+  readonly workspaceDir: string
+  readonly todos?: readonly { readonly id: string; readonly title: string; readonly status: string }[]
+}
+
+interface BootstrapView {
+  readonly account: AccountView | null
+  readonly entitlement: Entitlement | null
+  readonly plan: {
+    readonly accountId: string | null
+    readonly entitlement: Entitlement | null
+    readonly online: boolean
+    readonly stale: boolean
+    readonly fetchedAt: number | null
+    readonly error: { readonly code: string; readonly message: string } | null
+  }
+  readonly connectivity: Connectivity
+  readonly links: LinkConfig
+  readonly bots: BotView[]
+  readonly tasks: TaskView[]
+  readonly events: Record<string, EventEnvelope[]>
+}
+
+type BotView = BotRecord
+
+const NO_ENTITLEMENT = (now: number, botsUsed: number): Entitlement => ({
+  accountId: '',
+  plan: 'free',
+  status: 'expired',
+  botLimit: 0,
+  botsUsed,
+  deviceLimit: 0,
+  trialEndsAt: null,
+  periodEndsAt: null,
+  features: { automation: false, integrations: false },
+  updatedAt: now,
+})
+
+function toAccount(view: AccountView | null): AccountRecord {
+  return {
+    email: view?.email ?? '',
+    name: view?.name ?? '',
+    initials: view?.initials ?? '?',
+    computers: view?.computers ?? 0,
+  }
+}
+
+function liveStepsFor(tasks: readonly TaskView[]): Record<string, LiveStep[]> {
+  const out: Record<string, LiveStep[]> = {}
+  for (const task of tasks) {
+    out[task.botId] = (task.todos ?? []).map((todo) => ({
+      id: todo.id,
+      label: todo.title,
+      done: todo.status === 'done' || todo.status === 'skipped',
+    }))
+  }
+  return out
+}
+
+function threadsFor(bots: readonly BotView[], tasks: readonly TaskView[], events: BootstrapView['events']): Record<string, ThreadItem[]> {
+  const hints: TaskHints = Object.fromEntries(tasks.map((task) => [task.id, { workspaceDir: task.workspaceDir }]))
+  const byBot: Record<string, Record<string, EventEnvelope[]>> = {}
+  for (const task of tasks) {
+    const bucket = (byBot[task.botId] ??= {})
+    bucket[task.id] = events[task.id] ?? []
+  }
+  const out: Record<string, ThreadItem[]> = {}
+  for (const bot of bots) out[bot.id] = eventsToThread(byBot[bot.id] ?? {}, hints)
+  return out
+}
+
+/**
+ * Live workspace backend: one HTTP client, bootstrap snapshots, bot CRUD and a
+ * single SSE subscription. Every value the renderer shows comes from here.
+ */
+export class HttpDesktopBackend implements DesktopBackend {
+  readonly client: LocalApiClient
+  private readonly entitlement: HttpEntitlementPort
+  private readonly now: () => number
+  private currentLinks: LinkConfig
+  private accountId: string | null = null
+
+  constructor(client: LocalApiClient, links: LinkConfig, now: () => number) {
+    this.client = client
+    this.entitlement = new HttpEntitlementPort(client, now)
+    this.now = now
+    this.currentLinks = links
+  }
+
+  get links(): LinkConfig {
+    return this.currentLinks
+  }
+
+  async refresh(): Promise<DesktopSnapshot> {
+    const view = await this.client.get<BootstrapView>('/api/bootstrap')
+    this.currentLinks = view.links
+    this.accountId = view.plan.accountId
+    const entitlement = view.entitlement ?? view.plan.entitlement ?? NO_ENTITLEMENT(this.now(), view.bots.length)
+    return {
+      account: toAccount(view.account),
+      entitlement,
+      connectivity: view.connectivity,
+      bots: [...view.bots],
+      threads: threadsFor(view.bots, view.tasks, view.events),
+      liveSteps: liveStepsFor(view.tasks),
+    }
+  }
+
+  async createBot(input: BotDraftInput): Promise<BotRecord> {
+    return this.client.post<BotRecord>('/api/bots', {
+      name: input.name,
+      workspaceDir: input.workspaceDir,
+      permissionLevel: input.permissionLevel,
+      instructions: input.standingInstructions,
+      model: input.model ?? DEFAULT_MODEL,
+    })
+  }
+
+  async updateBot(botId: string, input: BotDraftInput): Promise<BotRecord> {
+    return this.client.patch<BotRecord>(`/api/bots/${encodeURIComponent(botId)}`, {
+      name: input.name,
+      workspaceDir: input.workspaceDir,
+      permissionLevel: input.permissionLevel,
+      instructions: input.standingInstructions,
+      model: input.model ?? DEFAULT_MODEL,
+    })
+  }
+
+  async deleteBot(botId: string): Promise<void> {
+    await this.client.delete(`/api/bots/${encodeURIComponent(botId)}`)
+  }
+
+  async canCreateBot(): Promise<boolean> {
+    if (this.accountId === null) return false
+    return this.entitlement.canCreateBot(this.accountId)
+  }
+
+  async canStartTask(): Promise<boolean> {
+    if (this.accountId === null) return false
+    return this.entitlement.canStartTask(this.accountId)
+  }
+
+  async exportDiagnostics(): Promise<Record<string, unknown>> {
+    return this.client.get<Record<string, unknown>>('/api/diagnostics/export')
+  }
+
+  subscribe(listener: (event: { readonly botId: string; readonly taskId: string }) => void): () => void {
+    return this.client.openStream('/api/events/stream', (message) => {
+      const event = parseSseJson<EventEnvelope>(message)
+      if (event === null) return
+      listener({ botId: event.botId, taskId: event.taskId })
+    })
+  }
+}
+
+export interface LiveDesktop {
+  readonly deps: DesktopDeps
+  readonly backend: HttpDesktopBackend
+  readonly links: LinkConfig
+}
+
+export interface LiveDesktopOptions {
+  readonly target: LocalApiTarget
+  readonly now?: () => number
+  readonly openExternal?: (url: string) => void
+  readonly fetchImpl?: typeof fetch
+}
+
+/**
+ * Build the renderer's `DesktopDeps` from a running local server. The desktop
+ * shell (S9) writes the descriptor file and hands the URL + launch token to the
+ * renderer; the token is only ever held by this client.
+ */
+export async function createLiveDesktop(options: LiveDesktopOptions): Promise<LiveDesktop> {
+  const now = options.now ?? (() => Date.now())
+  const client = new LocalApiClient(options.target, options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl })
+  const backend = new HttpDesktopBackend(client, DEFAULT_LINKS_FALLBACK, now)
+  const snapshot = await backend.refresh()
+  const runtime = new HttpRuntimePort(client)
+  const deps: DesktopDeps = {
+    runtime,
+    secrets: new HttpSecretsPort(client),
+    backend,
+    account: snapshot.account,
+    entitlement: snapshot.entitlement,
+    connectivity: snapshot.connectivity,
+    bots: snapshot.bots,
+    threads: snapshot.threads,
+    routines: [],
+    liveSteps: snapshot.liveSteps,
+    plugins: [],
+    pairing: new HttpPairingClient(client),
+    now,
+    openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
+  }
+  return { deps, backend, links: backend.links }
+}
+
+const DEFAULT_LINKS_FALLBACK: LinkConfig = {
+  website: 'https://h1bot.app',
+  pricing: 'https://h1bot.app/pricing',
+  download: 'https://h1bot.app/download',
+  account: 'https://h1bot.app/account',
+  computers: 'https://h1bot.app/account/computers',
+  pairing: 'https://h1bot.app/device',
+}
+
+/**
+ * The desktop shell exposes the running server on the renderer global. Only a
+ * loopback URL with a plausible launch token is accepted; anything else falls
+ * back to the mock workspace.
+ */
+export function readInjectedServer(value?: unknown): LocalApiTarget | null {
+  // The desktop shell injects this exact global name; it is part of the bridge contract.
+  // oxlint-disable-next-line eslint/no-underscore-dangle
+  const candidate = value ?? (globalThis as { __H1BOT_LOCAL_SERVER__?: unknown }).__H1BOT_LOCAL_SERVER__
+  if (typeof candidate !== 'object' || candidate === null) return null
+  const record = candidate as { url?: unknown; token?: unknown }
+  if (typeof record.url !== 'string' || typeof record.token !== 'string') return null
+  let parsed: URL
+  try {
+    parsed = new URL(record.url)
+  } catch {
+    return null
+  }
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)
+  if (!loopback) return null
+  if (parsed.protocol !== 'http:') return null
+  if (record.token.length < 16) return null
+  return { url: record.url.replace(/\/+$/, ''), token: record.token }
+}
+
+/** Pairing codes are part of the live deps; re-exported for tests and the app. */
+export type { PairingCode }

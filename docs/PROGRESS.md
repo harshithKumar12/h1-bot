@@ -8,7 +8,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
-| S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
+| S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; PR open; H7 waits on a real-model smoke run, D11/G1/G2/D13 on S9/real-app smoke |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
@@ -441,6 +441,55 @@ Each session edits only its own row and its own notes block. Status: not started
     release is recommended.
   - No changes were needed in `packages/contracts`; no contract requests filed.
 ### S7
+- `packages/runtime-server` is the only loopback API. `node:http` binds `127.0.0.1`
+  on port `0`; the `LocalApiGuard` is created after `listen` so it knows the real
+  port, and every route goes through it. The per-launch token lives only in
+  memory and in the `0600` descriptor file (`{url, host, port, token, pid,
+  version, startedAt}`), never in diagnostics, logs or URLs. A pid+timestamp
+  instance lock with heartbeat refuses a second server and reclaims a stale one.
+- Boot (`app.ts`) opens the durable runtime, reclaims stale leases, auto-resumes
+  queued/reclaimed tasks once, and exposes the same handler to Electron and to
+  tests. The HTTP layer covers bots, tasks/todos, transitions/start/pause/cancel,
+  checkpoints, approvals, sessions/active, secrets, pairing, config/links,
+  bootstrap, health and diagnostics. SSE (`/api/tasks/:id/stream` and
+  `/api/events/stream`) replays durable history first, then live events.
+- Entitlement is cached as JSON (`0600`, 60 s TTL, 24 h offline grace) with the
+  account and device count. `refresh()` never substitutes the stale copy for a
+  failed fetch, so the grace window is real. `checkCreateBot` /
+  `checkStartTask` block only new work; history and running tasks stay readable.
+- A7 is enforced twice: the server checks the cached plan before `POST /api/bots`
+  and before start/resume/transition-to-running, and the desktop bridge calls
+  `canCreateBot` / `canStartTask` before the same actions for a friendly refusal.
+- `ApprovalGate` pending rows are mirrored into runtime events and the
+  `waiting_approval` state; decisions go to the gate first and fall back to
+  `runtime.approve` for durable approvals. Bot workspace folders live in a
+  sidecar (`bot-workspaces.json`) because S4's bot row has no folder column.
+- Diagnostics are secret-free by construction: the export contains plan state,
+  lock/recovery, counts and classified errors, never the launch token or a
+  secret value. `GET /api/diagnostics` and `/api/diagnostics/export` back the
+  Settings export button.
+- `apps/desktop/src/bridge` is renderer-safe (no `node:*`): `LocalApiClient`
+  (bearer + JSON + SSE), `HttpRuntimePort`, `HttpSecretsPort`, pairing,
+  entitlement checks, event→thread mapping and `createLiveDesktop`. The shell
+  hands the URL + token through `__H1BOT_LOCAL_SERVER__`; `main.tsx` falls back
+  to the mock when no server is available or a dev preview is requested.
+  `links.ts` is now mutable via `configureLinks` from `/api/config` — no
+  placeholder URL remains in the renderer path.
+- `Workspace` persists bot create/edit/delete through the backend, refreshes
+  bots/threads/live steps from bootstrap + SSE, and gates new bots/tasks. Secrets
+  remain write-only (`HttpSecretsPort.get` refuses instead of pretending absence).
+- Tests: 55 server (`bun test`) covering the guard/meta routes, bot/task/approval
+  flows, A7, checkpoints, SSE replay, lock/recovery, entitlement cache and exit
+  behavior; 88 desktop (`vitest`) including 19 bridge tests for auth headers,
+  body-less POSTs, SSE chunking, event mapping, entitlement gates, diagnostics
+  export, descriptor parsing and link replacement. Typecheck, lint and build pass
+  for both packages.
+- Caveats: **H7 is unticked and waiting on a real-model smoke run.** The UI →
+  local server → runtime → harness path is wired and tested with `FakeHarness`,
+  but no run has used a live model key yet. D11, G1, G2 and D13 stay unticked:
+  they need S9's packaged shell/deep-link hand-off and a real Electron run before
+  they are honest claims. No `packages/contracts` changes; no contract requests
+  filed.
 ### S8
 - `packages/automation` implements the S8 surface against `RuntimePort`,
   `PermissionPort`, `EntitlementPort` and `SecretsPort`; it depends only on
