@@ -5,17 +5,32 @@
   "type": "module",
   "description": "Public marketing website and auth surface: landing, features, pricing, download, docs, account, device authorization, post-download. It NEVER executes tasks.",
   "license": "MIT",
-  "main": "src/index.ts",
-  "module": "src/index.ts",
-  "types": "src/index.ts",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "dev": "vite",
+    "generate:api": "bun run scripts/generate-api.ts",
+    "generate:pricing": "bun run scripts/generate-pricing.ts",
+    "generate": "bun run generate:api && bun run generate:pricing",
+    "build": "bun run generate && tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "bun test",
-    "lint": "oxlint src test"
+    "test": "bun run scripts/test.ts",
+    "lint": "bun run scripts/lint.ts",
+    "screenshots": "bun run scripts/screenshots.ts"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@h1bot/design-tokens": "workspace:*",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^20.11.1",
+    "playwright": "^1.60.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.5",
+    "yaml": "^2.9.0"
   },
   "h1bot": {
     "owner": "S1",

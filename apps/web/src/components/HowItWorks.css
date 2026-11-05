@@ -1,0 +1,119 @@
+.how__flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(16px, 2.4vw, 28px);
+  margin-top: clamp(28px, 4vw, 44px);
+  position: relative;
+}
+
+/* The thin line that joins the four steps. It runs behind the pills only. */
+.how__flow::before {
+  content: '';
+  position: absolute;
+  top: 46px;
+  left: 6%;
+  right: 6%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.34) 12%,
+    rgba(255, 255, 255, 0.34) 88%,
+    rgba(255, 255, 255, 0.05)
+  );
+}
+
+.how__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.how__number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  background: rgba(46, 10, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--text-soft);
+}
+
+/* Pills of different widths: each step sizes to its own copy. */
+.how__pill {
+  padding: 16px 18px;
+  border-radius: 40px;
+  min-height: 132px;
+}
+
+.how__step-title {
+  font-family: var(--font-family);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+.how__step-detail {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.how__step:nth-child(2) .how__pill {
+  border-radius: 26px 40px 40px 26px;
+}
+
+.how__step:nth-child(3) .how__pill {
+  border-radius: 40px 26px 26px 40px;
+}
+
+.how__step:nth-child(4) .how__pill {
+  border-radius: 26px;
+}
+
+@media (max-width: 900px) {
+  .how__flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .how__flow::before {
+    display: none;
+  }
+
+  .how__pill {
+    min-height: 0;
+    border-radius: 26px;
+  }
+
+  .how__step:nth-child(2) .how__pill,
+  .how__step:nth-child(3) .how__pill,
+  .how__step:nth-child(4) .how__pill {
+    border-radius: 26px;
+  }
+}
+
+@media (max-width: 560px) {
+  .how__flow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .how__step {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .how__number {
+    margin-top: 16px;
+    flex: none;
+  }
+}

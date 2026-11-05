@@ -1,0 +1,115 @@
+.feature-strip {
+  width: 100%;
+}
+
+.feature-strip__rule {
+  position: relative;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* The reference's accent segment across the first 18% of the hairline. */
+.feature-strip__accent {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 18%;
+  background: var(--pink);
+}
+
+.feature-strip__list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+}
+
+.feature-strip__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'icon title'
+    'icon detail';
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 16px 18px 4px 0;
+  color: var(--text-soft);
+  border-radius: 12px;
+  transition: color 180ms var(--ease-entrance);
+}
+
+.feature-strip__item:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 4px;
+}
+
+.feature-strip__item--lead {
+  color: var(--text);
+}
+
+.feature-strip__item:hover,
+.feature-strip__item:focus-visible {
+  color: var(--text);
+}
+
+.feature-strip__icon {
+  grid-area: icon;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: inherit;
+}
+
+.feature-strip__title {
+  grid-area: title;
+  font-family: var(--font-family);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  color: inherit;
+}
+
+.feature-strip__detail {
+  grid-area: detail;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+@media (max-width: 900px) {
+  .feature-strip__list {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+
+  .feature-strip__item {
+    flex: 0 0 240px;
+    scroll-snap-align: start;
+    padding: 16px 14px 4px 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .feature-strip__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    gap: 4px 12px;
+  }
+
+  .feature-strip__item {
+    flex: initial;
+    padding: 12px 0 4px;
+  }
+
+  .feature-strip__item:nth-child(5) {
+    grid-column: span 2;
+  }
+}

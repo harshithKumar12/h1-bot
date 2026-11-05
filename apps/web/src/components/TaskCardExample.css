@@ -1,0 +1,122 @@
+.task-card {
+  border-radius: var(--radius-card);
+  padding: 14px;
+}
+
+.task-card__title {
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.task-card__state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--text-soft);
+}
+
+.task-card__state-icon {
+  flex: none;
+  color: var(--text-soft);
+}
+
+.task-card__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+  font-size: 0.8125rem;
+}
+
+.task-card__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.task-card__row dt {
+  color: var(--text-faint);
+}
+
+.task-card__row dd {
+  margin: 0;
+  color: var(--text-soft);
+}
+
+.task-card__code {
+  font-family: var(--font-family);
+  font-size: 0.8125rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(6, 40, 74, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.task-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.task-card__approve {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--white);
+  color: var(--button-text-on-white);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-entrance);
+}
+
+.task-card__approve:active {
+  transform: scale(0.98);
+}
+
+.task-card__approve:focus-visible {
+  outline: 2px solid var(--button-text-on-white);
+  outline-offset: 2px;
+}
+
+.task-card__reject {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.task-card__reject:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.task-card__approved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(94, 224, 176, 0.16);
+  border: 1px solid rgba(94, 224, 176, 0.4);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-card__approve {
+    transition: none;
+  }
+}

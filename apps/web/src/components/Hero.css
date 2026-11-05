@@ -1,0 +1,247 @@
+/* Hero stage — design.md §6 and §9. */
+
+.hero {
+  position: relative;
+  min-height: 100svh;
+  overflow: hidden;
+  padding: var(--page-gutter);
+  isolation: isolate;
+}
+
+.hero__content {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: calc(100svh - var(--page-gutter) * 2);
+}
+
+/* Layer C (design.md §4): a scrim under the hero text so body-size copy on the
+   bright sky reaches 4.5:1. Sits above the flutes (2/3) and below content (10),
+   and never catches a pointer. */
+.hero__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 0% 100%, rgba(46, 10, 14, 0.55) 0%, transparent 62%),
+    linear-gradient(0deg, rgba(46, 10, 14, 0.4) 0%, rgba(46, 10, 14, 0.08) 38%, transparent 62%);
+}
+
+/* --- Live tasks panel, top-right below the controls --- */
+
+.hero__panel {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: clamp(10px, 2vh, 22px);
+  animation: hero-rise 500ms var(--ease-entrance) 240ms both;
+}
+
+/* --- Headline bottom-left, CTAs bottom-right: one row --- */
+
+.hero__main {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: clamp(20px, 4vw, 56px);
+  padding-top: clamp(20px, 4vh, 40px);
+  animation: hero-rise 500ms var(--ease-entrance) 400ms both;
+}
+
+.hero__copy {
+  max-width: 46rem;
+}
+
+.hero__headline {
+  font-size: clamp(2.75rem, 7vw, 6rem);
+  font-weight: 300;
+  letter-spacing: -0.025em;
+  line-height: 1.02;
+  color: var(--text);
+}
+
+.hero__lead {
+  margin-top: clamp(12px, 1.8vh, 20px);
+  max-width: 44ch;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+/* --- Actions, bottom-right --- */
+
+.hero__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.hero__secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 6px;
+  font-size: 0.9375rem;
+  color: var(--text-soft);
+  border-radius: 6px;
+}
+
+.hero__secondary:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+/* --- Feature strip, bottom edge --- */
+
+.hero__strip {
+  margin-top: clamp(14px, 3vh, 28px);
+  animation: hero-rise 500ms var(--ease-entrance) 480ms both;
+}
+
+/* One orchestrated entrance for the whole page (design.md §8). */
+.hero__content > .app-header {
+  animation: hero-rise 500ms var(--ease-entrance) 160ms both;
+}
+
+.flutes-blur,
+.flutes-light {
+  animation: flutes-in 400ms var(--ease-entrance) 120ms both;
+}
+
+/* A very slow drift, alternate layers (design.md §8). */
+.scene {
+  animation:
+    scene-in 600ms var(--ease-entrance) both,
+    scene-drift 34s ease-in-out 600ms infinite alternate;
+}
+
+@keyframes scene-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes flutes-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes scene-drift {
+  from {
+    transform: scale(1.15) translate3d(-1.5%, 0, 0);
+  }
+  to {
+    transform: scale(1.15) translate3d(1.5%, -1%, 0);
+  }
+}
+
+/* --- Shorter desktop windows: keep the CTAs above the fold --- */
+
+@media (max-height: 920px) and (min-width: 769px) {
+  .hero__headline {
+    font-size: clamp(2.75rem, 6vw, 5.25rem);
+  }
+
+  .hero__lead {
+    max-width: 40ch;
+    font-size: 1rem;
+  }
+
+  .hero__strip .feature-strip__detail {
+    display: none;
+  }
+
+  .hero__strip .feature-strip__item {
+    padding-top: 12px;
+  }
+
+  .live-panel__note {
+    display: none;
+  }
+}
+
+/* --- Responsive composition (design.md §9) --- */
+
+@media (max-width: 1024px) {
+  .hero__headline {
+    letter-spacing: -0.02em;
+  }
+}
+
+@media (max-width: 768px) {
+  .hero__panel {
+    justify-content: flex-start;
+    margin-top: 18px;
+  }
+
+  .hero__main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding-top: 26px;
+  }
+
+  .hero__actions {
+    align-items: flex-start;
+    padding-bottom: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Single column: headline, CTAs, then the panel (design.md §9). */
+  .hero__main {
+    order: 2;
+  }
+
+  .hero__actions {
+    align-items: stretch;
+  }
+
+  .hero__actions .button {
+    width: 100%;
+  }
+
+  .hero__secondary {
+    justify-content: center;
+  }
+
+  .hero__panel {
+    order: 3;
+    margin-top: 18px;
+    justify-content: stretch;
+  }
+
+  .hero__strip {
+    order: 4;
+  }
+
+  .hero__headline {
+    font-size: 3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__content > .app-header,
+  .hero__panel,
+  .hero__main,
+  .hero__strip,
+  .scene,
+  .flutes-blur,
+  .flutes-light {
+    animation: none;
+  }
+}
