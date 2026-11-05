@@ -88,7 +88,7 @@ export class MacKeychainSecrets implements SecretsPort {
           return false
         }
       })
-      .sort()
+      .toSorted()
   }
 
   private async readItem(account: string): Promise<string | null> {
@@ -130,7 +130,7 @@ export class MacKeychainSecrets implements SecretsPort {
     const next = action === 'add' ? [...new Set([...names, key])] : names.filter((name) => name !== key)
     if (action === 'remove' && next.length === names.length) return
     try {
-      await this.writeItem(SECRET_INDEX_ACCOUNT, encodeSecretValue(JSON.stringify(next.sort())))
+      await this.writeItem(SECRET_INDEX_ACCOUNT, encodeSecretValue(JSON.stringify(next.toSorted())))
     } catch {
       throw new SafetyError(
         'secret_index_failed',

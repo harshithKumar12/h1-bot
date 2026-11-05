@@ -328,35 +328,35 @@ describe('local API guard methods and bodies', () => {
   })
 })
 
-describe('local API guard middleware', () => {
-  function fakeResponse() {
-    const headers: Record<string, string> = {}
-    let body = ''
-    let ended = false
-    const response: GuardResponse = {
-      statusCode: 200,
-      setHeader(name, value) {
-        headers[name.toLowerCase()] = value
-        return response
-      },
-      end(chunk) {
-        if (chunk !== undefined) body = chunk
-        ended = true
-        return response
-      },
-    }
-    return {
-      response,
-      headers,
-      get body() {
-        return body
-      },
-      get ended() {
-        return ended
-      },
-    }
+function fakeResponse() {
+  const headers: Record<string, string> = {}
+  let body = ''
+  let ended = false
+  const response: GuardResponse = {
+    statusCode: 200,
+    setHeader(name, value) {
+      headers[name.toLowerCase()] = value
+      return response
+    },
+    end(chunk) {
+      if (chunk !== undefined) body = chunk
+      ended = true
+      return response
+    },
   }
+  return {
+    response,
+    headers,
+    get body() {
+      return body
+    },
+    get ended() {
+      return ended
+    },
+  }
+}
 
+describe('local API guard middleware', () => {
   test('passes a valid request through after setting security headers', () => {
     const harness = fakeResponse()
     let called = false

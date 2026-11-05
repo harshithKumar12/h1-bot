@@ -54,7 +54,7 @@ export class InMemorySnapshotStore implements WorkspaceSnapshotStore {
   }
 
   list(): readonly WorkspaceSnapshot[] {
-    return [...this.snapshots.values()].sort((a, b) => a.createdAt - b.createdAt)
+    return [...this.snapshots.values()].toSorted((a, b) => a.createdAt - b.createdAt)
   }
 
   delete(id: string): void {
@@ -164,7 +164,7 @@ export class WorkspaceJournal {
     // Pass 2: remove what did not exist. Deepest first so folders empty out.
     const created = snapshot.entries
       .filter((entry) => !entry.existed)
-      .sort((a, b) => depthOf(b.relativePath) - depthOf(a.relativePath))
+      .toSorted((a, b) => depthOf(b.relativePath) - depthOf(a.relativePath))
     for (const entry of created) {
       try {
         const result = await this.workspace.remove(entry.path, { recursive: true })
@@ -280,7 +280,7 @@ export class WorkspaceJournal {
   }
 
   private prune(): void {
-    const all = [...this.store.list()].sort((a, b) => b.createdAt - a.createdAt)
+    const all = [...this.store.list()].toSorted((a, b) => b.createdAt - a.createdAt)
     for (const extra of all.slice(this.maxSnapshots)) {
       this.store.delete(extra.id)
     }

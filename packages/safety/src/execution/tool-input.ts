@@ -55,7 +55,7 @@ const SCHEMAS: Readonly<Record<string, Schema>> = Object.freeze({
 
 /** Tools with a schema the executor can actually run. */
 export const EXECUTABLE_TOOLS: readonly string[] = Object.freeze(
-  Object.keys(SCHEMAS).sort(),
+  Object.keys(SCHEMAS).toSorted(),
 )
 
 export function hasToolSchema(name: string): boolean {

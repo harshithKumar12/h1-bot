@@ -32,12 +32,12 @@ export class InMemorySecretStore implements SecretsPort {
   }
 
   async list(): Promise<string[]> {
-    return [...this.store.keys()].sort()
+    return [...this.store.keys()].toSorted()
   }
 
   /** Names only, for debugging. Never values. */
   toJSON(): { backend: string; names: string[] } {
-    return { backend: this.backend, names: [...this.store.keys()].sort() }
+    return { backend: this.backend, names: [...this.store.keys()].toSorted() }
   }
 
   toString(): string {

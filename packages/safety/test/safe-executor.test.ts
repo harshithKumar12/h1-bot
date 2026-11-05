@@ -186,7 +186,7 @@ describe('safe executor: search_text', () => {
       ).output,
     )
     const caseHits = sensitive.hits as Array<{ path: string; line: number }>
-    expect(caseHits.map((hit) => hit.path).sort()).toEqual(['a.txt', 'b.md'])
+    expect(caseHits.map((hit) => hit.path).toSorted()).toEqual(['a.txt', 'b.md'])
     expect(caseHits.map((hit) => hit.line)).toEqual([1, 1])
 
     const globbed = asRecord(

@@ -309,7 +309,7 @@ export class BoundedWorkspace {
     } catch (error) {
       throw mapFsError(error, this.relative(target))
     }
-    const sorted = [...names].sort((a, b) => a.localeCompare(b))
+    const sorted = [...names].toSorted((a, b) => a.localeCompare(b))
     const limited = sorted.slice(0, this.maxListEntries)
     const realRoot = await this.realRoot()
     const entries: DirectoryEntry[] = []

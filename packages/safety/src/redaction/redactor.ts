@@ -149,7 +149,7 @@ export class Redactor {
 
   private secretsByLength(): string[] {
     if (this.sortedSecrets === null) {
-      this.sortedSecrets = [...this.registered.keys()].sort((a, b) => b.length - a.length)
+      this.sortedSecrets = [...this.registered.keys()].toSorted((a, b) => b.length - a.length)
     }
     return this.sortedSecrets
   }

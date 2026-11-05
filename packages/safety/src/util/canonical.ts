@@ -21,7 +21,7 @@ function normalizeValue(value: unknown, seen: Set<object>, depth: number): unkno
     if (value instanceof Uint8Array) return `[bytes:${value.byteLength}]`
     const source = value as Record<string, unknown>
     const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>
-    for (const key of Object.keys(source).sort()) {
+    for (const key of Object.keys(source).toSorted()) {
       Object.defineProperty(out, key, {
         value: normalizeValue(source[key], seen, depth + 1),
         enumerable: true,

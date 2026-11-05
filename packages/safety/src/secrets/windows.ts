@@ -242,6 +242,6 @@ export class WindowsCredentialManagerSecrets implements SecretsPort {
           return false
         }
       })
-      .sort()
+      .toSorted()
   }
 }

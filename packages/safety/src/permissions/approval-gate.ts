@@ -424,7 +424,7 @@ export class ApprovalGate {
           (filter.taskId === undefined || record.taskId === filter.taskId) &&
           (filter.botId === undefined || record.botId === filter.botId),
       )
-      .sort((a, b) => a.createdAt - b.createdAt)
+      .toSorted((a, b) => a.createdAt - b.createdAt)
   }
 
   listFlags(): readonly AlwaysApproveFlag[] {
@@ -463,7 +463,7 @@ export class ApprovalGate {
           sameWorkspace(flag.workspaceDir, context.workspaceDir, this.platform) &&
           (flag.scope === 'bot' || flag.taskId === context.taskId),
       )
-      .sort((a, b) => {
+      .toSorted((a, b) => {
         if (a.scope !== b.scope) return a.scope === 'task' ? -1 : 1
         return b.createdAt - a.createdAt
       })
@@ -505,7 +505,9 @@ export class ApprovalGate {
   private ensureDeferred(record: ApprovalRecord): Deferred {
     const existing = this.deferred.get(record.id)
     if (existing) return existing
-    let resolve: (result: ApprovalResult) => void = () => undefined
+    // The executor runs synchronously, so `resolve` is always assigned before
+    // the promise can be awaited.
+    let resolve!: (result: ApprovalResult) => void
     const promise = new Promise<ApprovalResult>((res) => {
       resolve = res
     })
