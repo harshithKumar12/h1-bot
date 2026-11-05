@@ -105,7 +105,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] P13 Frame protection [S6]
 - [x] P14 Secret management in OS credential store (Windows Credential Manager; macOS Keychain) [S6]
 - [x] P15 No accidental API-key exposure in logs, events, UI, crash reports [S6]
-- [x] P16 Delegation rules and safety reviews between bots [NEXT] [S8]
+- [ ] P16 Delegation rules and safety reviews between bots [NEXT] [S8]
 
 ## Visibility
 - [ ] V1 Visible progress with live todo list [S7]
@@ -117,7 +117,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] X1 Triggers: scheduled, webhooks, events, manual [S8]
 - [x] X2 Workflows: conditions, actions, branches, loops [S8]
 - [x] X3 Agents: planning, reasoning, delegation, tool use [S8]
-- [x] X4 Execution engine: browser, computer, APIs/MCP [S8]
+- [ ] X4 Execution engine: browser, computer, APIs/MCP [S8]
 - [x] X5 Goes through durable runner, permission engine and human approval [S8]
 - [x] X6 Integrations and automation gated by plan [S8]
 - [x] X7 More MCP tools and integrations [S8]
@@ -126,9 +126,9 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] X10 Automation manager for enterprise use [S8]
 
 ## Persistent intelligence and execution [NEXT]
-- [x] M1 Memory, context, learned workflows [S8]
-- [x] M2 Always-on agents, scheduling, computer environments, proactive work [S8]
-- [x] M3 Run bots online through affiliated VM providers [S8]
+- [ ] M1 Memory, context, learned workflows [S8]
+- [ ] M2 Always-on agents, scheduling, computer environments, proactive work [S8]
+- [ ] M3 Run bots online through affiliated VM providers [S8]
 
 ## Packaging and release
 - [ ] K1 Windows .exe installer [S9]
