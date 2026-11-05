@@ -26,7 +26,7 @@ await mkdir(output, { recursive: true })
 
 for (const target of targets) {
   const suffix = [target.platform, target.arch, target.suffix].filter(Boolean).join("-")
-  const name = `@h1bot/pty-${suffix}`
+  const name = `@opencode/pty-${suffix}`
   const directory = path.join(output, `h1bot-pty-${suffix}`)
   const archive = path.join(dist, `h1bot-pty-${manifest.version}-${target.target}.tar.gz`)
   const binary = target.platform === "win32" ? "h1bot-pty.exe" : "h1bot-pty"

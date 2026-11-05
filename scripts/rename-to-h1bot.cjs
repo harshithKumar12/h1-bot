@@ -46,7 +46,15 @@ const PROTECT = [
   'anomalyco/opencode',
   // Published platform binaries for the local PTY wrapper. These are real npm
   // package names owned upstream; renaming them makes the optional deps
-  // unresolvable. Recorded in docs/VENDORING.md §4.
+  // unresolvable. Recorded in docs/VENDORING.md §3.
+  //
+  // The prefix entry protects names built at runtime (`@opencode/pty-${suffix}`
+  // in npm/index.js and script/npm-packages.mjs). Those template literals match
+  // none of the eight literals below, so the generic `@opencode/` rule rewrote
+  // them and a clean install resolved a package that does not exist. The eight
+  // literals are still required: transformManifest matches dependency keys
+  // exactly (`PROTECT.includes(key)`), not by prefix.
+  '@opencode/pty-',
   '@opencode/pty-darwin-arm64',
   '@opencode/pty-darwin-x64',
   '@opencode/pty-linux-arm64-gnu',

@@ -115,6 +115,19 @@ Post-rename adjustments required by the registry:
   `optionalDependencies` (`@opencode/pty-<platform>@0.4.0`): these are third-party
   prebuilt binaries on npm, not workspace packages, and renaming them breaks
   install. The local package itself is `@h1bot/pty` and its bin is `h1bot-pty`.
+- **Runtime-built platform names stay `@opencode/`.** `npm/index.js` and
+  `script/npm-packages.mjs` construct the platform package name from a variable
+  (`` `@opencode/pty-${suffix}` ``), so the eight literal `PROTECT` entries never
+  matched them and the generic `@opencode/` → `@h1bot/` rule rewrote the
+  template. A clean install then resolved `@h1bot/pty-win32-x64`, which does not
+  exist, and `binaryPath` was `undefined`. Decision: the platform binaries remain
+  published upstream npm packages, so the *prefix* `@opencode/pty-` is in
+  `PROTECT` and both call sites keep the upstream prefix. This is a manifest and
+  renamer fix, not a local workaround: no junction, link or patched
+  `node_modules` is needed, and the earlier local junction under
+  `packages/process-daemon/npm/node_modules/@h1bot/` was only a symptom of the
+  bug and is gone. Verified by cloning to a clean directory and running
+  `bun install` (§8).
 - `packages/plugin/package.json` `peerDependenciesMeta` key fixed manually.
 - `@brendonovich/vite-plugin-opencode` and `opencode-gitlab-auth` are third-party npm
   packages and keep their published names. They are in the renamer's `PROTECT` list.
