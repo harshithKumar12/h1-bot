@@ -27,14 +27,13 @@ await mkdir(output, { recursive: true })
 for (const target of targets) {
   const suffix = [target.platform, target.arch, target.suffix].filter(Boolean).join("-")
   const name = `@opencode/pty-${suffix}`
-  const directory = path.join(output, `h1bot-pty-${suffix}`)
-  const archive = path.join(dist, `h1bot-pty-${manifest.version}-${target.target}.tar.gz`)
-  const artifact = target.platform === "win32" ? "h1bot-pty.exe" : "h1bot-pty"
+  const directory = path.join(output, `opencode-pty-${suffix}`)
+  const archive = path.join(dist, `opencode-pty-${manifest.version}-${target.target}.tar.gz`)
   const binary = target.platform === "win32" ? "opencode-pty.exe" : "opencode-pty"
-  const temporary = await mkdtemp(path.join(os.tmpdir(), "h1bot-pty-npm-"))
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "opencode-pty-npm-"))
   try {
     execFileSync("tar", ["-xzf", archive, "-C", temporary])
-    const executable = path.join(temporary, `h1bot-pty-${manifest.version}-${target.target}`, artifact)
+    const executable = path.join(temporary, `opencode-pty-${manifest.version}-${target.target}`, binary)
     await mkdir(path.join(directory, "bin"), { recursive: true })
     await copyFile(executable, path.join(directory, "bin", binary))
     await copyFile(path.join(root, "LICENSE"), path.join(directory, "LICENSE"))
@@ -44,7 +43,7 @@ for (const target of targets) {
         {
           name,
           version: manifest.version,
-          description: `H1BOT persistent PTY service for ${suffix}`,
+          description: `OpenCode persistent PTY service for ${suffix}`,
           license: "MIT",
           repository: { ...manifest.repository, directory: "packages/process-daemon" },
           os: [target.platform],
@@ -64,7 +63,7 @@ for (const target of targets) {
   console.log(name)
 }
 
-const dispatcher = path.join(output, "h1bot-pty")
+const dispatcher = path.join(output, "opencode-pty")
 await cp(path.join(root, "npm"), dispatcher, { recursive: true })
 await copyFile(path.join(root, "LICENSE"), path.join(dispatcher, "LICENSE"))
 console.log(manifest.name)

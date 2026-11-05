@@ -116,24 +116,31 @@ Post-rename adjustments required by the registry:
   prebuilt binaries on npm, not workspace packages, and renaming them breaks
   install. The local package itself is `@h1bot/pty` and its bin is `h1bot-pty`.
 - **The PTY wrapper resolves the published upstream platform packages.** Two
-  runtime-built names were rewritten by the generic rules:
+  names were rewritten by the generic rules:
   - `npm/index.js` and `script/npm-packages.mjs` build the package name from a
     variable (`` `@opencode/pty-${suffix}` ``), so the eight literal `PROTECT`
-    entries never matched it. A clean install then looked for
+    entries never matched it. A clean install looked for
     `@h1bot/pty-win32-x64`, which does not exist, and the entry threw at import.
   - `npm/index.js` looked for `bin/h1bot-pty(.exe)`, but the published package
-    ships `bin/opencode-pty(.exe)`; the rename applied to the executable name
-    too, so a resolved package still pointed at a missing file.
+    ships `bin/opencode-pty(.exe)`. The rename applied to the executable name too,
+    so even a resolved package pointed at a missing file.
 
-  Decision: the platform binaries stay published upstream npm packages, so the
-  *prefix* `@opencode/pty-` and the quoted executable literals
-  `"opencode-pty.exe"` / `"opencode-pty"` are in `PROTECT`. Unquoted
-  `opencode-pty` is this repo's own binary and bin key, so it keeps being renamed
-  to `h1bot-pty`. `script/npm-packages.mjs` reads this repo's `h1bot-pty`
-  artifact from the release tarball and writes it as `bin/opencode-pty(.exe)`,
-  matching the published layout that `index.js` resolves. This is a manifest and
-  renamer fix, not a local workaround: no junction, link or patched `node_modules`
-  is needed, and the earlier local junction under
+  Decision: both files describe the *published* upstream artifacts, not this
+  repo's own `h1bot-pty` build, so they are in the renamer's `SKIP_TEXT` list and
+  stay byte-identical to upstream. The H1BOT names stay where they belong:
+  `npm/bin/h1bot-pty.js` (our CLI wrapper), `npm/package.json` (name
+  `@h1bot/pty`, bin `h1bot-pty`, upstream `optionalDependencies`) and the Rust
+  crate. The `@opencode/pty-` prefix in `PROTECT` guards any other runtime-built
+  platform name; the eight literals protect the manifest dependency keys, which
+  are matched exactly. `script/npm-packages.mjs` is upstream release tooling that
+  publishes those platform packages; H1BOT does not publish them, only consumes
+  the published `@opencode/pty-*` binaries, so it stays as reference and is not
+  part of the H1BOT build. Manifest `bin` keys now run through the same text
+  transform as everything else, so `opencode-pty` becomes `h1bot-pty` instead of
+  staying stale beside a renamed file.
+
+  This is a manifest and renamer fix, not a local workaround: no junction, link or
+  patched `node_modules` is needed, and the earlier local junction under
   `packages/process-daemon/npm/node_modules/@h1bot/` was only a symptom of the
   bug and is gone. That path was already covered by
   `packages/opencode-core/.gitignore` (`node_modules`), and the root `.gitignore`
@@ -263,6 +270,7 @@ limit of which ~2.2 GB was free. Every row is an observed exit code.
 | Step | Command | Result |
 |---|---|---|
 | Install | `bun install` in `packages/opencode-core` | exit 0 — 1284 packages, `bun.lock` regenerated (427 103 bytes). Cold run 1978 s; later incremental runs 11–165 s. The four `patches/*.patch no longer applies` warnings are expected: those dependencies are not installed at the pinned versions. |
+| Install, clean clone (S0d) | `git clone` the repo to `D:\Temp\h1bot-clean-final`, then `bun install` in `packages/opencode-core` | exit 0 — 1293 packages, 107 s with the warm bun cache; no junction, link or manual `node_modules` repair (the only package-local `node_modules` entry is `@opencode`). In the same clone, `bun -e "import('./packages/process-daemon/npm/index.js')"` prints `binaryPath = …\@opencode\pty-win32-x64\bin\opencode-pty.exe` and `exists = true`. `bun install` rewrites the tracked `bun.lock` in the clone, as it does in-tree. |
 | Typecheck | `bun turbo typecheck:tsc --concurrency=1`, `GOGC=50 GOMEMLIMIT=3500MiB` | exit 0 — **20/20 tasks**, 2 m 11 s. |
 | Build, whole workspace | `bun turbo build --concurrency=1` | **11 of 13 tasks pass.** `@h1bot/core#build` aborts inside `bun tsc` with `fatal error: runtime: VirtualAlloc of 8192 bytes failed with errno=1455` — the Go runtime hit the Windows commit limit, not a TypeScript diagnostic. The run stops there, so `@h1bot/desktop#build` is never reached. |
 | Build, `core` alone through turbo | `bun turbo build --filter=@h1bot/core --concurrency=1`, `GOGC=50 GOMEMLIMIT=1800MiB GOMAXPROCS=2` | exit 0 — 34 s, no cache hit. |

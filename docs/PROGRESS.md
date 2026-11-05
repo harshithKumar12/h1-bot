@@ -36,6 +36,10 @@ Each session edits only its own row and its own notes block. Status: not started
   `@brendonovich/vite-plugin-h1bot` import in the desktop's Vite config, the missing
   `install` file the desktop imports as raw text, and the desktop build's upstream CLI
   download (P9/P10). All explained in `VENDORING.md` §3–§4.
+- S0d: restored the PTY wrapper's published package and executable names. The renamer
+  now leaves `process-daemon/npm/index.js` and `script/npm-packages.mjs` verbatim
+  (`SKIP_TEXT`) and transforms manifest `bin` keys, so a clean clone + `bun install`
+  resolves an existing binary with no local junction (`VENDORING.md` §3, §8).
 - Verified: vendored `typecheck:tsc` **20/20 tasks**; `@h1bot/core` builds (12.9 MB
   `dist`, exit 0) when it is the only task; `@h1bot/desktop` writes `out/main` (649
   files, 2.6 MB) and `out/preload`. Not verified on this box: the whole-workspace

@@ -30,6 +30,16 @@ const SKIP_DIRS = new Set([
   'vendor', // holds UPSTREAM.md — must stay pristine
 ])
 const SKIP_FILES = new Set(['bun.lock', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'LICENSE'])
+
+// Files that reference the *published* upstream artifacts — the package scope and
+// the executable name inside `@opencode/pty-*` — rather than this repo's own
+// `h1bot-pty` build. They stay verbatim so a clean install resolves a real package
+// and binary. Recorded in docs/VENDORING.md §3.
+const SKIP_TEXT = new Set([
+  'packages/process-daemon/npm/index.js',
+  'packages/process-daemon/script/npm-packages.mjs',
+])
+const relativePath = (file) => path.relative(ROOT, file).split(path.sep).join('/')
 const BINARY_EXT = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.icns', '.woff', '.woff2', '.ttf', '.otf', '.eot',
   '.pdf', '.zip', '.gz', '.tar', '.node', '.wasm', '.mp4', '.mp3', '.webm', '.avif',
@@ -48,18 +58,14 @@ const PROTECT = [
   // package names owned upstream; renaming them makes the optional deps
   // unresolvable. Recorded in docs/VENDORING.md §3.
   //
-  // The prefix entry protects names built at runtime (`@opencode/pty-${suffix}`
-  // in npm/index.js and script/npm-packages.mjs). Those template literals match
-  // none of the eight literals below, so the generic `@opencode/` rule rewrote
-  // them and a clean install resolved a package that does not exist. The eight
-  // literals are still required: transformManifest matches dependency keys
-  // exactly (`PROTECT.includes(key)`), not by prefix.
+  // The prefix keeps the whole platform-package family upstream, including
+  // targets added upstream later. The eight literals are still required:
+  // transformManifest matches dependency keys exactly
+  // (`PROTECT.includes(key)`), not by prefix. The two files that build the name
+  // at runtime (`@opencode/pty-${suffix}`) are in SKIP_TEXT; before that they
+  // matched no literal, the generic `@opencode/` rule rewrote them, and a clean
+  // install resolved a package that does not exist.
   '@opencode/pty-',
-  // The published platform package ships the executable as `opencode-pty(.exe)`.
-  // Only the quoted literals are protected: unquoted `opencode-pty` is this
-  // repo's own binary/bin key and must keep being renamed to `h1bot-pty`.
-  '"opencode-pty.exe"',
-  '"opencode-pty"',
   '@opencode/pty-darwin-arm64',
   '@opencode/pty-darwin-x64',
   '@opencode/pty-linux-arm64-gnu',
@@ -148,7 +154,7 @@ function transformManifest(file) {
   } else if (manifest.bin && typeof manifest.bin === 'object') {
     const renamed = {}
     for (const [key, value] of Object.entries(manifest.bin)) {
-      const newKey = key === 'opencode' ? 'h1bot' : key
+      const newKey = transformText(key)
       renamed[newKey] = typeof value === 'string' ? transformText(value) : value
     }
     manifest.bin = renamed
@@ -202,6 +208,7 @@ function walk(dir) {
     }
     if (!entry.isFile()) continue
     if (SKIP_FILES.has(entry.name)) continue
+    if (SKIP_TEXT.has(relativePath(full))) continue
     const ext = path.extname(entry.name).toLowerCase()
     if (BINARY_EXT.has(ext)) continue
     let size = 0
