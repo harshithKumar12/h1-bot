@@ -24,6 +24,7 @@ import {
   NeedsApprovalError,
   POSTGRES_TABLES,
   RetryableError,
+  SQLITE_TABLES,
   TASK_STATES,
   TASK_TRANSITIONS,
   type Entitlement,
@@ -187,6 +188,33 @@ describe('InMemoryRuntime', () => {
     const { checkpointId } = await runtime.checkpoint(task.id, { state: { step: 1 } })
     expect(checkpointId).toContain(task.id)
   })
+
+  test('appendEvent writes a durable domain event', async () => {
+    const runtime = new InMemoryRuntime()
+    const task = await runtime.createTask({
+      botId: 'b',
+      goal: 'g',
+      workspaceDir: '/ws',
+      permissionLevel: 'read_only',
+      model: { provider: 'p', model: 'm' },
+    })
+    const seen: string[] = []
+    const unsubscribe = runtime.subscribe(task.id, (event) => seen.push(event.type))
+    await runtime.appendEvent(task.id, 'workflow.started', { workflowId: 'wf_1' })
+    unsubscribe()
+
+    const history = await runtime.history(task.id)
+    const appended = history.at(-1)
+    expect(appended?.type).toBe('workflow.started')
+    expect(appended?.payload).toEqual({ workflowId: 'wf_1' })
+    expect(history.map((event) => event.seq)).toEqual([1, 2])
+    expect(seen).toEqual(['workflow.started'])
+  })
+
+  test('appendEvent rejects an unknown task', async () => {
+    const runtime = new InMemoryRuntime()
+    await expect(runtime.appendEvent('task_missing', 'workflow.started', {})).rejects.toBeInstanceOf(FatalError)
+  })
 })
 
 describe('InMemorySecrets', () => {
@@ -268,6 +296,18 @@ describe('table names', () => {
   test('the control plane has session and pairing-code tables', () => {
     expect(POSTGRES_TABLES).toContain('sessions')
     expect(POSTGRES_TABLES).toContain('pairing_codes')
+  })
+
+  test('the desktop database has automation tables', () => {
+    for (const table of [
+      'automation_workflows',
+      'automation_triggers',
+      'automation_agents',
+      'automation_memory',
+      'automation_trigger_ledger',
+    ]) {
+      expect(SQLITE_TABLES).toContain(table)
+    }
   })
 })
 

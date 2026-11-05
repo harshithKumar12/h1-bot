@@ -90,7 +90,9 @@ describe('G5 persistent bot and task data in SQLite', () => {
     const h = await fixture()
     const { taskId, botId } = await seedTask(h.runtime, h.workspace, { todos: [{ id: 't', title: 'work' }] })
     await h.runtime.publish(taskId, 'diagnostic', { step: 'one' })
+    await h.runtime.appendEvent(taskId, 'workflow.started', { workflowId: 'wf_1' })
     const before = await h.runtime.history(taskId)
+    expect(before.at(-1)).toMatchObject({ type: 'workflow.started', payload: { workflowId: 'wf_1' } })
     const dbPath = h.runtime.dbPath
     expect(existsSync(dbPath)).toBe(true)
     await h.runtime.close()
@@ -102,6 +104,7 @@ describe('G5 persistent bot and task data in SQLite', () => {
       expect(task?.todos[0]?.title).toBe('work')
       const after = await reopened.history(taskId)
       expect(after.length).toBeGreaterThanOrEqual(before.length)
+      expect(after.at(-1)?.type).toBe('workflow.started')
       await reopened.publish(taskId, 'diagnostic', { step: 'two' })
       const withNew = await reopened.history(taskId)
       expect(withNew.at(-1)?.seq).toBe((after.at(-1)?.seq ?? 0) + 1)

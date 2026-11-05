@@ -119,4 +119,61 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       CREATE INDEX IF NOT EXISTS tasks_state_updated_idx ON tasks(state, updated_at);
     `,
   },
+  {
+    // Reserves the automation table names that `SQLITE_TABLES` now requires.
+    // Column shape is deliberately generic: the automation stores (S8) choose what
+    // goes in `data`, and S4 refines the columns with later forward-only migrations.
+    name: '0003_automation_tables',
+    sql: `
+      CREATE TABLE IF NOT EXISTS automation_workflows (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS automation_workflows_account_idx
+        ON automation_workflows(account_id);
+
+      CREATE TABLE IF NOT EXISTS automation_triggers (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT,
+        data TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS automation_triggers_workflow_idx
+        ON automation_triggers(workflow_id);
+
+      CREATE TABLE IF NOT EXISTS automation_agents (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS automation_agents_account_idx
+        ON automation_agents(account_id);
+
+      CREATE TABLE IF NOT EXISTS automation_memory (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        scope_id TEXT,
+        key TEXT NOT NULL,
+        data TEXT NOT NULL,
+        expires_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS automation_memory_lookup_idx
+        ON automation_memory(account_id, scope, key);
+
+      CREATE TABLE IF NOT EXISTS automation_trigger_ledger (
+        key TEXT PRIMARY KEY,
+        claimed_at INTEGER NOT NULL
+      );
+    `,
+  },
 ])

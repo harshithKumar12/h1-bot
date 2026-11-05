@@ -387,6 +387,10 @@ export class DurableRuntime implements RuntimePort {
     return this.tx(() => this.emitUnsafe(taskId, type, payload, ts))
   }
 
+  async appendEvent(taskId: TaskId, type: string, payload: unknown): Promise<void> {
+    this.publish(taskId, type, payload)
+  }
+
   async history(taskId: TaskId, sinceSeq = 0): Promise<EventEnvelope[]> {
     this.requireTask(taskId)
     const rows = this.db.all<{

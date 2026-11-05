@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { FatalError } from '@h1bot/contracts'
-import { DurableRuntime, MIGRATIONS, RuntimeDatabase } from '../src/index.js'
+import { MIGRATIONS, RuntimeDatabase } from '../src/index.js'
 import { cleanupDir, fixture, makeTempDir, makeWorkspace, openRuntime } from './helpers.js'
 
 describe('R14 database migration safety', () => {
@@ -28,20 +28,35 @@ describe('R14 database migration safety', () => {
     const dbPath = join(dir, 'runtime.db')
     const workspace = makeWorkspace(dir)
     try {
-      const oldVersion = await DurableRuntime.open({
-        dbPath,
-        snapshotDir: join(dir, 'snapshots'),
-        migrations: MIGRATIONS.slice(0, 1),
-      })
-      const bot = await oldVersion.createBot({ name: 'kept', model: { provider: 'deepseek', model: 'x' } })
-      await oldVersion.createTask({
+      const current = await openRuntime(dir)
+      const bot = await current.createBot({ name: 'kept', model: { provider: 'deepseek', model: 'x' } })
+      await current.createTask({
         botId: bot.id,
         goal: 'kept task',
         workspaceDir: workspace,
         permissionLevel: 'workspace_write',
         model: { provider: 'deepseek', model: 'x' },
       })
-      await oldVersion.close()
+      await current.close()
+
+      // Roll the file back to a pre-0003 database: drop the automation tables and
+      // forget the migration, so reopening has real work to upgrade.
+      const raw = new Database(dbPath)
+      try {
+        for (const table of [
+          'automation_workflows',
+          'automation_triggers',
+          'automation_agents',
+          'automation_memory',
+          'automation_trigger_ledger',
+        ]) {
+          raw.exec(`DROP TABLE ${table}`)
+        }
+        raw.exec("DELETE FROM migrations WHERE name = '0003_automation_tables'")
+        raw.exec('PRAGMA user_version = 2')
+      } finally {
+        raw.close()
+      }
 
       const upgraded = await openRuntime(dir)
       try {

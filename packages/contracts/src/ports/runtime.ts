@@ -62,6 +62,11 @@ export interface RuntimePort {
   cancel(taskId: TaskId): Promise<Task>
   /** Resolve a pending human approval for a task. */
   approve(taskId: TaskId, requestId: string, outcome: ApprovalOutcome): Promise<void>
+  /**
+   * Append a component-owned domain event (automation, S8) to the task's durable
+   * history. The runtime assigns `id`, `seq` and `ts` and notifies subscribers.
+   */
+  appendEvent(taskId: TaskId, type: string, payload: unknown): Promise<void>
   /** Full (or tail) event history for a task, ordered by seq. */
   history(taskId: TaskId, sinceSeq?: number): Promise<EventEnvelope[]>
   /** Subscribe to live events for a task. Returns an unsubscribe function. */

@@ -117,6 +117,10 @@ export class InMemoryRuntime implements RuntimePort {
     this.emit(taskId, 'approval.resolved', { requestId, outcome })
   }
 
+  async appendEvent(taskId: TaskId, type: string, payload: unknown): Promise<void> {
+    this.emit(taskId, type, payload)
+  }
+
   async history(taskId: TaskId, sinceSeq = 0): Promise<EventEnvelope[]> {
     const events = this.events.get(taskId)
     if (!events) throw new FatalError(`Unknown task: ${taskId}`, { code: 'unknown_task' })

@@ -13,6 +13,11 @@ export const SQLITE_TABLES = [
   'events',
   'approvals',
   'settings',
+  'automation_workflows',
+  'automation_triggers',
+  'automation_agents',
+  'automation_memory',
+  'automation_trigger_ledger',
   'migrations',
 ] as const
 export type SqliteTable = (typeof SQLITE_TABLES)[number]
