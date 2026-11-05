@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usePrefersReducedMotion } from '../../lib/motion'
+import { getNativeBridge } from '../../shell/native-window'
 import { Logo } from '../ui/Logo'
 import { Icon } from '../ui/Icon'
 
@@ -23,13 +24,30 @@ type Motion = 'opening' | 'idle' | 'closing'
  * The Mac-style window moment (D5): the frame scales and fades in on open and
  * back out on close. Motion is transform/opacity only and is removed entirely
  * under prefers-reduced-motion (design.md §8, B9).
+ *
+ * In the packaged app the shell animates the real OS window (S9) and this
+ * component drives it through the preload bridge; the CSS animation is the
+ * fallback for the browser dev server and tests, where no bridge exists.
  */
 export function WindowShell({ children, title = 'H1Bot' }: Props) {
   const reduced = usePrefersReducedMotion()
-  const [motion, setMotion] = useState<Motion>(reduced ? 'idle' : 'opening')
+  const bridge = useMemo(() => getNativeBridge(), [])
+  const [motion, setMotion] = useState<Motion>(() =>
+    bridge !== null || reduced ? 'idle' : 'opening',
+  )
   const [closed, setClosed] = useState(false)
   const [minimized, setMinimized] = useState(false)
   const [maximized, setMaximized] = useState(false)
+
+  useEffect(() => {
+    if (bridge === null) return
+    const offClose = bridge.window.onCloseRequested(() => bridge.window.confirmClose())
+    const offMaximized = bridge.window.onMaximized((value) => setMaximized(value))
+    return () => {
+      offClose()
+      offMaximized()
+    }
+  }, [bridge])
 
   useEffect(() => {
     if (motion !== 'opening') return
@@ -44,6 +62,12 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
   }, [motion])
 
   const close = (): void => {
+    if (bridge !== null) {
+      // The shell animates and hides the real window; there is no surface left
+      // to shrink, so the in-window close state must not also run.
+      bridge.window.dismiss()
+      return
+    }
     if (reduced) {
       setClosed(true)
       return
@@ -52,6 +76,11 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
   }
 
   const reopen = (): void => {
+    if (bridge !== null) {
+      setClosed(false)
+      bridge.window.reveal()
+      return
+    }
     setClosed(false)
     setMotion(reduced ? 'idle' : 'opening')
   }
@@ -73,9 +102,21 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
 
   const controls: WindowControls = {
     close,
-    minimize: () => setMinimized(true),
+    minimize: () => {
+      if (bridge !== null) {
+        bridge.window.minimize()
+        return
+      }
+      setMinimized(true)
+    },
     restore: () => setMinimized(false),
-    toggleMaximize: () => setMaximized((value) => !value),
+    toggleMaximize: () => {
+      if (bridge !== null) {
+        bridge.window.toggleMaximize()
+        return
+      }
+      setMaximized((value) => !value)
+    },
     minimized,
     maximized,
   }

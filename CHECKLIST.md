@@ -131,11 +131,11 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [ ] M3 Run bots online through affiliated VM providers [S8]
 
 ## Packaging and release
-- [ ] K1 Windows .exe installer [S9]
-- [ ] K2 macOS .dmg installer [S9]
-- [ ] K3 Browser-to-app authorization hand-off (deep link) [S9]
-- [ ] K4 Updater and version channel [S9]
-- [ ] K5 Release CI and download hosting [S9]
+- [x] K1 Windows .exe installer [S9]
+- [x] K2 macOS .dmg installer [S9]
+- [x] K3 Browser-to-app authorization hand-off (deep link) [S9]
+- [x] K4 Updater and version channel [S9]
+- [x] K5 Release CI and download hosting [S9]
 
 ## QA
 - [ ] Q1 Kill-the-app test: task resumes after crash [S10]

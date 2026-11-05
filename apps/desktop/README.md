@@ -15,8 +15,9 @@ S3 renderer UI is implemented against ports and mocks:
 - Composer with attachments, approval prompts, command palette, settings (keys through `SecretsPort`).
 - Keyboard shortcuts: `Ctrl/Cmd+K`, `Ctrl/Cmd+N`, `Ctrl/Cmd+,`, `F6`/`Shift+F6`, `Esc`.
 
-The runtime is still the in-memory mock (`InMemoryRuntime`) until S7 merges; packaging
-belongs to S9. Placeholder URLs live only in `src/renderer/config/links.ts`; device
+The runtime is still the in-memory mock (`InMemoryRuntime`) until S7 merges.
+Packaging, signing and the update feed are S9's; see `RELEASE.md`. Placeholder
+URLs live only in `src/renderer/config/links.ts`; device
 pairing codes come from `POST /devices/pairing-codes` via
 `src/renderer/data/pairing-client.ts` (an `InMemoryPairing` mock until S7).
 Bot, thread and routine data is explicitly mocked in
@@ -26,30 +27,28 @@ in-memory ports. Do not edit root config or `packages/contracts` (file a request
 
 ## Window animation
 
-The open/close moment is renderer-side only:
+The window moment (D5) has two layers:
 
-- `src/renderer/components/window/WindowShell.tsx` sets `data-motion="opening"`,
-  `"idle"` or `"closing"` on the window element. Timers flip opening to idle after
-  460 ms and closing to the closed card after 320 ms.
-- `src/renderer/styles/app.css` maps those states to `window-open`
-  (`opacity` 0 → 1, `translateY(14px) scale(0.94)` → none, 460 ms
-  `cubic-bezier(0.2, 0.7, 0.2, 1)`) and `window-close` (to `opacity` 0,
-  `translateY(10px) scale(0.96)`, 320 ms ease-in). Only `opacity` and `transform`
-  animate, so the motion stays on the compositor.
+- **Packaged app (S9).** `src/shell/main.mjs` creates the `BrowserWindow` hidden
+  and animates the real OS window: `src/shell/window-motion.ts` scales the native
+  bounds from `0.94` and fades opacity in over 460 ms
+  (`cubic-bezier(0.2, 0.7, 0.2, 1)`), anchored at `50% 46%`, and closes to
+  `0.96` / opacity 0 in 320 ms ease-in. The renderer asks for it through the
+  sandboxed `window.h1bot` bridge (`src/renderer/shell/native-window.ts`), and the
+  main process runs a close handshake so Alt+F4 / Cmd+W waits for the animation.
+  `main.mjs` reads the OS reduced-motion setting (`nativeTheme`) at request time.
+- **Browser / tests (fallback).** Without the bridge, `WindowShell.tsx` sets
+  `data-motion="opening"`, `"idle"` or `"closing"` and `app.css` maps those to
+  `window-open` / `window-close` with the same timings and curve, scaling the
+  renderer's window-shaped surface inside the page. Only `opacity` and
+  `transform` animate, so the motion stays on the compositor.
 - `prefers-reduced-motion: reduce` starts in `idle`, closes synchronously, and the
   stylesheet removes both animations.
 
-This is **in-window CSS only**. It scales and fades the renderer's own window-shaped
-surface inside an already visible native window. It does not move, resize, reveal or
-vibrancy-tint the OS window, and it does not animate the native traffic lights.
-
-A native window-level version would need the desktop shell (S9), not more renderer
-CSS: a preload/main-process API (for example `window.h1bot.window.reveal()` /
-`dismiss()`), a `BrowserWindow` created with `show: false` plus the platform
-transparency/vibrancy options, an IPC round-trip the renderer awaits before it swaps
-screens, a close handshake that lets the 320 ms close animation finish before
-`win.close()`, and forwarding of the OS reduced-motion setting to the renderer. That
-version is deliberately not built here.
+In the packaged app the native animation is the only one that runs: an inner CSS
+copy would scale a surface inside an already-animating OS window. The bridge is
+also the boundary for the deep-link hand-off and update status; see
+`RELEASE.md`.
 
 ### Reviewing the animation
 
@@ -60,8 +59,10 @@ In `bun run dev`, a **Motion preview** rail sits at the bottom-right of the wind
   **Reopen window** brings the workspace back.
 
 The rail renders only while `import.meta.env.DEV` is true and is stripped from
-production builds. Under reduced motion the buttons still work but there is no visible
-animation, which is the point.
+production builds. It always exercises the CSS fallback; `bun run dev:app` runs
+the native shell and loads the Vite server on `:5273`, so start `bun run dev` in
+another terminal. Under reduced motion the buttons still work but there is no
+visible animation, which is the point.
 
 ## Placeholder URLs
 
@@ -79,8 +80,13 @@ no other renderer module contains an `https://` literal.
 ## Commands
 ```bash
 bun run --filter @h1bot/desktop-app dev
+bun run --filter @h1bot/desktop-app dev:app
 bun run --filter @h1bot/desktop-app build
 bun run --filter @h1bot/desktop-app typecheck
 bun run --filter @h1bot/desktop-app test
 bun run --filter @h1bot/desktop-app lint
 ```
+
+`package`, `package:win` and `package:mac` build installers into
+`dist/installers`; the channels, secrets and download-hosting wiring are in
+[`RELEASE.md`](./RELEASE.md).

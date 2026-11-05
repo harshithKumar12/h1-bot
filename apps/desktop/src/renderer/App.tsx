@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PairingCode } from '@h1bot/contracts'
 import type { DesktopDeps } from './data/types'
 import { LINKS } from './config/links'
+import { getNativeBridge } from './shell/native-window'
 import { WindowShell } from './components/window/WindowShell'
 import { SignInPage, type SignInState } from './components/signin/SignInPage'
 import { DeviceAuthorizationPage, type DeviceState } from './components/signin/DeviceAuthorizationPage'
@@ -31,6 +32,8 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
   )
   const [pairing, setPairing] = useState<PairingCode | null>(null)
   const [pairingAttempt, setPairingAttempt] = useState(0)
+  /** Code handed back by the browser through `h1bot://pair?code=…` (K3). */
+  const [handoffCode, setHandoffCode] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const timers = useRef<number[]>([])
@@ -47,9 +50,10 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
   useEffect(() => () => clearTimers(), [])
 
   // Ask the control plane for a fresh single-use code whenever the device
-  // screen is shown or the user asks for another one.
+  // screen is shown or the user asks for another one. A code handed back by
+  // the browser is already issued, so it must not be replaced by a new one.
   useEffect(() => {
-    if (screen !== 'device') return
+    if (screen !== 'device' || handoffCode !== null) return
     let active = true
     setPairing(null)
     setDeviceState('preparing')
@@ -66,7 +70,23 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
     return () => {
       active = false
     }
-  }, [screen, pairingAttempt, deps])
+  }, [screen, pairingAttempt, deps, handoffCode])
+
+  // Browser → app hand-off: the website sends the user back with the same
+  // single-use pairing code the desktop showed (`h1bot://pair?code=…`).
+  useEffect(() => {
+    const bridge = getNativeBridge()
+    if (bridge === null) return
+    return bridge.deepLink.onOpen((payload) => {
+      if (payload.kind !== 'pair') return
+      clearTimers()
+      setNotice(null)
+      setHandoffCode(payload.code)
+      setPairing(null)
+      setDeviceState('waiting')
+      setScreen('device')
+    })
+  }, [])
 
   // The code is only redeemable until the server-side `expiresAt`.
   useEffect(() => {
@@ -119,10 +139,12 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
     setSignInState('idle')
     setDeviceState('waiting')
     setPairing(null)
+    setHandoffCode(null)
     setScreen('signin')
   }
 
-  const pairingUrl = pairing === null ? LINKS.pairing : `${LINKS.pairing}?code=${pairing.code}`
+  const shownCode = handoffCode ?? pairing?.code ?? null
+  const pairingUrl = shownCode === null ? LINKS.pairing : `${LINKS.pairing}?code=${shownCode}`
 
   return (
     <WindowShell>
@@ -145,6 +167,7 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
               onManageComputers={() => deps.openExternal(LINKS.computers)}
               onManagePlan={() => deps.openExternal(LINKS.account)}
               onPairWithCode={() => {
+                setHandoffCode(null)
                 setDeviceState('preparing')
                 setScreen('device')
               }}
@@ -155,22 +178,26 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
         if (screen === 'device') {
           return (
             <DeviceAuthorizationPage
-              code={pairing?.code ?? null}
+              code={shownCode}
               state={deviceState}
               controls={controls}
               copied={copied}
               onCopyCode={() => {
-                if (pairing !== null) {
-                  void copy(pairing.code, 'Could not copy. Type the code shown above.')
+                if (shownCode !== null) {
+                  void copy(shownCode, 'Could not copy. Type the code shown above.')
                 }
               }}
               onOpenPage={() => deps.openExternal(pairingUrl)}
               onApprove={finishPairing}
               onOpenWorkspace={() => setScreen('workspace')}
-              onNewCode={() => setPairingAttempt((attempt) => attempt + 1)}
+              onNewCode={() => {
+                setHandoffCode(null)
+                setPairingAttempt((attempt) => attempt + 1)
+              }}
               onBack={() => {
                 clearTimers()
                 setDeviceState('waiting')
+                setHandoffCode(null)
                 setScreen('signin')
               }}
             />

@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 
 export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false)
+  // Resolve synchronously on first render: starting at `false` would let one
+  // full-size frame paint before the media query updates it.
+  const [reduced, setReduced] = useState(
+    () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  )
 
   useEffect(() => {
     const query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')

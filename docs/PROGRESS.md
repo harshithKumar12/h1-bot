@@ -10,7 +10,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; PR open; H7 waits on a real-model smoke run, D11/G1/G2/D13 on S9/real-app smoke |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
-| S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
+| S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
 
 ## Notes per session
@@ -554,4 +554,42 @@ Each session edits only its own row and its own notes block. Status: not started
     (`RuntimePort.appendEvent` is still a contract request), and there is no UI/API
     for reviewing delegations.
 ### S9
+- K1–K5 implemented on `s9-release`: Electron shell (`src/shell/main.mjs`,
+  `preload.cjs`) plus typed, unit-tested modules for deep links, native window
+  motion, IPC names, release channels and the updater; electron-builder config
+  for a per-user NSIS installer (protocol handler rewritten by
+  `resources/installer.nsh`) and a universal DMG with hardened runtime and
+  entitlements; a notarization hook (`scripts/notarize.mjs`, `xcrun notarytool`
+  + `stapler`) that supports keychain-profile, Apple ID and API-key credentials
+  and skips cleanly when none are present; `desktop-checks` and
+  `release-desktop` workflows; `scripts/publish-downloads.mjs` emitting
+  `manifest.json`, `SHA256SUMS` and the exact `H1BOT_DOWNLOAD_*` variables the
+  API reads.
+- D11 stays **unticked**: the hand-off is implemented — `h1bot://pair?code=…`
+  (and `/complete`, `auth`, `/callback`) is parsed strictly (only a pairing
+  `code` and optional `state`, never a token), queued until the renderer loads,
+  and shown on the device screen without minting a new code; Windows/Linux argv,
+  macOS `open-url` and second-instance delivery are wired. It is waiting on the
+  end-to-end browser-to-app test: install a protocol-registered packaged build,
+  follow the website's `h1bot://pair?code=…` link from a real browser on Windows
+  and macOS, and confirm the app opens on the handed-off code. That test needs
+  signed installers, which this worktree cannot produce (no certificates, no
+  Electron binary).
+- D5 window motion is native in the packaged app: the OS window is created
+  hidden, scale/fade-in over 460 ms `cubic-bezier(0.2, 0.7, 0.2, 1)` and out
+  over 320 ms ease-in from `50% 46%`, with a close handshake, live
+  reduced-motion, supersede/settle handling, remembered bounds and no first-frame
+  flash. The in-window CSS animation remains the browser/test fallback, and is
+  disabled whenever the bridge exists.
+- Verification: 125 tests in 18 files pass; `typecheck`, package `lint` and
+  `build` pass; root `bun run lint` (deny-warnings) passes. Not run end-to-end:
+  no signing certificate, no Apple credentials and the Electron binary was
+  deliberately not downloaded, so no real `.exe`/`.dmg`, installer launch,
+  notarization, browser `h1bot://` round trip or live update check happened here.
+  `apps/desktop/RELEASE.md` lists the manual smoke test.
+- Version stays `0.0.0` until the release owner bumps it; with `0.0.0` no real
+  update comparison can succeed. K5's rsync mirror runs only when
+  `H1BOT_DOWNLOAD_SSH_KEY` and `H1BOT_DOWNLOAD_HOST` exist; otherwise the
+  installers and manifest still land on the GitHub release. No contract changes
+  were needed.
 ### S10

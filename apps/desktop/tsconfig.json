@@ -12,6 +12,7 @@
     "src/**/*.tsx",
     "test/**/*.ts",
     "test/**/*.tsx",
-    "vite.config.ts"
+    "vite.config.ts",
+    "electron-builder.config.ts"
   ]
 }
