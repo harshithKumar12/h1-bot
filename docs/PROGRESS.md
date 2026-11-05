@@ -9,7 +9,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S2 | Control-plane API | 1 | s2-api | not started | | |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | not started | | |
-| S5 | Harness adapter and DeepSeek | 1 | s5-harness | not started | | |
+| S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
 | S6 | Safety, secrets, local API guard | 1 | s6-safety | in progress | 2026-11-05 | P1–P15 ticked; R10 workspace side done (wiring waits on S4); PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | not started | | |
@@ -62,6 +62,46 @@ Each session edits only its own row and its own notes block. Status: not started
 ### S3
 ### S4
 ### S5
+- `packages/harness-adapter` is the only code that touches the vendored tree. One
+  embedded `@h1bot/sdk` host per run (`:memory:` DB), loaded lazily by URL so `tsc`
+  never typechecks `packages/opencode-core`. The seam is `CoreHost`/`CoreHostFactory`;
+  tests inject a fake, production uses `createEmbeddedCoreHost` (H1).
+- Provider path: registry entry + `SecretsPort` lookup (`model.deepseek.apiKey`) →
+  JSON config for the core. DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) via the
+  OpenAI-compatible endpoint. Reasoning defaults to `medium` (`low/medium/high`) and
+  `parallel_tool_calls: false` forces one tool call per model turn. The key exists
+  only in the in-memory config and is redacted from every event and error (H2/H3).
+- Events: `RunEventMapper` translates step/text/reasoning/tool/retry/execution
+  events into the frozen envelope (`step.start`, `agent.message`, `tool.call`,
+  `tool.result`, `retry.scheduled`, `error`, `diagnostic`), assigns per-run `seq`
+  from 1, keeps payloads JSON-safe and ignores unknown vendor events (H4).
+- Permission: a vendored `tool.execute.before` plugin awaits the H1BOT
+  `PermissionGate` for every core tool call; `check` → allow/deny, `ask` →
+  `requestApproval`, and any error fails closed. Core session rules are allow-all
+  because no human is attached to the embedded host — the plugin is the authority.
+  `callTool` gates too, memoises by idempotency key, and returns `ok:false` when no
+  out-of-band executor is configured (H5; S6 still owns the policy/approval surface).
+- `ProviderRegistry` + `defineOpenAICompatibleProvider()` + `registerProvider()` are
+  the switch point; unknown providers/models fail closed. `providerOverrides` adds
+  per-run reasoning effort, parallel-tool-calls and base URL without touching the
+  frozen contracts (H6).
+- Tests: 67 unit tests (`bun test`) cover config/secrets, gate/plugin, event mapping
+  (including a 250-round tool loop), run lifecycle/stop/abort/isolation, `callTool`
+  idempotency and a 120-round adapter loop. Two gated real-core e2e tests
+  (`H1BOT_HARNESS_E2E=1 bun test test/e2e.deepseek.test.ts`) boot the vendored core
+  against a local OpenAI-compatible SSE server and assert `reasoning_effort:
+  "medium"`, `parallel_tool_calls: false`, two sequential `read` calls, tool results
+  fed back, a permission check per call, reasoning/text events, and that a denied
+  call is blocked and reported back to the model. 2 pass in ~8s.
+- Blocker for S0 (not edited here): a clean install cannot resolve
+  `@h1bot/pty-win32-x64` from `packages/opencode-core/packages/process-daemon/npm/
+  index.js`; the renamed entrypoint requires `@h1bot/pty-${suffix}` while
+  `optionalDependencies` still install `@opencode/pty-*`. Locally worked around with
+  a gitignored junction (`.../npm/node_modules/@h1bot/pty-win32-x64` →
+  `@opencode/pty-win32-x64`); the committed fix belongs to S0.
+- `bun run lint`, `typecheck` and `build` are green in the package. The worktree has
+  no vendored `node_modules` of its own; the e2e ran on junctions to the main
+  checkout's installed tree (gitignored, not committed).
 ### S6
 - `packages/safety` implements P1–P15. Layers, bottom-up: `SafetyError`/
   `ApprovalRequiredError` with stable `SafetyErrorCode`; strict per-tool input

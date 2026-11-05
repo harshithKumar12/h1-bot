@@ -17,6 +17,9 @@
     "test": "bun test",
     "lint": "oxlint src test"
   },
+  "dependencies": {
+    "@h1bot/contracts": "workspace:*"
+  },
   "h1bot": {
     "owner": "S5",
     "items": "H1–H6"

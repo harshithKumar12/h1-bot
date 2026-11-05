@@ -37,6 +37,9 @@
     "packages/harness-adapter": {
       "name": "@h1bot/harness-adapter",
       "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+      },
     },
     "packages/runtime": {
       "name": "@h1bot/runtime",
