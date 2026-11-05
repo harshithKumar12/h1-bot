@@ -140,9 +140,7 @@ export function normalizeWorkspaceRoot(root: string, options: PathOptions = {}):
   if (!api.isAbsolute(root)) {
     throw new SafetyError('workspace_invalid_path', 'The workspace folder must be an absolute path.')
   }
-  if (platform === 'win32' && /^[\\/]{2}/.test(root) && !/^\\\\[?.]\\/.test(root)) {
-    throw new SafetyError('workspace_invalid_path', 'Network (UNC) workspaces are not allowed.')
-  }
+  // UNC and device roots were already refused by `assertBasicCandidate`.
   const normalized = stripTrailingSeparators(api.normalize(root), platform)
   if (isFilesystemRoot(normalized, platform) && options.allowFilesystemRoot !== true) {
     throw new SafetyError(

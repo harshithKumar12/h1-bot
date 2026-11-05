@@ -105,10 +105,6 @@ const PATTERNS: readonly RedactionPattern[] = Object.freeze([
 const SENSITIVE_KEY =
   /(?:api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|bearer[-_]?token|auth(?:orization)?|cookie|credential|client[-_]?secret|private[-_]?key|passw(?:or)?d|^token$|[-_.]token$|^secret$|[-_.]secret$)/i
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
 export interface RedactorOptions {
   /** Values shorter than this are not registered (avoids mangling real text). */
   readonly minRegisteredLength?: number

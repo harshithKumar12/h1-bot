@@ -17,6 +17,9 @@ export interface MacKeychainOptions {
 
 const ITEM_NOT_FOUND = 44
 
+/** Only these characters survive `security -i` quoting unchanged. */
+const SAFE_CLI_VALUE = /^[A-Za-z0-9._:/=+-]+$/
+
 /**
  * macOS Keychain backend for the .dmg build (checklist P14).
  *
@@ -139,5 +142,3 @@ export class MacKeychainSecrets implements SecretsPort {
     }
   }
 }
-
-const SAFE_CLI_VALUE = /^[A-Za-z0-9._:/=+-]+$/
