@@ -51,6 +51,16 @@ type Overlay =
 
 const TINTS = ['sky', 'pink', 'mint', 'amber'] as const
 
+function downloadJson(value: unknown, filename: string): void {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
 export function Workspace({
   deps,
   entitlement = deps.entitlement,
@@ -102,6 +112,46 @@ export function Workspace({
     if (selectedId !== null && bots.some((bot) => bot.id === selectedId)) return
     setSelectedId(bots[0]?.id ?? null)
   }, [bots, selectedId])
+
+  // With a live backend, bots and threads come from the local server and are
+  // refreshed when a runtime event arrives. The mock deps leave this inert.
+  useEffect(() => {
+    const backend = deps.backend
+    if (backend === undefined) return
+    let active = true
+    let busy = false
+    let queued = false
+    const sync = async (): Promise<void> => {
+      if (busy) {
+        queued = true
+        return
+      }
+      busy = true
+      try {
+        const snapshot = await backend.refresh()
+        if (!active) return
+        setBots(snapshot.bots)
+        setThreads(snapshot.threads)
+        setLiveSteps(snapshot.liveSteps)
+      } catch {
+        if (active) pushToast('Could not reach the local server.', 'error')
+      } finally {
+        busy = false
+        if (queued) {
+          queued = false
+          void sync()
+        }
+      }
+    }
+    void sync()
+    const unsubscribe = backend.subscribe(() => {
+      void sync()
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [deps.backend, pushToast])
 
   useEffect(() => {
     let active = true
@@ -187,6 +237,11 @@ export function Workspace({
     try {
       let taskId = bot.taskId
       if (!canReply) {
+        const backend = deps.backend
+        if (backend !== undefined && !(await backend.canStartTask())) {
+          pushToast('Your plan has ended. New tasks are locked; history is still available.', 'error')
+          return false
+        }
         const created = await deps.runtime.createTask({
           botId: bot.id,
           goal: text,
@@ -296,7 +351,27 @@ export function Workspace({
     }
   }
 
-  const createBot = (draft: BotDraft): void => {
+  const createBot = async (draft: BotDraft): Promise<void> => {
+    const backend = deps.backend
+    if (backend !== undefined) {
+      if (!(await backend.canCreateBot())) {
+        pushToast('Your plan does not allow another bot. History stays available.', 'error')
+        return
+      }
+      try {
+        const created = await backend.createBot(draft)
+        setBots((current) => [...current, created])
+        setThreads((current) => ({ ...current, [created.id]: [] }))
+        setLiveSteps((current) => ({ ...current, [created.id]: [] }))
+        setSelectedId(created.id)
+        setOverlay(null)
+        pushToast('Bot created')
+      } catch {
+        pushToast('Could not create the bot. Check the local server and try again.', 'error')
+      }
+      return
+    }
+
     const id = uid('bot')
     const tint = TINTS[bots.length % TINTS.length] ?? 'sky'
     const bot: BotRecord = {
@@ -321,7 +396,20 @@ export function Workspace({
     pushToast('Bot created')
   }
 
-  const editBot = (id: string, draft: BotDraft): void => {
+  const editBot = async (id: string, draft: BotDraft): Promise<void> => {
+    const backend = deps.backend
+    if (backend !== undefined) {
+      try {
+        const updated = await backend.updateBot(id, draft)
+        setBots((current) => current.map((bot) => (bot.id === id ? updated : bot)))
+        setOverlay(null)
+        pushToast('Bot updated')
+      } catch {
+        pushToast('Could not update the bot. Check the local server and try again.', 'error')
+      }
+      return
+    }
+
     setBots((current) =>
       current.map((bot) =>
         bot.id === id
@@ -340,7 +428,16 @@ export function Workspace({
     pushToast('Bot updated')
   }
 
-  const deleteBot = (id: string): void => {
+  const deleteBot = async (id: string): Promise<void> => {
+    const backend = deps.backend
+    if (backend !== undefined) {
+      try {
+        await backend.deleteBot(id)
+      } catch {
+        pushToast('Could not delete the bot. Check the local server and try again.', 'error')
+        return
+      }
+    }
     setBots((current) => current.filter((bot) => bot.id !== id))
     setThreads((current) => {
       const next = { ...current }
@@ -368,6 +465,18 @@ export function Workspace({
 
   const managePlan = (): void => deps.openExternal(LINKS.account)
   const manageComputers = (): void => deps.openExternal(LINKS.computers)
+
+  const exportDiagnostics = async (): Promise<void> => {
+    const backend = deps.backend
+    if (backend === undefined) return
+    try {
+      const bundle = await backend.exportDiagnostics()
+      downloadJson(bundle, 'h1bot-diagnostics.json')
+      pushToast('Diagnostics saved')
+    } catch {
+      pushToast('Could not export diagnostics. Check the local server.', 'error')
+    }
+  }
 
   const paletteActions: PaletteAction[] = [
     { id: 'new-task', label: 'New task', hint: 'Ctrl N', icon: 'plus', run: openNewTask },
@@ -547,6 +656,7 @@ export function Workspace({
           onSignOut={handleSignOut}
           onManagePlan={managePlan}
           onManageComputers={manageComputers}
+          onExportDiagnostics={deps.backend === undefined ? undefined : () => void exportDiagnostics()}
           onToast={pushToast}
           onClose={() => setOverlay(null)}
         />
@@ -576,9 +686,9 @@ export function Workspace({
           lockedReason={lockedReason}
           onSubmit={(draft) => {
             if (overlay.bot === undefined) {
-              createBot(draft)
+              void createBot(draft)
             } else {
-              editBot(overlay.bot.id, draft)
+              void editBot(overlay.bot.id, draft)
             }
           }}
           onDelete={
@@ -599,7 +709,7 @@ export function Workspace({
               <button type="button" className="btn btn--ghost" onClick={() => setOverlay(null)}>
                 Cancel
               </button>
-              <button type="button" className="btn btn--danger" onClick={() => deleteBot(overlay.bot.id)}>
+              <button type="button" className="btn btn--danger" onClick={() => void deleteBot(overlay.bot.id)}>
                 Delete bot
               </button>
             </>

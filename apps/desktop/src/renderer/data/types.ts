@@ -121,9 +121,48 @@ export interface Connectivity {
   readonly leaseExpiresAt: number | null
 }
 
+/** What the local server returns for a bot create/update. */
+export interface BotDraftInput {
+  readonly name: string
+  readonly workspaceDir: string
+  readonly permissionLevel: PermissionLevel
+  readonly standingInstructions: string
+  readonly model?: ModelRef
+}
+
+/** Everything the workspace needs to rebuild itself from the local server. */
+export interface DesktopSnapshot {
+  readonly account: AccountRecord
+  readonly entitlement: Entitlement
+  readonly connectivity: Connectivity
+  readonly bots: BotRecord[]
+  readonly threads: Record<string, ThreadItem[]>
+  readonly liveSteps: Record<string, LiveStep[]>
+}
+
+/**
+ * Optional live backend. `mock-workspace.ts` leaves it undefined; the local
+ * server bridge supplies it so bot CRUD and threads persist. All new work is
+ * gated by the entitlement checks before it reaches the runtime (A7).
+ */
+export interface DesktopBackend {
+  refresh(): Promise<DesktopSnapshot>
+  createBot(input: BotDraftInput): Promise<BotRecord>
+  updateBot(botId: string, input: BotDraftInput): Promise<BotRecord>
+  deleteBot(botId: string): Promise<void>
+  canCreateBot(): Promise<boolean>
+  canStartTask(): Promise<boolean>
+  /** Secret-free diagnostics bundle for support (V4). */
+  exportDiagnostics(): Promise<Record<string, unknown>>
+  /** Live runtime events, already filtered down to what the workspace needs. */
+  subscribe(listener: (event: { readonly botId: string; readonly taskId: string }) => void): () => void
+}
+
 export interface DesktopDeps {
   runtime: RuntimePort
   secrets: SecretsPort
+  /** Present only when the renderer is wired to a real local server. */
+  backend?: DesktopBackend
   account: AccountRecord
   entitlement: Entitlement
   connectivity: Connectivity

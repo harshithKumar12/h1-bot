@@ -19,6 +19,7 @@ export interface Props {
   readonly onSignOut: () => void
   readonly onManagePlan: () => void
   readonly onManageComputers: () => void
+  readonly onExportDiagnostics?: () => void
   readonly onToast: (message: string, tone?: 'success' | 'error') => void
   readonly onClose: () => void
 }
@@ -39,6 +40,7 @@ export function SettingsDialog({
   onSignOut,
   onManagePlan,
   onManageComputers,
+  onExportDiagnostics,
   onToast,
   onClose,
 }: Props) {
@@ -169,6 +171,22 @@ export function SettingsDialog({
                 : 'The bot can run commands, still bounded to its workspace folder.'}
           </p>
         </section>
+
+        {onExportDiagnostics === undefined ? null : (
+          <section className="settings__section" aria-labelledby="settings-diagnostics">
+            <h3 id="settings-diagnostics" className="settings__title">
+              Diagnostics
+            </h3>
+            <p className="settings__text">
+              A support bundle with runtime state, plan status and classified errors. It never contains the launch
+              token, a model key or any other secret value.
+            </p>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={onExportDiagnostics}>
+              <Icon name="file" size={14} />
+              Export diagnostics
+            </button>
+          </section>
+        )}
 
         <section className="settings__section" aria-labelledby="settings-account">
           <h3 id="settings-account" className="settings__title">
