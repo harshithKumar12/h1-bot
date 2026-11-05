@@ -21,6 +21,15 @@ import { InstanceLock } from './instance-lock.js'
 import { createRequestHandler, type LocalServerOptions } from './server.js'
 import { BotWorkspaceStore } from './workspace-store.js'
 
+function startingHandler(
+  _req: import('node:http').IncomingMessage,
+  res: import('node:http').ServerResponse,
+): void {
+  res.statusCode = 503
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.end(JSON.stringify({ error: { code: 'starting', message: 'The local server is still starting.' } }))
+}
+
 /**
  * Boot the loopback local server (S7).
  *
@@ -179,11 +188,7 @@ export async function startLocalServer(
     const requestedPort = options.port ?? config.port
     const requestedHost = options.host ?? config.host
     let handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void =
-      (_req, res) => {
-        res.statusCode = 503
-        res.setHeader('content-type', 'application/json; charset=utf-8')
-        res.end(JSON.stringify({ error: { code: 'starting', message: 'The local server is still starting.' } }))
-      }
+      startingHandler
     server = createServer((req, res) => handler(req, res))
     const address = await listen(server, requestedPort, requestedHost)
     const actualPort = address.port

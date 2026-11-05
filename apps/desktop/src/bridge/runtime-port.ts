@@ -76,6 +76,10 @@ export class HttpRuntimePort implements RuntimePort {
     })
   }
 
+  async appendEvent(taskId: string, type: string, payload: unknown): Promise<void> {
+    await this.client.post(`/api/tasks/${encodeURIComponent(taskId)}/events`, { type, payload })
+  }
+
   async history(taskId: string, sinceSeq?: number): Promise<EventEnvelope[]> {
     const suffix = sinceSeq === undefined ? '' : `?since=${encodeURIComponent(String(sinceSeq))}`
     return this.client.get<EventEnvelope[]>(`/api/tasks/${encodeURIComponent(taskId)}/events${suffix}`)

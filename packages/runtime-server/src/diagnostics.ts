@@ -104,7 +104,7 @@ async function collectErrors(
   }
   // Newest first, then bounded: a diagnostics export must stay readable.
   return errors
-    .sort((left, right) => right.ts - left.ts)
+    .toSorted((left, right) => right.ts - left.ts)
     .slice(0, limit)
 }
 

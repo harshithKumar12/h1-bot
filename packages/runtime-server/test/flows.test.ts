@@ -318,17 +318,17 @@ describe('tasks (H7)', () => {
   })
 })
 
-describe('approvals (G6/G7)', () => {
-  async function runningTask(server: TestServer): Promise<{ botId: string; taskId: string; workspaceDir: string }> {
-    const bot = await createBot(server)
-    const task = await server.json<TaskDetail>('POST', '/api/tasks', {
-      botId: bot.id,
-      goal: 'Needs a human',
-    })
-    await server.runtime.transition(task.id, 'running')
-    return { botId: bot.id, taskId: task.id, workspaceDir: task.workspaceDir }
-  }
+async function runningTask(server: TestServer): Promise<{ botId: string; taskId: string; workspaceDir: string }> {
+  const bot = await createBot(server)
+  const task = await server.json<TaskDetail>('POST', '/api/tasks', {
+    botId: bot.id,
+    goal: 'Needs a human',
+  })
+  await server.runtime.transition(task.id, 'running')
+  return { botId: bot.id, taskId: task.id, workspaceDir: task.workspaceDir }
+}
 
+describe('approvals (G6/G7)', () => {
   test('lists a pending approval, records it on the task and decides it', async () => {
     await withServer({}, async (server) => {
       const { botId, taskId, workspaceDir } = await runningTask(server)
@@ -502,38 +502,38 @@ describe('secrets and diagnostics (V4, P14/P15)', () => {
   })
 })
 
-describe('server-sent events (G8)', () => {
-  async function firstStreamText(
-    url: string,
-    token: string,
-    until: string,
-    timeoutMs = 3_000,
-  ): Promise<string> {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      const response = await fetch(url, {
-        headers: { authorization: `Bearer ${token}` },
-        signal: controller.signal,
-      })
-      expect(response.status).toBe(200)
-      expect(response.headers.get('content-type')).toContain('text/event-stream')
-      const reader = response.body?.getReader()
-      if (reader === undefined) throw new Error('no response body')
-      let text = ''
-      while (!text.includes(until)) {
-        const { value, done } = await reader.read()
-        if (done) break
-        text += Buffer.from(value).toString('utf8')
-      }
-      await reader.cancel().catch(() => undefined)
-      return text
-    } finally {
-      clearTimeout(timer)
-      controller.abort()
+async function firstStreamText(
+  url: string,
+  token: string,
+  until: string,
+  timeoutMs = 3_000,
+): Promise<string> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/event-stream')
+    const reader = response.body?.getReader()
+    if (reader === undefined) throw new Error('no response body')
+    let text = ''
+    while (!text.includes(until)) {
+      const { value, done } = await reader.read()
+      if (done) break
+      text += Buffer.from(value).toString('utf8')
     }
+    await reader.cancel().catch(() => undefined)
+    return text
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
   }
+}
 
+describe('server-sent events (G8)', () => {
   test('task and event streams replay durable history', async () => {
     await withServer({}, async (server) => {
       const bot = await createBot(server)

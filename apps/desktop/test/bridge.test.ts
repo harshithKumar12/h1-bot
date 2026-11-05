@@ -275,6 +275,40 @@ describe('thread mapping', () => {
   })
 })
 
+async function expiredPlanFetch(url: string): Promise<Response> {
+  if (url.endsWith('/api/entitlement')) {
+    return jsonResponse({
+      accountId: 'acct_1',
+      entitlement: {
+        accountId: 'acct_1',
+        plan: 'free',
+        status: 'expired',
+        botLimit: 1,
+        botsUsed: 1,
+        deviceLimit: 1,
+        trialEndsAt: null,
+        periodEndsAt: null,
+        features: { automation: false, integrations: false },
+        updatedAt: 1,
+      },
+      online: true,
+    })
+  }
+  if (url.endsWith('/api/bootstrap')) {
+    return jsonResponse({
+      account: { email: '', name: '', initials: '?', computers: 0 },
+      entitlement: null,
+      plan: { accountId: 'acct_1', entitlement: null, online: true, stale: false, fetchedAt: 1, error: null },
+      connectivity: { online: true, leaseExpiresAt: null },
+      links: SERVER_LINKS,
+      bots: [],
+      tasks: [],
+      events: {},
+    })
+  }
+  return jsonResponse({})
+}
+
 describe('live desktop wiring', () => {
   it('builds deps from a bootstrap snapshot and keeps links from the server', async () => {
     const calls: string[] = []
@@ -332,40 +366,7 @@ describe('live desktop wiring', () => {
   })
 
   it('refreshes bots and blocks new work from the cached plan', async () => {
-    const fetchImpl = async (url: string): Promise<Response> => {
-      if (url.endsWith('/api/entitlement')) {
-        return jsonResponse({
-          accountId: 'acct_1',
-          entitlement: {
-            accountId: 'acct_1',
-            plan: 'free',
-            status: 'expired',
-            botLimit: 1,
-            botsUsed: 1,
-            deviceLimit: 1,
-            trialEndsAt: null,
-            periodEndsAt: null,
-            features: { automation: false, integrations: false },
-            updatedAt: 1,
-          },
-          online: true,
-        })
-      }
-      if (url.endsWith('/api/bootstrap')) {
-        return jsonResponse({
-          account: { email: '', name: '', initials: '?', computers: 0 },
-          entitlement: null,
-          plan: { accountId: 'acct_1', entitlement: null, online: true, stale: false, fetchedAt: 1, error: null },
-          connectivity: { online: true, leaseExpiresAt: null },
-          links: SERVER_LINKS,
-          bots: [],
-          tasks: [],
-          events: {},
-        })
-      }
-      return jsonResponse({})
-    }
-    const live = await createLiveDesktop({ target: TARGET, fetchImpl: fetchImpl as typeof fetch })
+    const live = await createLiveDesktop({ target: TARGET, fetchImpl: expiredPlanFetch as typeof fetch })
     const backend = live.backend
     expect(await backend.canCreateBot()).toBe(false)
     expect(await backend.canStartTask()).toBe(false)

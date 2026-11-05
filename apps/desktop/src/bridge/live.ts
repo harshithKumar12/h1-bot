@@ -241,6 +241,8 @@ const DEFAULT_LINKS_FALLBACK: LinkConfig = {
  * back to the mock workspace.
  */
 export function readInjectedServer(value?: unknown): LocalApiTarget | null {
+  // The desktop shell injects this exact global name; it is part of the bridge contract.
+  // oxlint-disable-next-line eslint/no-underscore-dangle
   const candidate = value ?? (globalThis as { __H1BOT_LOCAL_SERVER__?: unknown }).__H1BOT_LOCAL_SERVER__
   if (typeof candidate !== 'object' || candidate === null) return null
   const record = candidate as { url?: unknown; token?: unknown }

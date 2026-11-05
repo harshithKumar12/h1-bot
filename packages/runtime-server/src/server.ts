@@ -543,6 +543,17 @@ export function createRequestHandler(
       sendJson(res, 200, await eventIds(options.runtime, taskId, Number.isFinite(since) ? since : 0))
       return
     }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'POST' && route[2] === 'events') {
+      const taskId = route[1] as string
+      const task = await options.runtime.getTask(taskId)
+      if (task === null) throw notFound('unknown_task', 'That task does not exist.')
+      const body = await readJson(req)
+      const type = str(body.type)
+      if (type === null) throw badRequest('invalid_event_type', 'An event needs a type.')
+      await options.runtime.appendEvent(taskId, type, body.payload)
+      sendJson(res, 201, { ok: true, taskId })
+      return
+    }
     if (route.length === 3 && route[0] === 'tasks' && method === 'GET' && route[2] === 'approvals') {
       const taskId = route[1] as string
       const task = await options.runtime.getTask(taskId)
@@ -678,7 +689,7 @@ export function createRequestHandler(
         bucket.push(toTaskSummary(task))
         grouped[task.botId] = bucket
       }
-      sendJson(res, 200, Object.fromEntries(Object.entries(grouped).map(([bot, list]) => [bot, list.sort((a, b) => b.createdAt - a.createdAt)])))
+      sendJson(res, 200, Object.fromEntries(Object.entries(grouped).map(([bot, list]) => [bot, list.toSorted((a, b) => b.createdAt - a.createdAt)])))
       return
     }
     if (route.length === 1 && route[0] === 'approvals' && method === 'GET') {

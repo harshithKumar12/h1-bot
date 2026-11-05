@@ -167,11 +167,15 @@ export function eventsToThread(
   const byKey = new Map<string, ThreadItem>()
   const pending = new Map<string, Extract<ThreadItem, { kind: 'approval' }>>()
   for (const events of Object.values(eventsByTask)) {
+    // The spread already copies; the ES2022 lib target has no Array#toSorted.
+    // oxlint-disable-next-line unicorn/no-array-sort
     for (const event of [...events].sort((left, right) => left.seq - right.seq)) {
       const item = eventToThreadItem(event, hints, pending)
       if (item === null) continue
       byKey.set(item.kind === 'approval' ? `${item.taskId}:${item.requestId}` : item.id, item)
     }
   }
+  // The spread already copies; the ES2022 lib target has no Array#toSorted.
+  // oxlint-disable-next-line unicorn/no-array-sort
   return [...byKey.values()].sort((left, right) => left.ts - right.ts)
 }
