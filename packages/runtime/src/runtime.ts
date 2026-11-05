@@ -382,13 +382,20 @@ export class DurableRuntime implements RuntimePort {
     return event
   }
 
-  /** Append a durable event (used by S7 and step runners). Returns the envelope. */
+  /** Append a durable event (used internally and by step runners). Returns the envelope. */
   publish(taskId: TaskId, type: string, payload: unknown, ts?: number): EventEnvelope {
     return this.tx(() => this.emitUnsafe(taskId, type, payload, ts))
   }
 
+  /**
+   * `RuntimePort.appendEvent`: append a component-owned domain event
+   * (automation, S8) to the task's durable history. The runtime owns `id`,
+   * `seq` and `ts`, redacts known secrets, persists the row and then notifies
+   * subscribers. Unknown tasks and non-JSON payloads are rejected before any
+   * row is written.
+   */
   async appendEvent(taskId: TaskId, type: string, payload: unknown): Promise<void> {
-    this.publish(taskId, type, payload)
+    this.publish(taskId, requireEventType(type), requireEventPayload(payload))
   }
 
   async history(taskId: TaskId, sinceSeq = 0): Promise<EventEnvelope[]> {
@@ -1808,4 +1815,29 @@ function missingStepRunner(): StepRunner {
       throw new FatalError('No step runner or harness is configured', { code: 'no_step_runner' })
     },
   }
+}
+
+/** `appendEvent` accepts any non-empty type; the contract keeps the set open. */
+function requireEventType(type: string): string {
+  if (typeof type !== 'string' || type.trim() === '') {
+    throw new FatalError('Event type must be a non-empty string', { code: 'invalid_event_type' })
+  }
+  return type
+}
+
+/** Events are persisted as JSON, so reject payloads that cannot round-trip. */
+function requireEventPayload(payload: unknown): unknown {
+  let encoded: string | undefined
+  try {
+    encoded = JSON.stringify(payload)
+  } catch (error) {
+    throw new FatalError(
+      `Event payload is not JSON-serializable: ${error instanceof Error ? error.message : String(error)}`,
+      { code: 'invalid_event_payload' },
+    )
+  }
+  if (encoded === undefined) {
+    throw new FatalError('Event payload must be JSON-serializable', { code: 'invalid_event_payload' })
+  }
+  return payload
 }

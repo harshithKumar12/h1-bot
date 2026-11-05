@@ -332,19 +332,30 @@ Each session edits only its own row and its own notes block. Status: not started
 - `SecretRedactor` pulls values only from `SecretsPort`, keeps them in memory, and
   redacts event payloads, task errors and step errors before persistence. No key is
   written to SQLite or included in diagnostics (P15 input).
-- Migrations (`src/migrations.ts`): two real forward-only migrations, checksummed
-  prefix validation, `VACUUM INTO` backup before upgrading an existing database, an
-  integrity/table/`user_version` `verify()`, and a refusal to migrate when the
-  backup is missing or the history is newer/tampered (R14).
-- Tests: 43 Bun tests in 9 files (`state`, `bots`, `runner`, `lease`, `revert`,
-  `migrations`, `tool`, `crash`, `smoke`). `test/crash.test.ts` spawns a real child
-  process that kills itself with SIGKILL mid-step after committing a tool effect; the
-  parent proves resumption from the checkpoint, `attempts = 2` on the second step,
-  no replay of the effect, and the first todo is not re-run. The `tool` tests cover
-  cached idempotent results, deny-without-harness-call, the ask/approve path, and
-  secret redaction of stored step errors.
+- RuntimePort events: `appendEvent(taskId, type, payload)` appends a
+  component-owned domain event for automation (S8) without bypassing the runner.
+  The runtime owns `id`/`seq`/`ts`, redacts known secrets, persists the row in
+  `events` and notifies subscribers only after commit. It rejects unknown tasks
+  (`unknown_task`), empty/whitespace types (`invalid_event_type`) and payloads
+  that cannot be stored as JSON (`invalid_event_payload`) before writing anything.
+- Migrations (`src/migrations.ts`): three forward-only migrations (0001-0002 for
+  the runner, 0003 reserves the automation tables the updated `SQLITE_TABLES`
+  requires), checksummed prefix validation, `VACUUM INTO` backup before upgrading
+  an existing database, an integrity/table/`user_version` `verify()`, and a
+  refusal to migrate when the backup is missing or the history is newer/tampered
+  (R14).
+- Tests: 50 Bun tests in 10 files (`state`, `bots`, `events`, `runner`, `lease`,
+  `revert`, `migrations`, `tool`, `crash`, `smoke`). `test/events.test.ts` covers
+  `appendEvent` durability, seq continuity across reopen, subscriber delivery,
+  unknown-task/type/payload rejection and secret redaction. `test/crash.test.ts`
+  spawns a real child process that kills itself with SIGKILL mid-step after
+  committing a tool effect; the parent proves resumption from the checkpoint,
+  `attempts = 2` on the second step, no replay of the effect, and the first todo
+  is not re-run. The `tool` tests cover cached idempotent results,
+  deny-without-harness-call, the ask/approve path, and secret redaction of stored
+  step errors.
 - Verified on this box: `bun run typecheck` clean, `bun x oxlint src test` clean,
-  `bun test` 43 pass / 0 fail. Root `bun run check` was not run: the package only
+  `bun test` 50 pass / 0 fail. Root `bun run check` was not run: the package only
   declares `@h1bot/contracts` and does not touch root config.
 - Boundaries for the other sessions: S3 renders progress; S2/S7 compute entitlement
   (`createBot(input, { maxBots })` enforces it); S6 supplies the permission policy

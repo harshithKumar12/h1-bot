@@ -13,7 +13,7 @@ Implementations receive only the frozen contract ports (`HarnessPort`,
 never writes one to SQLite.
 
 ## Status
-Implemented and covered by 43 Bun tests across 9 files, including a real
+Implemented and covered by 50 Bun tests across 10 files, including a real
 crash-injection test that kills a child process mid-step and proves the parent
 resumes without repeating finished work or replaying a committed side effect.
 
@@ -80,6 +80,7 @@ todo item, harness events forwarded into the durable event log. Pass a custom
 | Concurrency (G3) | `runAll()` runs independent tasks side by side up to `maxConcurrency`. |
 | Long tasks (G9/G10) | The todo driver keeps taking the next pending item and accepts `addTodo` at runtime, until the list is complete. |
 | Progress (G8) | `getProgress()` reports totals, current todo, step count and attempts; events are streamed through `subscribe`/`history`. |
+| Component events | `appendEvent()` lets another component (automation, S8) append a domain event; the runtime owns `id`, `seq` and `ts`, redacts known secrets, persists the row and then notifies subscribers. Unknown tasks, empty types and non-JSON payloads are rejected before anything is written. |
 | Bot limit (G11) | `createBot(input, { maxBots })` enforces the entitlement the server passes in; soft-deleted bots do not count. |
 
 ## Storage
@@ -106,7 +107,7 @@ src/snapshot.ts             bounded workspace capture/restore
 src/redactor.ts             SecretPort-backed redaction
 src/types.ts                public runtime types (extends the frozen contracts)
 src/util.ts                 ids, stable hashing, sleep
-test/                       state, bots, runner, lease, revert, migrations, tool, crash, smoke
+test/                       state, bots, events, runner, lease, revert, migrations, tool, crash, smoke
 ```
 
 ## Out of scope for S4
