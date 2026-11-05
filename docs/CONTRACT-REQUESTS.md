@@ -149,6 +149,46 @@ from this backlog to make room for it.
   sent.
 - **Breaking?** No. Additive; S1 and S2.
 
+---
+
+## `RuntimePort.appendEvent` for automation events
+
+- **Requested by:** S8
+- **Date:** 2026-11-05
+- **Contract:** `RuntimePort` in `packages/contracts/src/ports/runtime.ts`
+- **Change:** add `appendEvent(taskId, event: EventEnvelope): Promise<void>` (or a
+  narrowly typed `appendEvent(taskId, type, payload)`), so a component other than the
+  runner can write an event into the durable task history.
+- **Why:** workflow/trigger progress (trigger accepted, workflow started, step
+  checkpointed, workflow done/failed) belongs in the same per-task event history that
+  V2/V4 render. Today `RuntimePort` only exposes `history`/`subscribe`; the automation
+  package can checkpoint but cannot append a domain event, so those steps are invisible
+  after a restart unless they are encoded inside checkpoint state.
+- **Current workaround:** `AutomationEventSink` / `InMemoryEventBus` in
+  `packages/automation/src/registry.ts`. Events are emitted in-process and covered by
+  tests, but they are not durable and do not appear in `RuntimePort.history` or
+  `subscribe`.
+- **Breaking?** No. Additive method; the S4 in-memory and SQLite implementations need
+  to implement it.
+
+## SQLite table names for automation state
+
+- **Requested by:** S8
+- **Date:** 2026-11-05
+- **Contract:** `SQLITE_TABLES` in `packages/contracts/src/db/table-names.ts`
+- **Change:** add the desktop-local tables automation needs, for example
+  `automation_workflows`, `automation_triggers`, `automation_agents`,
+  `automation_memory`, and `automation_trigger_ledger` (final names up to S0/S4).
+- **Why:** workflow/trigger/agent definitions, M1 memory records and the webhook/tick
+  dedupe ledger must survive a restart. X1/X9 webhook and external-trigger dedupe is
+  only correct if the last delivery/cursor is durable; today the ledger is in memory.
+- **Current workaround:** in-memory `WorkflowRegistry`, `TriggerRegistry`,
+  `AgentRegistry`, `InMemoryMemoryStore` and `InMemoryTriggerLedger` in
+  `packages/automation/src`. The package accepts injected store/ledger interfaces, so
+  a SQLite-backed implementation can land without changing callers.
+- **Breaking?** No. Additive table names; the S4 schema owns the migration.
+
+
 
 ---
 

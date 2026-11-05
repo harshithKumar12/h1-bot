@@ -9,7 +9,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
-| S8 | Automation, MCP, templates, triggers | 2 | s8-automation | not started | | |
+| S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X10, M1–M3, P16 implemented against contracts ports; NEXT items behind flags; 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
 
@@ -442,5 +442,41 @@ Each session edits only its own row and its own notes block. Status: not started
   - No changes were needed in `packages/contracts`; no contract requests filed.
 ### S7
 ### S8
+- `packages/automation` implements X1–X10, M1–M3 and P16 against `RuntimePort`,
+  `PermissionPort`, `EntitlementPort` and `SecretsPort`; it depends only on
+  `@h1bot/contracts` and does not import other feature packages.
+- Triggers: manual, event, HMAC-signed webhook (timestamp window, delivery dedupe),
+  cron and external source polling. Every firing writes a ledger entry; webhook/tick
+  replays are ignored. `tick()` drives schedules and external cursors.
+- Workflows: deterministic interpreter for conditions, the full action catalog,
+  branches and bounded loops. Every run creates a `RuntimePort` task and saves a
+  checkpoint per executed step; tool calls route through the execution engine, so
+  permission checks and human approval apply. Template actions (`templateId`) render
+  into the child task goal/instructions/todos.
+- Execution: `ExecutionEngine` over injected adapters. Browser and computer adapters
+  fail closed without a driver; the API adapter enforces https, private-host denial,
+  host allow-list, timeout, response truncation and credential scrubbing. MCP tools
+  (local and remote) are adapters, and the MCP host routes `tools/call` through the
+  same engine.
+- Plan gating: `AutomationGate` fails closed on a missing/expired plan or missing
+  `automation`/`integrations` feature. Integration catalog visibility uses the same
+  entitlement check.
+- Delegation (P16): review denies self/cycle/cross-account/depth/limit/allow-list and
+  permission escalation; cross-bot or restricted-shell hand-offs require human
+  approval. Delegated runs create child tasks with `parentId`.
+- NEXT items are implemented but default to `false` in `NEXT_ITEM_FLAGS`
+  (`memory`, `learnedWorkflows`, `alwaysOn`, `cloudVm`, `delegation`). M1 memory
+  redacts credential-shaped keys in learned-workflow proposals; M2 adds proactive
+  policies; M3 is a provider interface with lifecycle tracking, not a live provider.
+- Tests: 269 across 17 files, including adversarial cases for bad signatures/stale
+  timestamps, replay dedupe, disabled entitlements, permission denial, approval
+  rejection, private hosts, credential leakage and delegation cycles. `typecheck`,
+  `build` and `lint` exit 0.
+- Contract requests filed: `RuntimePort.appendEvent` (durable automation events) and
+  SQLite table names for automation definitions/memory/ledger. Until they land,
+  events use a local sink and registries/ledger are in memory; both are injected
+  interfaces, so swapping in S4 implementations needs no caller changes.
+- Not claimed: no live browser/computer driver, no live cloud provider, and no
+  SQLite persistence (see the contract requests above).
 ### S9
 ### S10
