@@ -8,7 +8,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
-| S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; not merged; D11/G1/G2/D13 wait on S9/real-app smoke |
+| S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; PR open; H7 waits on a real-model smoke run, D11/G1/G2/D13 on S9/real-app smoke |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
@@ -484,11 +484,12 @@ Each session edits only its own row and its own notes block. Status: not started
   body-less POSTs, SSE chunking, event mapping, entitlement gates, diagnostics
   export, descriptor parsing and link replacement. Typecheck, lint and build pass
   for both packages.
-- Caveats: H7 is wired end to end but exercised with `FakeHarness`, because a
-  live run needs a model key; that smoke test is still pending. D11, G1, G2 and
-  D13 stay unticked: they need S9's packaged shell/deep-link hand-off and a real
-  Electron run before they are honest claims. No `packages/contracts` changes;
-  no contract requests filed.
+- Caveats: **H7 is unticked and waiting on a real-model smoke run.** The UI →
+  local server → runtime → harness path is wired and tested with `FakeHarness`,
+  but no run has used a live model key yet. D11, G1, G2 and D13 stay unticked:
+  they need S9's packaged shell/deep-link hand-off and a real Electron run before
+  they are honest claims. No `packages/contracts` changes; no contract requests
+  filed.
 ### S8
 - `packages/automation` implements the S8 surface against `RuntimePort`,
   `PermissionPort`, `EntitlementPort` and `SecretsPort`; it depends only on
