@@ -17,6 +17,12 @@
     "test": "bun test",
     "lint": "oxlint src test"
   },
+  "dependencies": {
+    "@h1bot/contracts": "workspace:*",
+    "@h1bot/harness-adapter": "workspace:*",
+    "@h1bot/runtime": "workspace:*",
+    "@h1bot/safety": "workspace:*"
+  },
   "h1bot": {
     "owner": "S7",
     "items": "H7, G4, G6–G8, G11, R11–R13, V1–V4, A7"
