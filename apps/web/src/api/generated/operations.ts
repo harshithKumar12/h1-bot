@@ -120,6 +120,15 @@ export const CONTRACT_OPERATIONS = {
     requestType: "CheckoutRequest",
     responseType: "CheckoutSession",
   },
+  postBillingPortalSessions: {
+    method: "POST",
+    path: "/billing/portal-sessions",
+    status: 201,
+    auth: true,
+    pathParams: [],
+    requestType: null,
+    responseType: "PortalSession",
+  },
   getDownloads: {
     method: "GET",
     path: "/downloads",
@@ -145,6 +154,7 @@ export const CONTRACT_PATHS: readonly string[] = [
   "/entitlement",
   "/billing-webhook",
   "/billing/checkout-sessions",
+  "/billing/portal-sessions",
   "/downloads",
 ]
 

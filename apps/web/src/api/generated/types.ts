@@ -74,6 +74,11 @@ export interface CheckoutSession {
   expiresAt: number
 }
 
+export interface PortalSession {
+  url: string
+  expiresAt: number
+}
+
 export interface BillingWebhookEvent {
   id: string
   provider: string
