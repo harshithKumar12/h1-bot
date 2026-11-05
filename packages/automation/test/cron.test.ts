@@ -6,10 +6,10 @@ const MONDAY_0900 = Date.UTC(2026, 0, 5, 9, 0, 0)
 describe('cron parsing', () => {
   test('parses lists, ranges, steps and names', () => {
     const schedule = parseCron('*/15 9-17 * JAN-MAR MON-FRI')
-    expect([...schedule.minutes].sort((a, b) => a - b)).toEqual([0, 15, 30, 45])
-    expect([...schedule.hours].sort((a, b) => a - b)).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17])
-    expect([...schedule.months].sort((a, b) => a - b)).toEqual([1, 2, 3])
-    expect([...schedule.daysOfWeek].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5])
+    expect([...schedule.minutes].toSorted((a, b) => a - b)).toEqual([0, 15, 30, 45])
+    expect([...schedule.hours].toSorted((a, b) => a - b)).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17])
+    expect([...schedule.months].toSorted((a, b) => a - b)).toEqual([1, 2, 3])
+    expect([...schedule.daysOfWeek].toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4, 5])
     expect(schedule.dayOfMonthRestricted).toBe(false)
     expect(schedule.dayOfWeekRestricted).toBe(true)
   })
@@ -22,8 +22,8 @@ describe('cron parsing', () => {
 
   test('accepts a single value, a list and a named month', () => {
     const schedule = parseCron('5,10 0 1,15 DEC *')
-    expect([...schedule.minutes].sort((a, b) => a - b)).toEqual([5, 10])
-    expect([...schedule.daysOfMonth].sort((a, b) => a - b)).toEqual([1, 15])
+    expect([...schedule.minutes].toSorted((a, b) => a - b)).toEqual([5, 10])
+    expect([...schedule.daysOfMonth].toSorted((a, b) => a - b)).toEqual([1, 15])
     expect(schedule.months.has(12)).toBe(true)
   })
 

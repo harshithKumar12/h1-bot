@@ -41,7 +41,7 @@ function host(
   return new McpToolHost({ serverName: 'h1bot', serverVersion: '9.9.9', tools, engine, context })
 }
 
-function request(method: string, params?: unknown, id: number | string = 1): McpRequest {
+function rpc(method: string, params?: unknown, id: number | string = 1): McpRequest {
   return { jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) }
 }
 
@@ -328,40 +328,40 @@ describe('McpServerRegistry', () => {
 describe('McpToolHost', () => {
   test('handles initialize, notifications, ping and tools/list', async () => {
     const server = host()
-    const init = await server.handle(request('initialize'))
+    const init = await server.handle(rpc('initialize'))
     expect(init.result).toMatchObject({
       protocolVersion: '2024-11-05',
       serverInfo: { name: 'h1bot', version: '9.9.9' },
     })
-    await expect(server.handle(request('notifications/initialized'))).resolves.toMatchObject({ result: {} })
-    await expect(server.handle(request('ping'))).resolves.toMatchObject({ result: {} })
-    const list = await server.handle(request('tools/list'))
+    await expect(server.handle(rpc('notifications/initialized'))).resolves.toMatchObject({ result: {} })
+    await expect(server.handle(rpc('ping'))).resolves.toMatchObject({ result: {} })
+    const list = await server.handle(rpc('tools/list'))
     expect(list.result).toEqual({
       tools: [{ name: 'echo', description: 'Echo' }],
     })
   })
 
   test('routes tools/call through the execution engine and its permission gate', async () => {
-    const allowed = await host().handle(request('tools/call', { name: 'echo', arguments: { a: 1 } }))
+    const allowed = await host().handle(rpc('tools/call', { name: 'echo', arguments: { a: 1 } }))
     expect(allowed.result).toEqual({
       content: [{ type: 'text', text: '{"echoed":{"a":1}}' }],
       isError: false,
     })
 
-    const denied = await host(undefined, 'deny').handle(request('tools/call', { name: 'echo', arguments: {} }))
+    const denied = await host(undefined, 'deny').handle(rpc('tools/call', { name: 'echo', arguments: {} }))
     expect(denied.result).toMatchObject({ isError: true })
     expect(JSON.stringify(denied.result)).toContain('execution_denied')
   })
 
   test('returns JSON-RPC errors for bad requests', async () => {
     const server = host()
-    await expect(server.handle(request('tools/call', { name: 'nope' }))).resolves.toMatchObject({
+    await expect(server.handle(rpc('tools/call', { name: 'nope' }))).resolves.toMatchObject({
       error: { code: -32602 },
     })
-    await expect(server.handle(request('tools/call', 'nope'))).resolves.toMatchObject({
+    await expect(server.handle(rpc('tools/call', 'nope'))).resolves.toMatchObject({
       error: { code: -32602 },
     })
-    await expect(server.handle(request('unknown/method'))).resolves.toMatchObject({ error: { code: -32601 } })
+    await expect(server.handle(rpc('unknown/method'))).resolves.toMatchObject({ error: { code: -32601 } })
     await expect(
       server.handle({ jsonrpc: '1.0', id: 1, method: 'ping' } as McpRequest),
     ).resolves.toMatchObject({ error: { code: -32600 } })

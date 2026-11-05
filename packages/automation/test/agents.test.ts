@@ -62,30 +62,30 @@ describe('AgentPlanner', () => {
   })
 })
 
-describe('delegation review', () => {
-  function review(
-    request: Partial<Parameters<typeof reviewDelegation>[0]['request']> = {},
-    options: {
-      from?: AgentDefinition
-      to?: AgentDefinition
-      policy?: DelegationPolicy
-      delegationsSoFar?: number
-    } = {},
-  ) {
-    return reviewDelegation({
-      parent: options.from ?? parent,
-      target: options.to ?? target,
-      request: {
-        fromAgentId: (options.from ?? parent).id,
-        toAgentId: (options.to ?? target).id,
-        goal: 'Do the thing',
-        ...request,
-      },
-      ...(options.policy === undefined ? {} : { policy: options.policy }),
-      ...(options.delegationsSoFar === undefined ? {} : { delegationsSoFar: options.delegationsSoFar }),
-    })
-  }
+function review(
+  request: Partial<Parameters<typeof reviewDelegation>[0]['request']> = {},
+  options: {
+    from?: AgentDefinition
+    to?: AgentDefinition
+    policy?: DelegationPolicy
+    delegationsSoFar?: number
+  } = {},
+) {
+  return reviewDelegation({
+    parent: options.from ?? parent,
+    target: options.to ?? target,
+    request: {
+      fromAgentId: (options.from ?? parent).id,
+      toAgentId: (options.to ?? target).id,
+      goal: 'Do the thing',
+      ...request,
+    },
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
+    ...(options.delegationsSoFar === undefined ? {} : { delegationsSoFar: options.delegationsSoFar }),
+  })
+}
 
+describe('delegation review', () => {
   const sameBot = agent({
     id: 'agent_c',
     name: 'Gamma',
