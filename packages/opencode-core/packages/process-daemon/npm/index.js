@@ -12,6 +12,6 @@ export const binaryPath =
     ? path.join(
         path.dirname(require.resolve(`@opencode/pty-${suffix}/package.json`)),
         "bin",
-        process.platform === "win32" ? "h1bot-pty.exe" : "h1bot-pty",
+        process.platform === "win32" ? "opencode-pty.exe" : "opencode-pty",
       )
     : undefined

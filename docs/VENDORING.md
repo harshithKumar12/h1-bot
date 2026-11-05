@@ -115,18 +115,30 @@ Post-rename adjustments required by the registry:
   `optionalDependencies` (`@opencode/pty-<platform>@0.4.0`): these are third-party
   prebuilt binaries on npm, not workspace packages, and renaming them breaks
   install. The local package itself is `@h1bot/pty` and its bin is `h1bot-pty`.
-- **Runtime-built platform names stay `@opencode/`.** `npm/index.js` and
-  `script/npm-packages.mjs` construct the platform package name from a variable
-  (`` `@opencode/pty-${suffix}` ``), so the eight literal `PROTECT` entries never
-  matched them and the generic `@opencode/` → `@h1bot/` rule rewrote the
-  template. A clean install then resolved `@h1bot/pty-win32-x64`, which does not
-  exist, and `binaryPath` was `undefined`. Decision: the platform binaries remain
-  published upstream npm packages, so the *prefix* `@opencode/pty-` is in
-  `PROTECT` and both call sites keep the upstream prefix. This is a manifest and
-  renamer fix, not a local workaround: no junction, link or patched
-  `node_modules` is needed, and the earlier local junction under
+- **The PTY wrapper resolves the published upstream platform packages.** Two
+  runtime-built names were rewritten by the generic rules:
+  - `npm/index.js` and `script/npm-packages.mjs` build the package name from a
+    variable (`` `@opencode/pty-${suffix}` ``), so the eight literal `PROTECT`
+    entries never matched it. A clean install then looked for
+    `@h1bot/pty-win32-x64`, which does not exist, and the entry threw at import.
+  - `npm/index.js` looked for `bin/h1bot-pty(.exe)`, but the published package
+    ships `bin/opencode-pty(.exe)`; the rename applied to the executable name
+    too, so a resolved package still pointed at a missing file.
+
+  Decision: the platform binaries stay published upstream npm packages, so the
+  *prefix* `@opencode/pty-` and the quoted executable literals
+  `"opencode-pty.exe"` / `"opencode-pty"` are in `PROTECT`. Unquoted
+  `opencode-pty` is this repo's own binary and bin key, so it keeps being renamed
+  to `h1bot-pty`. `script/npm-packages.mjs` reads this repo's `h1bot-pty`
+  artifact from the release tarball and writes it as `bin/opencode-pty(.exe)`,
+  matching the published layout that `index.js` resolves. This is a manifest and
+  renamer fix, not a local workaround: no junction, link or patched `node_modules`
+  is needed, and the earlier local junction under
   `packages/process-daemon/npm/node_modules/@h1bot/` was only a symptom of the
-  bug and is gone. Verified by cloning to a clean directory and running
+  bug and is gone. That path was already covered by
+  `packages/opencode-core/.gitignore` (`node_modules`), and the root `.gitignore`
+  already covers the `.vendor-tmp/` and `.upstream-opencode/` scratch dirs, so no
+  ignore rules change. Verified by cloning to a clean directory and running
   `bun install` (§8).
 - `packages/plugin/package.json` `peerDependenciesMeta` key fixed manually.
 - `@brendonovich/vite-plugin-opencode` and `opencode-gitlab-auth` are third-party npm

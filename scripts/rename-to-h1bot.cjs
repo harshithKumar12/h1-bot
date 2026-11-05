@@ -55,6 +55,11 @@ const PROTECT = [
   // literals are still required: transformManifest matches dependency keys
   // exactly (`PROTECT.includes(key)`), not by prefix.
   '@opencode/pty-',
+  // The published platform package ships the executable as `opencode-pty(.exe)`.
+  // Only the quoted literals are protected: unquoted `opencode-pty` is this
+  // repo's own binary/bin key and must keep being renamed to `h1bot-pty`.
+  '"opencode-pty.exe"',
+  '"opencode-pty"',
   '@opencode/pty-darwin-arm64',
   '@opencode/pty-darwin-x64',
   '@opencode/pty-linux-arm64-gnu',

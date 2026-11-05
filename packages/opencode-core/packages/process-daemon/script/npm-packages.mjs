@@ -29,11 +29,12 @@ for (const target of targets) {
   const name = `@opencode/pty-${suffix}`
   const directory = path.join(output, `h1bot-pty-${suffix}`)
   const archive = path.join(dist, `h1bot-pty-${manifest.version}-${target.target}.tar.gz`)
-  const binary = target.platform === "win32" ? "h1bot-pty.exe" : "h1bot-pty"
+  const artifact = target.platform === "win32" ? "h1bot-pty.exe" : "h1bot-pty"
+  const binary = target.platform === "win32" ? "opencode-pty.exe" : "opencode-pty"
   const temporary = await mkdtemp(path.join(os.tmpdir(), "h1bot-pty-npm-"))
   try {
     execFileSync("tar", ["-xzf", archive, "-C", temporary])
-    const executable = path.join(temporary, `h1bot-pty-${manifest.version}-${target.target}`, binary)
+    const executable = path.join(temporary, `h1bot-pty-${manifest.version}-${target.target}`, artifact)
     await mkdir(path.join(directory, "bin"), { recursive: true })
     await copyFile(executable, path.join(directory, "bin", binary))
     await copyFile(path.join(root, "LICENSE"), path.join(directory, "LICENSE"))
