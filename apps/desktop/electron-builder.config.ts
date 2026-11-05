@@ -1,0 +1,110 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Configuration } from 'electron-builder'
+import { channelConfig, resolveChannel } from './src/shell/channels'
+
+/**
+ * Installer configuration for both platforms (K1, K2) and the update feed
+ * (K4). The channel decides the bundle id, product name, feed directory and
+ * whether update signatures are enforced; `H1BOT_CHANNEL` defaults to `dev`, so
+ * a local `bun run package` can never masquerade as a prod build.
+ *
+ * Code-signing material is never in this file. electron-builder reads it from
+ * the environment (`CSC_LINK`, `CSC_KEY_PASSWORD`, plus `APPLE_*` for
+ * notarization); `scripts/notarize.mjs` skips cleanly when they are absent.
+ */
+
+const packageDir = path.dirname(fileURLToPath(import.meta.url))
+const channel = resolveChannel(process.env.H1BOT_CHANNEL)
+const config = channelConfig(channel, process.env)
+const publishUrl = config.updateUrl ?? 'https://updates.h1bot.app/dev'
+
+const installer: Configuration = {
+  appId: config.appId,
+  productName: config.productName,
+  copyright: `Copyright © ${new Date().getFullYear()} H1BOT`,
+
+  // `h1bot-0.0.0-win-x64.exe` / `h1bot-0.0.0-mac-universal.dmg`: the website's
+  // /downloads endpoint points at these exact names (see apps/desktop/RELEASE.md).
+  artifactName: 'h1bot-${version}-${os}-${arch}.${ext}',
+
+  directories: {
+    output: 'dist/installers',
+    buildResources: 'resources',
+  },
+
+  // The renderer bundle, the compiled shell modules and the two handwritten
+  // shell entrypoints. Production dependencies (electron-updater) are added by
+  // electron-builder automatically; dev dependencies are never packaged.
+  files: [
+    'dist/renderer/**/*',
+    'dist/shell/**/*',
+    'src/shell/main.mjs',
+    'src/shell/preload.cjs',
+    'package.json',
+    '!**/*.map',
+  ],
+  extraMetadata: {
+    main: 'src/shell/main.mjs',
+  },
+  asar: true,
+  npmRebuild: false,
+
+  // Browser → app hand-off (K3). The installer writes the protocol handler on
+  // Windows and macOS; the main process also registers it at runtime for dev.
+  protocols: [{ name: config.productName, schemes: ['h1bot'] }],
+
+  publish: {
+    provider: 'generic',
+    url: publishUrl,
+    channel: config.updateChannel,
+  },
+
+  win: {
+    target: [{ target: 'nsis', arch: ['x64'] }],
+    icon: 'resources/icon.png',
+    // Matches the API's default `H1BOT_DOWNLOAD_WINDOWS_FILE` shape.
+    artifactName: 'h1bot-${version}-windows-${arch}.${ext}',
+    // Prod/beta updates must carry a signature from the same publisher. Dev
+    // builds are unsigned on purpose, so verification stays off there.
+    verifyUpdateCodeSignature: channel !== 'dev',
+  },
+
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    shortcutName: config.productName,
+    include: path.join(packageDir, 'resources', 'installer.nsh'),
+    deleteAppDataOnUninstall: false,
+    runAfterFinish: true,
+  },
+
+  mac: {
+    category: 'public.app-category.productivity',
+    icon: 'resources/icon.png',
+    artifactName: 'h1bot-${version}-macos-${arch}.${ext}',
+    target: ['dmg', 'zip'],
+    hardenedRuntime: true,
+    gatekeeperAssess: false,
+    entitlements: 'resources/entitlements.mac.plist',
+    entitlementsInherit: 'resources/entitlements.mac.plist',
+    // `scripts/notarize.mjs` (afterSign) runs notarytool with the APPLE_* env
+    // placeholders, so builder's own notarization stays off.
+    notarize: false,
+  },
+
+  dmg: {
+    title: '${productName} ${version}',
+    contents: [
+      { x: 140, y: 220 },
+      { x: 400, y: 220, type: 'link', path: '/Applications' },
+    ],
+  },
+
+  afterSign: 'scripts/notarize.mjs',
+}
+
+export default installer

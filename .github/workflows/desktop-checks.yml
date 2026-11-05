@@ -1,0 +1,58 @@
+name: Desktop checks
+
+# Fast feedback for the desktop package (S9 owns packaging, S3 owns the renderer).
+# The Electron binary is not needed for typecheck/test/build, so skip the ~100 MB
+# download on every run; the release workflow installs it for real packaging.
+on:
+  push:
+    branches: [main, 's*']
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/contracts/**'
+      - 'packages/design-tokens/**'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/desktop-checks.yml'
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/contracts/**'
+      - 'packages/design-tokens/**'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/desktop-checks.yml'
+
+concurrency:
+  group: desktop-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install workspace
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        working-directory: apps/desktop
+        run: bun run lint
+
+      - name: Typecheck
+        working-directory: apps/desktop
+        run: bun run typecheck
+
+      - name: Test
+        working-directory: apps/desktop
+        run: bun run test
+
+      - name: Build
+        working-directory: apps/desktop
+        run: bun run build

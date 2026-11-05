@@ -1,0 +1,166 @@
+name: Release desktop
+
+# Builds the Windows .exe (K1) and macOS .dmg (K2), signs/notarizes when the
+# repository secrets exist (K2), publishes the update feed (K4) and produces the
+# download manifest the API/website consume (K5).
+#
+# Nothing here bumps the version: `apps/desktop/package.json` stays 0.0.0 until
+# the release owner sets the real version and tags it `v<version>`. See
+# apps/desktop/RELEASE.md for the secret names and channel table.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        type: choice
+        options: [prod, beta, dev]
+        default: prod
+      require_notarize:
+        description: Fail instead of skipping if Apple credentials are missing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      H1BOT_CHANNEL: ${{ inputs.channel || 'prod' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install workspace
+        # The Electron binary is required to package; no skip flag here.
+        run: bun install --frozen-lockfile
+
+      - name: Build the NSIS installer
+        working-directory: apps/desktop
+        run: bun run package:win
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h1bot-windows
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist/installers/*.exe
+            apps/desktop/dist/installers/*.exe.blockmap
+            apps/desktop/dist/installers/*.yml
+
+  macos:
+    runs-on: macos-14
+    env:
+      H1BOT_CHANNEL: ${{ inputs.channel || 'prod' }}
+      # A tag is a production release: refuse to ship it un-notarized.
+      H1BOT_REQUIRE_NOTARIZE: ${{ (github.event_name == 'push' || inputs.require_notarize) && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install workspace
+        run: bun install --frozen-lockfile
+
+      - name: Build the universal DMG
+        working-directory: apps/desktop
+        run: bun run package:mac
+        env:
+          CSC_LINK: ${{ secrets.MACOS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Optional keychain profile (set up on the runner by the release owner).
+          APPLE_KEYCHAIN_PROFILE: ${{ secrets.APPLE_KEYCHAIN_PROFILE }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h1bot-macos
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist/installers/*.dmg
+            apps/desktop/dist/installers/*.zip
+            apps/desktop/dist/installers/*.blockmap
+            apps/desktop/dist/installers/*.yml
+
+  publish:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    env:
+      H1BOT_CHANNEL: ${{ inputs.channel || 'prod' }}
+      H1BOT_DOWNLOAD_BASE_URL: ${{ vars.H1BOT_DOWNLOAD_BASE_URL || 'https://downloads.h1bot.app' }}
+      # `secrets` cannot appear in a step `if`, so resolve presence here.
+      HAS_DOWNLOAD_HOST: ${{ secrets.H1BOT_DOWNLOAD_SSH_KEY != '' && vars.H1BOT_DOWNLOAD_HOST != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: apps/desktop/dist/installers
+          merge-multiple: true
+
+      - name: Read the package version
+        id: version
+        run: echo "value=$(node -p "require('./apps/desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Write download manifest and checksums
+        run: node apps/desktop/scripts/publish-downloads.mjs apps/desktop/dist/installers apps/desktop/dist/downloads
+        env:
+          H1BOT_VERSION: ${{ steps.version.outputs.value }}
+
+      - name: Upload the manifest for the release owner
+        uses: actions/upload-artifact@v4
+        with:
+          name: h1bot-downloads
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist/downloads/*
+            apps/desktop/dist/installers/*.yml
+            apps/desktop/dist/installers/*.blockmap
+
+      - name: Attach installers to a tagged GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            apps/desktop/dist/installers/* \
+            apps/desktop/dist/downloads/* \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Desktop installers for $GITHUB_REF_NAME" \
+            --verify-tag
+
+      - name: Mirror installers and update metadata to the download host
+        if: env.HAS_DOWNLOAD_HOST == 'true'
+        env:
+          SSH_KEY: ${{ secrets.H1BOT_DOWNLOAD_SSH_KEY }}
+          DOWNLOAD_HOST: ${{ vars.H1BOT_DOWNLOAD_HOST }}
+          DOWNLOAD_USER: ${{ vars.H1BOT_DOWNLOAD_USER || 'h1bot' }}
+          DOWNLOAD_PATH: ${{ vars.H1BOT_DOWNLOAD_PATH || '/srv/downloads' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/h1bot_downloads
+          chmod 600 ~/.ssh/h1bot_downloads
+          rsync -az \
+            -e "ssh -i ~/.ssh/h1bot_downloads -o StrictHostKeyChecking=accept-new" \
+            apps/desktop/dist/installers/ "${DOWNLOAD_USER}@${DOWNLOAD_HOST}:${DOWNLOAD_PATH}/"
+          rsync -az \
+            -e "ssh -i ~/.ssh/h1bot_downloads -o StrictHostKeyChecking=accept-new" \
+            apps/desktop/dist/downloads/ "${DOWNLOAD_USER}@${DOWNLOAD_HOST}:${DOWNLOAD_PATH}/"
