@@ -67,6 +67,9 @@
     "packages/automation": {
       "name": "@h1bot/automation",
       "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+      },
     },
     "packages/contracts": {
       "name": "@h1bot/contracts",

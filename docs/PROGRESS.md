@@ -9,7 +9,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | not started | | |
-| S8 | Automation, MCP, templates, triggers | 2 | s8-automation | not started | | |
+| S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | not started | | |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
 
@@ -442,5 +442,67 @@ Each session edits only its own row and its own notes block. Status: not started
   - No changes were needed in `packages/contracts`; no contract requests filed.
 ### S7
 ### S8
+- `packages/automation` implements the S8 surface against `RuntimePort`,
+  `PermissionPort`, `EntitlementPort` and `SecretsPort`; it depends only on
+  `@h1bot/contracts` and does not import other feature packages. X1–X3 and X5–X10 are
+  complete; X4's API/MCP path and the M1–M3/P16 scaffolding are in place but those
+  five items stay unticked (see the gap list below).
+- Triggers: manual, event, HMAC-signed webhook (timestamp window, delivery dedupe),
+  cron and external source polling. Every firing writes a ledger entry; webhook/tick
+  replays are ignored. `tick()` drives schedules and external cursors.
+- Workflows: deterministic interpreter for conditions, the full action catalog,
+  branches and bounded loops. Every run creates a `RuntimePort` task and saves a
+  checkpoint per executed step; tool calls route through the execution engine, so
+  permission checks and human approval apply. Template actions (`templateId`) render
+  into the child task goal/instructions/todos.
+- Execution: `ExecutionEngine` over injected adapters. Browser and computer adapters
+  fail closed without a driver; the API adapter enforces https, private-host denial,
+  host allow-list, timeout, response truncation and credential scrubbing. MCP tools
+  (local and remote) are adapters, and the MCP host routes `tools/call` through the
+  same engine.
+- Plan gating: `AutomationGate` fails closed on a missing/expired plan or missing
+  `automation`/`integrations` feature. Integration catalog visibility uses the same
+  entitlement check.
+- Delegation (P16): review denies self/cycle/cross-account/depth/limit/allow-list and
+  permission escalation; cross-bot or restricted-shell hand-offs require human
+  approval. Delegated runs create child tasks with `parentId`.
+- NEXT items are implemented but default to `false` in `NEXT_ITEM_FLAGS`
+  (`memory`, `learnedWorkflows`, `alwaysOn`, `cloudVm`, `delegation`). M1 memory
+  redacts credential-shaped keys in learned-workflow proposals; M2 adds proactive
+  policies; M3 is a provider interface with lifecycle tracking, not a live provider.
+- Tests: 269 across 17 files, including adversarial cases for bad signatures/stale
+  timestamps, replay dedupe, disabled entitlements, permission denial, approval
+  rejection, private hosts, credential leakage and delegation cycles. `typecheck`,
+  `build` and `lint` exit 0.
+- Contract requests filed: `RuntimePort.appendEvent` (durable automation events) and
+  SQLite table names for automation definitions/memory/ledger. Until they land,
+  events use a local sink and registries/ledger are in memory; both are injected
+  interfaces, so swapping in S4 implementations needs no caller changes.
+- Not claimed / unticked on purpose:
+  - **X4 (execution engine):** API and MCP execution are real, but browser and
+    computer are only injected driver interfaces. There is no Playwright/CDP or
+    OS-input implementation, so both fail closed, and S6's safety executor still has
+    no registered `browser`/`computer` profile, so the engine cannot be reached
+    through it yet.
+  - **M1 (memory, context, learned workflows):** memory is in-memory only (no SQLite
+    persistence), is not consulted automatically during agent or workflow runs (only
+    an explicit `remember` action and the `recall` API), has no context-window or
+    compaction management, and learned workflows only produce disabled proposals —
+    there is no review/enable/reuse path.
+  - **M2 (always-on, scheduling, computer environments, proactive work):** the
+    proactive loop and per-policy cadence/caps exist, but policies and last-run
+    counters are in memory (lost on restart), the loop only runs while the desktop
+    process is alive (no OS service or background process), computer environments are
+    still absent, and there is no UI/API to manage policies.
+  - **M3 (affiliated VM providers):** only `CloudRunnerProvider` plus consent,
+    capacity and lifecycle rules exist. There is no affiliated provider adapter, no
+    image/networking/SSH or streaming wiring, no metering/billing, and instance state
+    is not persisted across restarts.
+  - **P16 (delegation safety):** the review rules and the approval path are
+    implemented, but the feature is flag-gated off, cycle checks use a caller-supplied
+    `ancestry` rather than the durable `parentId` chain, counters and audit live in
+    memory and reset on restart, there is no durable audit event
+    (`RuntimePort.appendEvent` is still a contract request), and there is no UI/API
+    for reviewing delegations.
 ### S9
 ### S10
