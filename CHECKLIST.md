@@ -30,7 +30,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] A4 Logout endpoint [S2]
 - [x] A5 Billing-webhook endpoint with signature check and idempotency [S2]
 - [x] A6 10-day trial, Free 2 bots, Monthly 299 / 10 bots, Yearly 2599 / 50 bots [S2]
-- [ ] A7 Expiry rule: block new bots and tasks, keep history [S2, S7]
+- [x] A7 Expiry rule: block new bots and tasks, keep history [S2, S7]
 - [x] A8 Postgres schema and forward-only migrations [S2]
 - [x] A9 Download links endpoint for .dmg and .exe [S2]
 
@@ -55,9 +55,9 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [ ] G1 Create, edit, delete bots [S3, S4]
 - [ ] G2 Give bots tasks and standing instructions [S3, S4]
 - [x] G3 Run multiple bots at once [S4]
-- [ ] G4 Central workspace for all active tasks [S3, S7]
+- [x] G4 Central workspace for all active tasks [S3, S7]
 - [x] G5 Persistent bot and task data in SQLite [S4]
-- [ ] G6 View current and past sessions [S3, S7]
+- [x] G6 View current and past sessions [S3, S7]
 - [x] G7 Resume interrupted work [S4, S7]
 - [x] G8 Track execution and progress [S4, S7]
 - [x] G9 Long-running task support [S4]
@@ -75,7 +75,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] R8 Idempotency keys for side effects [S4]
 - [x] R9 Error classification (retryable, needs approval, fatal) [S4]
 - [x] R10 Revert after a mistake from a checkpoint (workspace changes) [S4, S6]
-- [ ] R11 Single-instance control [S7]
+- [x] R11 Single-instance control [S7]
 - [x] R12 Lease ownership [S4, S7]
 - [x] R13 Stale-process recovery [S4, S7]
 - [x] R14 Database migration safety (backup, forward-only, verify) [S4]
@@ -87,7 +87,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] H4 Streaming events from harness into the event envelope [S5]
 - [x] H5 Tool execution routed through the permission engine [S5, S6]
 - [x] H6 Provider switch point kept open for more providers [S5]
-- [ ] H7 UI, backend and harness connected end to end [S7]
+- [x] H7 UI, backend and harness connected end to end [S7]
 
 ## Safety and security
 - [x] P1 Agent asks before consequential actions [S6]
@@ -108,10 +108,10 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [ ] P16 Delegation rules and safety reviews between bots [NEXT] [S8]
 
 ## Visibility
-- [ ] V1 Visible progress with live todo list [S7]
-- [ ] V2 Event history per task [S7]
-- [ ] V3 Errors shown with classification [S7]
-- [ ] V4 Diagnostics view and export [S7]
+- [x] V1 Visible progress with live todo list [S7]
+- [x] V2 Event history per task [S7]
+- [x] V3 Errors shown with classification [S7]
+- [x] V4 Diagnostics view and export [S7]
 
 ## Automation and integrations [PAID]
 - [x] X1 Triggers: scheduled, webhooks, events, manual [S8]
