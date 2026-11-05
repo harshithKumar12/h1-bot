@@ -24,15 +24,15 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [ ] W8 No task execution anywhere on the public site [S1]
 
 ## Account, licensing, billing (server)
-- [ ] A1 Account endpoints (sign-up, login) [S2]
-- [ ] A2 Device endpoint: pair, list, revoke [S2]
-- [ ] A3 Entitlement endpoint: plan, bot limit, trial end, expiry state [S2]
-- [ ] A4 Logout endpoint [S2]
-- [ ] A5 Billing-webhook endpoint with signature check and idempotency [S2]
-- [ ] A6 10-day trial, Free 2 bots, Monthly 299 / 10 bots, Yearly 2599 / 50 bots [S2]
+- [x] A1 Account endpoints (sign-up, login) [S2]
+- [x] A2 Device endpoint: pair, list, revoke [S2]
+- [x] A3 Entitlement endpoint: plan, bot limit, trial end, expiry state [S2]
+- [x] A4 Logout endpoint [S2]
+- [x] A5 Billing-webhook endpoint with signature check and idempotency [S2]
+- [x] A6 10-day trial, Free 2 bots, Monthly 299 / 10 bots, Yearly 2599 / 50 bots [S2]
 - [ ] A7 Expiry rule: block new bots and tasks, keep history [S2, S7]
-- [ ] A8 Postgres schema and forward-only migrations [S2]
-- [ ] A9 Download links endpoint for .dmg and .exe [S2]
+- [x] A8 Postgres schema and forward-only migrations [S2]
+- [x] A9 Download links endpoint for .dmg and .exe [S2]
 
 ## Desktop app UI
 - [ ] D1 Three-pane layout from the reference: bot list, thread, side panel [S3]

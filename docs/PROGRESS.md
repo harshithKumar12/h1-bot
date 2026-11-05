@@ -6,7 +6,7 @@ Each session edits only its own row and its own notes block. Status: not started
 |---|---|---|---|---|---|---|
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | not started | | |
-| S2 | Control-plane API | 1 | s2-api | not started | | |
+| S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | not started | | |
 | S4 | Durable runtime | 1 | s4-runtime | done | 2026-11-04 | `packages/runtime` complete: SQLite store, state machine, checkpoints/recovery, retries, timeouts, cancellation, idempotency, leases, revert, migrations; 43 tests green incl. crash injection |
 | S5 | Harness adapter and DeepSeek | 1 | s5-harness | done | 2026-11-04 | Adapter over the vendored core; DeepSeek V4.1 Flash; streaming, gated tool calls, provider registry. One S0 follow-up: pty rename in `process-daemon/npm` |
@@ -59,6 +59,164 @@ Each session edits only its own row and its own notes block. Status: not started
   10 bots" copy is S1's to reconcile.
 ### S1
 ### S2
+- Implemented the frozen OpenAPI in `apps/api` with no HTTP framework: routes are
+  thin handlers over `createApi({ store, payment, config })`, so the whole surface
+  is tested in-process (`api.handle(new Request(...))`) without a socket.
+- A1/A4 accounts and sessions: scrypt password hashes (Node built-in), HMAC-signed
+  access tokens bound to a session row, opaque refresh tokens stored as SHA-256
+  hashes only. Signup starts the 10-day trial in the same transaction. Login
+  spends comparable time on unknown emails. Logout revokes exactly one session;
+  the old access token immediately returns 401.
+- A2 devices: bearer + short-lived, account-bound pairing code → device row;
+  list returns active devices only; revoke is 404 for another account or an
+  already-revoked device; plan device limit and duplicate names are 409.
+- A3/A6 entitlements: limits and feature flags are derived from
+  `PLAN_CATALOG` at read time (trial 10 days / Free 2, Monthly 299 / 10,
+  Yearly 2599 / 50) so they cannot drift from the contract. Billing events
+  activate/renew/cancel/expire; `botsUsed` is the stored mirror (see questions).
+- A7 expiry is computed from the clock on every read (`effectiveStatus`), so a
+  lapsed trial or period reports `expired` with no cron job. The server keeps all
+  rows and the endpoint keeps returning `200`; `canCreateBot`/`canStartTask`
+  from the contract block new work. The API has no bots/tasks endpoints (not in
+  the contract), so S4/S7 apply those helpers locally with the returned
+  entitlement; tests cover both paths.
+- A5 billing: `PaymentProviderPort` (`verifySignature` + `parseEvent`) with a
+  registry in `adapters/payment`; the shipped adapter is `FakePaymentProvider`
+  (HMAC-SHA256 over the raw body). Signature is checked before parsing; provider
+  must match the adapter; the event id is claimed in `webhook_events` in the same
+  transaction that applies the change, so replays are no-ops and a failed apply
+  is retryable. Lifecycle events that arrive before activation are accepted as
+  no-ops; `payment.failed` is recorded without revoking access.
+- A8 schema/migrations: `001_init.sql` creates `accounts`, `sessions`, `devices`,
+  `entitlements`, `subscriptions`, `webhook_events` with FKs, checks and indexes.
+  The runner records `(id, checksum, applied_at)`, applies each file in its own
+  transaction, and refuses edited, deleted or back-filled files. `bun run migrate`.
+- A9 downloads: signed, expiring URLs for `.exe`/`.dmg` built from
+  `H1BOT_DOWNLOAD_*` config; `verifyDownloadSignature` is exported for the file
+  host. No provider or artifact is hardcoded.
+- Tests: 57 pass + 1 opt-in skip (A1–A9, HTTP surface, tokens, passwords,
+  migrations). `test/postgres-store.test.ts` runs the real migration SQL and the
+  whole shared store suite against embedded Postgres (PGlite) in CI. The same
+  suite runs against a live server with `H1BOT_TEST_DATABASE_URL`.
+- Two contract requests filed: `sessions` in `POSTGRES_TABLES` (logout must
+  revoke one session) and `pairingCode`/`pairingCodeExpiresAt` on `AuthSession`
+  (the contract has no endpoint that mints the `PairRequest.code`).
+- Assumptions/questions for S0/S1/S4/S7: (1) bots are local-only, so `botsUsed`
+  reports the stored mirror (0) until a reporting path exists; (2) trial expiry
+  reports `plan: trial`, `status: expired` and does not silently fall back to
+  Free — PRD still lists Free as an open post-trial question; (3) trial bot limit
+  follows `PLAN_CATALOG` (2), not design.md's older "10 bots" copy; (4) email
+  verification is not in the contract, so signup activates immediately;
+  (5) refresh tokens are minted but no refresh endpoint exists in the contract.
+- Verified: `bun run typecheck`, `bun run lint`, `bun test` green in
+  `apps/api`. Postgres was not available as a server on this machine; the
+  embedded-Postgres run is the substitute, and `H1BOT_TEST_DATABASE_URL` is the
+  hook for Q6.
+- Rebased onto the S0c contract commits (`b0a3069`, `880fa32`) and implemented the
+  two operations they added:
+  - `POST /billing/checkout-sessions` (201 `{ url, expiresAt }`). The URL is minted
+    by the payment-provider adapter through a new
+    `PaymentProviderPort.createCheckoutSession({ accountId, email, plan })`; the
+    fake adapter returns `https://billing.h1bot.local/checkout/<plan>?session=<id>`
+    and an expiry from `H1BOT_CHECKOUT_TTL_SECONDS` (default 30 min). Only
+    `monthly` and `yearly` are sold (`400 invalid_plan` otherwise). Nothing is
+    written locally: the plan is applied by the activation webhook, so an
+    abandoned checkout leaves no row and a trial converts once. Tests assert the
+    adapter receives account/email/plan and that the entitlement is unchanged
+    afterwards.
+  - `GET /account` and `PATCH /account`. PATCH is partial: omitted fields keep
+    their value, `name` is trimmed (max 120), `email` is normalised and must be
+    unique. The contract lists `400`, not `409`, for this operation, so a taken
+    email is `400 email_taken` (noted for S1). Sign-up has no name field, so
+    `accounts.name` starts empty; `PATCH` fills it.
+- Schema: new forward-only `002_account_profile_name.sql`
+  (`ALTER TABLE accounts ADD COLUMN name text NOT NULL DEFAULT ''`) — no table
+  renames, no back-fill. `001_init.sql` is untouched, so its checksum still
+  matches; the PGlite suite applies both files.
+- The `sessions` table and the pairing-code request both landed in `b0a3069`
+  (`POSTGRES_TABLES` updated; pairing became `POST /devices/pairing-codes`).
+  `apps/api` still returns `pairingCode` / `pairingCodeExpiresAt` on
+  signup/login and does **not** serve `/devices/pairing-codes` yet: single-use
+  redemption needs a code column or table, which is the next S2 item. Tracked in
+  `docs/CONTRACT-REQUESTS.md`; no checklist item covers it.
+- Tests: 73 pass + 1 opt-in skip across 13 files. New `test/account.test.ts` (9
+  cases) and `test/checkout.test.ts` (7 cases); the shared store suite now also
+  covers `updateAccountProfile` on both adapters, including the duplicate-email
+  and missing-account errors.
+- Verified after the rebase: `bun run typecheck`, `bun run lint`, `bun test`
+  green in `apps/api` (73 pass, 1 skip, 0 fail). No checklist item was ticked:
+  the contract additions have no checklist entry, and A7 stays `[S2, S7]`.
+- Pairing flow replaced (same day, follow-up commit). Signup/login no longer
+  return `pairingCode` / `pairingCodeExpiresAt`; pairing is the contract operation
+  `POST /devices/pairing-codes` (auth, 201 `{ code, expiresAt }`):
+  - Code: 10 chars from `ABCDEFGHJKMNPQRSTVWXYZ23456789` (~49 bits), generated by
+    `crypto.randomInt`; TTL `H1BOT_PAIRING_CODE_TTL_SECONDS` (default 600).
+  - At rest: HMAC-SHA256 of the normalised code keyed by the new
+    `H1BOT_PAIRING_SECRET` (required in production). New forward-only
+    `003_pairing_codes.sql` stores account, `code_hash`, created/expires/used;
+    the table name is filed for `POSTGRES_TABLES` in `docs/CONTRACT-REQUESTS.md`.
+  - Single use: `POST /device/pair` redeems with one conditional
+    `UPDATE ... WHERE used_at IS NULL AND expires_at > now`, so two parallel
+    redemptions cannot both win (covered against PGlite as well as the memory
+    store). Minting a new code marks the account's older unused codes used.
+  - Errors: missing, wrong, expired, used and other-account codes all return the
+    same `400 pairing_code_invalid` with one message, and the code never appears
+    in a body or in the reported errors.
+  - Rate limits (process-local fixed windows, `src/http/rate-limit.ts`): 5
+    creations / 10 min per account, 10 failed redemptions / 1 min per IP, 429 with
+    `Retry-After`; a success clears the IP window.
+  - Client address: the per-IP bucket uses the socket peer address by default, so
+    a direct caller cannot pick a bucket with `X-Forwarded-For`. Deployments
+    behind a proxy set `H1BOT_TRUSTED_PROXY_HOPS` (default `0` = ignore the
+    header); with `N` hops the resolver reads the `N`-th entry from the right.
+  - Transactions: redemption, the device-limit / duplicate-name checks and the
+    insert run in one transaction, so a conflict rolls the consumption back and
+    the same code still works after the user frees a slot or renames the
+    computer. `MemoryStore` snapshots and restores its maps on error so tests see
+    the same rule; PGlite proves the rollback against real SQL.
+  - Assumption: counters are per process, so N API instances mean N × the limit.
+    Moving them to Postgres needs another table (not in the contract); recorded
+    in the API README.
+- Tests: 92 pass + 1 opt-in skip across 14 files. New `test/pairing.test.ts`
+  covers generator/hash properties, TTL + env override, invalidation by a newer
+  code, expiry boundary, single use, replay, concurrent redemption (exactly one
+  wins), indistinguishable failures, both rate limits (including per-IP via two
+  accounts and window rollover), hash-only storage, and no code in error bodies
+  or reported errors. `device.test.ts` now mints a code per pairing;
+  `auth.test.ts` asserts signup/login carry only the four session fields.
+- Checklist: still **A1–A6, A8, A9**; nothing new ticked (no checklist entry
+  covers the pairing flow) and A7 stays `[S2, S7]`.
+- Rebased onto `4cf262e` (contracts landed S2's open requests: `pairing_codes` in
+  `POSTGRES_TABLES`, `429`/`TooManyRequests` on both pairing operations, and
+  `POST /billing/portal-sessions` with `PortalSession`).
+- Trusted proxies (`H1BOT_TRUSTED_PROXY_HOPS`, default `0`): `src/http/client-ip.ts`
+  derives the caller from `X-Forwarded-For` only as far as the deployment says.
+  With `N` trusted hops the caller is the `N`-th entry from the right (proxies
+  append what they saw, so anything further left is caller-controlled); a chain
+  shorter than `N` falls back to the socket peer. `ApiDeps` now takes
+  `peerAddress` (wired to `Bun.serve`'s `requestIP`) and only overrides
+  `clientIp` when a test needs a fixed address. Tests cover the resolver, a
+  spoofed header being ignored at `0` hops, and one proxy appending the real
+  address over the caller's fabricated prefix.
+- Pairing is transactional: `POST /device/pair` consumes the code, checks the
+  plan limit and duplicate name, and inserts the device in one
+  `store.transaction`. A `409` rolls the consumption back (`MemoryStore` now
+  snapshots every map and restores on error; PGlite has a real rollback test), so
+  a device-limit or duplicate-name conflict no longer burns the code. Invalid
+  codes still cost a failed-redemption token.
+- `POST /billing/portal-sessions` (bearer, 201 `{ url, expiresAt }`) goes through
+  `PaymentProviderPort.createPortalSession({ accountId, email })`. The fake
+  adapter returns `H1BOT_CHECKOUT_BASE_URL/portal/<account id>?session=<id>` with
+  the checkout TTL; nothing is written locally, so plan changes still arrive only
+  through the billing webhook.
+- No new migration. `test/migrations.test.ts` now checks every migration file for
+  the contract tables (they are split across `001`–`003`), so the contract's
+  `pairing_codes` addition is covered.
+- Tests: 110 pass + 1 opt-in skip across 15 files (`client-ip.test.ts` is new;
+  checkout/portal, pairing/spoofing, device-conflict and store-rollback cases
+  added). `bun run typecheck`, `bun run lint`, `bun test` green in `apps/api`.
+- Checklist: still **A1–A6, A8, A9**; A7 stays `[S2, S7]`. The portal endpoint has
+  no checklist entry of its own.
 ### S3
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;

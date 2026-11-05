@@ -15,10 +15,21 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test",
-    "lint": "oxlint src test"
+    "lint": "oxlint src test",
+    "migrate": "bun src/bin/migrate.ts",
+    "serve": "bun src/bin/serve.ts"
   },
   "h1bot": {
     "owner": "S2",
     "items": "A1–A9"
+  },
+  "dependencies": {
+    "@h1bot/contracts": "workspace:*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.15",
+    "@types/bun": "^1.4.4",
+    "@types/pg": "^8.23.1"
   }
 }
