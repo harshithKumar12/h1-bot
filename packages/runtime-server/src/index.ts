@@ -15,6 +15,20 @@ export function describe(): string {
 }
 
 export { startLocalServer, type LocalServerHandle, type StartLocalServerOptions } from './app.js'
+export {
+  DevEnvError,
+  DevEnvSecrets,
+  createDevEnvRedactor,
+  createDevEnvSecrets,
+  isDevEnvEnabled,
+  isPackagedBuild,
+  loadDevEnv,
+  parseEnvFile,
+  providerFromDevEnv,
+  type DevEnvSettings,
+  type DevRedactionValue,
+  type LoadDevEnvOptions,
+} from './dev-env.js'
 export { createRequestHandler, type LocalServerOptions } from './server.js'
 export { loadServerConfig, linkConfig, type LinkConfig, type ServerConfig } from './config.js'
 export { LocalServerError, badRequest, conflict, notFound, planBlocked, serviceUnavailable } from './errors.js'
@@ -30,6 +44,13 @@ export { ControlPlaneClient, ControlPlaneError, type ControlPlaneAccount } from 
 export { EntitlementService, type EntitlementCheck, type PlanSnapshot } from './entitlement.js'
 export { ApprovalBroker, type ApprovalBrokerOptions, type ApprovalView } from './approvals.js'
 export { RuntimeEventHub, type EventFilter, type EventListener } from './event-hub.js'
+export {
+  AutomationEventFeed,
+  AutomationService,
+  toRoutineView,
+  type AutomationServiceOptions,
+  type RoutineView,
+} from './automation.js'
 export { BotWorkspaceStore } from './workspace-store.js'
 export { buildDiagnostics, type DiagnosticsSources } from './diagnostics.js'
 export {

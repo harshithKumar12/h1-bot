@@ -10,7 +10,9 @@ import {
   type LocalApiGuard,
 } from '@h1bot/safety'
 import type { SecretsPort } from '@h1bot/contracts'
+import type { AutomationEvent, RunnerSpec, WorkflowInput } from '@h1bot/automation'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
+import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient, ControlPlaneError } from './control-plane.js'
 import { buildDiagnostics } from './diagnostics.js'
@@ -46,11 +48,14 @@ export interface LocalServerOptions {
   readonly entitlement: EntitlementService
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
+  readonly automation: AutomationService
   readonly workspaceStore: BotWorkspaceStore
   readonly controlPlane: ControlPlaneClient | null
   readonly recovery: RecoveryReport | null
   readonly startedAt: number
   readonly getPort: () => number
+  /** Shared redactor; a dev `.env` source pre-loads its key and base URL. */
+  readonly redactor?: Redactor
   readonly now?: () => number
   readonly logger?: (line: string) => void
 }
@@ -122,33 +127,89 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
+function parseRunner(value: unknown): RunnerSpec {
+  if (!isObject(value)) {
+    throw badRequest('invalid_runner', 'A workflow needs a runner.')
+  }
+  const botId = str(value.botId)
+  const workspaceDir = str(value.workspaceDir)
+  if (botId === null || workspaceDir === null) {
+    throw badRequest('invalid_runner', 'A workflow runner needs a bot and a workspace folder.')
+  }
+  const permissionLevel = parsePermission(value.permissionLevel)
+  if (permissionLevel === null) {
+    throw badRequest('invalid_permission_level', 'That permission level is not recognised.')
+  }
+  return { botId, workspaceDir, permissionLevel, model: parseModel(value.model) ?? DEFAULT_MODEL }
+}
+
+function automationEventRoute(
+  res: ServerResponse,
+  feed: AutomationEventFeed,
+  subscribe: (handler: (event: AutomationEvent) => void) => () => void,
+): void {
+  res.statusCode = 200
+  res.setHeader('content-type', 'text/event-stream; charset=utf-8')
+  res.setHeader('connection', 'keep-alive')
+  res.setHeader('x-accel-buffering', 'no')
+  res.write(': connected\n\n')
+  for (const event of feed.list()) {
+    res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+  }
+  const unsubscribe = subscribe((event) => {
+    if (res.writableEnded) return
+    res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+  })
+  const keepAlive = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n')
+  }, 15_000)
+  if (typeof keepAlive.unref === 'function') keepAlive.unref()
+  const cleanup = (): void => {
+    clearInterval(keepAlive)
+    unsubscribe()
+  }
+  res.on('close', cleanup)
+  res.on('error', cleanup)
+}
+
 function errorBody(code: string, message: string, kind?: string): unknown {
   return { error: { code, message, ...(kind === undefined ? {} : { kind }) } }
 }
 
-function sendError(res: ServerResponse, error: unknown, logger?: (line: string) => void): void {
+function sendError(
+  res: ServerResponse,
+  error: unknown,
+  logger?: (line: string) => void,
+  redactor?: Redactor,
+): void {
+  const clean = (message: string): string =>
+    redactor === undefined ? message : redactor.redactText(message)
   if (error instanceof LocalServerError) {
-    sendJson(res, error.status, errorBody(error.code, error.message))
+    sendJson(res, error.status, errorBody(error.code, clean(error.message)))
     return
   }
   if (error instanceof ControlPlaneError) {
-    sendJson(res, 502, errorBody(error.code, error.message))
+    sendJson(res, 502, errorBody(error.code, clean(error.message)))
     return
   }
   if (error instanceof SafetyError) {
-    sendJson(res, 400, errorBody(error.safetyCode, error.message))
+    sendJson(res, 400, errorBody(error.safetyCode, clean(error.message)))
     return
   }
   if (isH1BotError(error)) {
-    sendJson(res, error.kind === 'needs_approval' ? 409 : 400, errorBody(error.code, error.message, error.kind))
+    sendJson(
+      res,
+      error.kind === 'needs_approval' ? 409 : 400,
+      errorBody(error.code, clean(error.message), error.kind),
+    )
     return
   }
-  const message = error instanceof Error ? error.message : String(error)
+  const message = clean(error instanceof Error ? error.message : String(error))
   logger?.(`request failed: ${message}`)
   sendJson(res, 500, errorBody('internal_error', 'The local server could not complete that request.'))
 }
 
-async function readJson(req: IncomingMessage): Promise<JsonObject> {
+async function readBodyText(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = []
   let total = 0
   for await (const chunk of req) {
@@ -157,10 +218,15 @@ async function readJson(req: IncomingMessage): Promise<JsonObject> {
     if (total > 8 * 1024 * 1024) throw badRequest('body_too_large', 'That request body is too large.')
     chunks.push(buffer)
   }
-  if (total === 0) return {}
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+async function readJson(req: IncomingMessage): Promise<JsonObject> {
+  const text = await readBodyText(req)
+  if (text === '') return {}
   let parsed: unknown
   try {
-    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+    parsed = JSON.parse(text) as unknown
   } catch {
     throw badRequest('invalid_json', 'The request body is not valid JSON.')
   }
@@ -219,7 +285,7 @@ export function createRequestHandler(
   options: LocalServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const now = options.now ?? (() => Date.now())
-  const redactor = new Redactor()
+  const redactor = options.redactor ?? new Redactor()
   const responseHeaders = options.guard.responseHeaders()
 
   const serverInfo = (): ServerInfo => {
@@ -237,6 +303,15 @@ export function createRequestHandler(
 
   const workspaceDirFor = (botId: string): string =>
     options.workspaceStore.get(botId) ?? options.workspaceStore.resolveFor(botId, null)
+
+  /** Automation is paid and account-scoped: an unpaired computer fails closed. */
+  const automationAccount = (): string => {
+    const accountId = options.entitlement.accountId
+    if (accountId === null) {
+      throw planBlocked('account_required', 'Pair this computer with an account to use automation.')
+    }
+    return accountId
+  }
 
   const botView = (bot: { id: string; name: string; permissionLevel: PermissionLevel; model: ModelRef; instructions?: string; updatedAt: number; createdAt: number }, tasks: readonly RuntimeTask[]): BotView =>
     toBotView(
@@ -362,6 +437,16 @@ export function createRequestHandler(
           events[task.id] = []
         }
       }
+      const accountId = options.entitlement.accountId
+      let routines: RoutineView[] = []
+      if (accountId !== null && plan.entitlement?.features.automation === true) {
+        try {
+          routines = await options.automation.routines(accountId)
+        } catch {
+          // A gate failure must not break bootstrap; the panel then shows none.
+          routines = []
+        }
+      }
       sendJson(res, 200, {
         server: serverInfo(),
         account: toAccountView(plan.account, plan.devices),
@@ -374,6 +459,7 @@ export function createRequestHandler(
         events,
         approvals: options.approvals.pending(),
         recovery: options.recovery,
+        ...(plan.entitlement?.features.automation === true && accountId !== null ? { routines } : {}),
       })
       return
     }
@@ -757,6 +843,146 @@ export function createRequestHandler(
       return
     }
 
+    // ---------------------------------------------------------------- automation
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'workflows' && method === 'GET') {
+      sendJson(res, 200, await options.automation.listWorkflows(automationAccount()))
+      return
+    }
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'workflows' && method === 'POST') {
+      const accountId = automationAccount()
+      const body = await readJson(req)
+      const name = str(body.name)
+      if (name === null) throw badRequest('invalid_workflow', 'A workflow needs a name.')
+      const runner = parseRunner(body.runner)
+      if (!Array.isArray(body.steps) || body.steps.length === 0) {
+        throw badRequest('invalid_workflow', 'A workflow needs at least one step.')
+      }
+      if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
+        throw badRequest('invalid_workflow', 'The enabled flag must be true or false.')
+      }
+      const input: Omit<WorkflowInput, 'accountId'> = {
+        name,
+        runner,
+        steps: body.steps as unknown as WorkflowInput['steps'],
+        enabled: body.enabled !== false,
+        ...(str(body.id) === null ? {} : { id: str(body.id) as string }),
+        ...(str(body.description) === null ? {} : { description: str(body.description) as string }),
+        ...(str(body.agentId) === null ? {} : { agentId: str(body.agentId) as string }),
+        ...(isObject(body.variables) ? { variables: body.variables } : {}),
+        ...(typeof body.maxSteps === 'number' ? { maxSteps: body.maxSteps } : {}),
+      }
+      sendJson(res, 201, options.automation.registerWorkflow(accountId, input))
+      return
+    }
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'workflows' && method === 'DELETE') {
+      const accountId = automationAccount()
+      const workflowId = route[2] as string
+      options.automation.removeWorkflow(accountId, workflowId)
+      sendJson(res, 200, { deleted: true, workflowId })
+      return
+    }
+    if (
+      route.length === 4 &&
+      route[0] === 'automation' &&
+      route[1] === 'workflows' &&
+      route[3] === 'run' &&
+      method === 'POST'
+    ) {
+      const accountId = automationAccount()
+      const body = await readJson(req)
+      const run = await options.automation.runWorkflow(
+        accountId,
+        route[2] as string,
+        isObject(body.input) ? body.input : {},
+        str(body.idempotencyKey) ?? undefined,
+      )
+      sendJson(res, 200, run)
+      return
+    }
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'triggers' && method === 'GET') {
+      sendJson(res, 200, await options.automation.listTriggers(automationAccount()))
+      return
+    }
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'triggers' && method === 'POST') {
+      const accountId = automationAccount()
+      const body = await readJson(req)
+      const kind = str(body.kind)
+      if (
+        kind === null ||
+        !['schedule', 'webhook', 'event', 'manual', 'external'].includes(kind)
+      ) {
+        throw badRequest('invalid_trigger', 'A trigger needs a known kind.')
+      }
+      const input = { ...body, kind, accountId } as unknown as TriggerDraft
+      sendJson(res, 201, options.automation.registerTrigger(accountId, input))
+      return
+    }
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'triggers' && method === 'PATCH') {
+      const accountId = automationAccount()
+      const body = await readJson(req)
+      if (typeof body.enabled !== 'boolean') {
+        throw badRequest('invalid_trigger', 'Only the enabled flag can be changed.')
+      }
+      sendJson(
+        res,
+        200,
+        options.automation.setTriggerEnabled(accountId, route[2] as string, body.enabled),
+      )
+      return
+    }
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'triggers' && method === 'DELETE') {
+      const accountId = automationAccount()
+      const triggerId = route[2] as string
+      options.automation.removeTrigger(accountId, triggerId)
+      sendJson(res, 200, { deleted: true, triggerId })
+      return
+    }
+    if (
+      route.length === 4 &&
+      route[0] === 'automation' &&
+      route[1] === 'triggers' &&
+      route[3] === 'fire' &&
+      method === 'POST'
+    ) {
+      const accountId = automationAccount()
+      const body = await readJson(req)
+      const run = await options.automation.fireTrigger(
+        accountId,
+        route[2] as string,
+        isObject(body.payload) ? body.payload : {},
+        str(body.idempotencyKey) ?? undefined,
+      )
+      sendJson(res, 200, run)
+      return
+    }
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'templates' && method === 'GET') {
+      automationAccount()
+      const category = str(query.get('category'))
+      sendJson(res, 200, options.automation.listTemplates(category ?? undefined))
+      return
+    }
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'tick' && method === 'POST') {
+      automationAccount()
+      await options.automation.tick(now())
+      sendJson(res, 200, { ok: true })
+      return
+    }
+    if (
+      route.length === 3 &&
+      route[0] === 'automation' &&
+      route[1] === 'webhooks' &&
+      method === 'POST'
+    ) {
+      const headers: Record<string, string> = {}
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (typeof value === 'string') headers[name] = value
+        else if (Array.isArray(value) && value.length > 0) headers[name] = value.join(', ')
+      }
+      const body = await readBodyText(req)
+      sendJson(res, 200, await options.automation.handleWebhook(route[2] as string, { body, headers }))
+      return
+    }
+
     // ------------------------------------------------------------------ streams
     if (route.length === 3 && route[0] === 'tasks' && route[2] === 'stream' && method === 'GET') {
       const taskId = route[1] as string
@@ -801,6 +1027,13 @@ export function createRequestHandler(
       )
       return
     }
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'events' && route[2] === 'stream' && method === 'GET') {
+      automationAccount()
+      automationEventRoute(res, options.automation.feed, (handler) =>
+        options.automation.feed.subscribe(handler),
+      )
+      return
+    }
 
     throw notFound('unknown_route', 'That route does not exist.')
   }
@@ -814,7 +1047,7 @@ export function createRequestHandler(
         if (!res.writableEnded) res.end()
         return
       }
-      sendError(res, error, options.logger)
+      sendError(res, error, options.logger, redactor)
     })
   }
 
@@ -835,6 +1068,7 @@ export function createRequestHandler(
       },
       workspaceStore: options.workspaceStore,
       secretNames: () => options.secrets.list(),
+      redactor,
       now,
     })
   }

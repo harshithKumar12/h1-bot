@@ -31,8 +31,11 @@ export { buildRunPrompt, buildRunTitle } from './prompt.js'
 export { redact, safeMessage } from './redact.js'
 export {
   buildHarnessConfig,
+  openAICompatibleProviderFromEnv,
   resolveApiKey,
   type BuildConfigInput,
+  type EnvProviderConfig,
+  type EnvProviderInput,
   type HarnessCoreConfig,
   type ModelConfigEntry,
   type ProviderConfigEntry,

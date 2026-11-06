@@ -4,17 +4,28 @@ import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
 import type { HarnessPort, PermissionPort, SecretsPort } from '@h1bot/contracts'
 import { DurableRuntime, type RecoveryReport } from '@h1bot/runtime'
-import { createHarnessAdapter } from '@h1bot/harness-adapter'
+import {
+  ProviderRegistry,
+  createHarnessAdapter,
+  type ProviderSpec,
+} from '@h1bot/harness-adapter'
 import {
   LocalApiGuard,
   PermissionEngine,
+  Redactor,
   createLaunchToken,
   createOsSecrets,
   type OsSecretStore,
 } from '@h1bot/safety'
 import { ApprovalBroker } from './approvals.js'
+import { AutomationService } from './automation.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient } from './control-plane.js'
+import {
+  DevEnvSecrets,
+  createDevEnvSecrets,
+  isDevEnvEnabled,
+} from './dev-env.js'
 import { EntitlementService } from './entitlement.js'
 import { RuntimeEventHub } from './event-hub.js'
 import { InstanceLock } from './instance-lock.js'
@@ -50,6 +61,10 @@ export interface StartLocalServerOptions {
   readonly secrets?: SecretsPort
   readonly permission?: PermissionPort
   readonly harness?: HarnessPort
+  /** Extra providers for the default harness, e.g. one built from `.env`. */
+  readonly providers?: readonly ProviderSpec[]
+  /** Shared redactor; a dev `.env` source pre-loads its key and base URL. */
+  readonly redactor?: Redactor
   /** Inject a pre-opened runtime (tests). The caller then owns closing it. */
   readonly runtime?: DurableRuntime
   readonly host?: string
@@ -72,6 +87,7 @@ export interface LocalServerHandle {
   readonly guard: LocalApiGuard
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
+  readonly automation: AutomationService
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
   readonly startedAt: number
@@ -108,8 +124,11 @@ function listen(server: Server, port: number, host: string): Promise<AddressInfo
 export async function startLocalServer(
   options: StartLocalServerOptions = {},
 ): Promise<LocalServerHandle> {
-  const config = options.config ?? loadServerConfig(options.env)
-  const logger = options.logger ?? ((line: string) => console.error(`[h1bot] ${line}`))
+  const env = options.env ?? process.env
+  const config = options.config ?? loadServerConfig(env)
+  const sink = options.logger ?? ((line: string) => console.error(`[h1bot] ${line}`))
+  const redactor = options.redactor ?? new Redactor()
+  const logger = (line: string): void => sink(redactor.redactText(line))
   const now = options.now ?? (() => Date.now())
   const startedAt = now()
 
@@ -122,20 +141,45 @@ export async function startLocalServer(
   let runtime = options.runtime
   let ownsRuntime = false
   let secrets: SecretsPort | null = options.secrets ?? null
+  let devSecrets: DevEnvSecrets | null = null
   const approvals = new ApprovalBroker({ now })
   let server: Server | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
+  let automation: AutomationService | null = null
   let closed = false
 
   try {
     if (secrets === null) {
-      const store: OsSecretStore = createOsSecrets()
-      secrets = store
+      if (isDevEnvEnabled(env)) {
+        devSecrets = createDevEnvSecrets({ env })
+        secrets = devSecrets
+      } else {
+        const store: OsSecretStore = createOsSecrets()
+        secrets = store
+      }
+    } else if (secrets instanceof DevEnvSecrets) {
+      devSecrets = secrets
+    }
+    // Redact before the harness or any route can see a value. The durable
+    // runtime registers the same values through SecretsPort.list().
+    if (devSecrets !== null) {
+      for (const item of devSecrets.redactionValues()) {
+        redactor.registerSecret(item.name, item.value)
+      }
     }
     const permission =
-      options.permission ?? new PermissionEngine({ gate: approvals.gate, now })
+      options.permission ??
+      new PermissionEngine({ gate: approvals.gate, now, redactor })
     const harness =
-      options.harness ?? createHarnessAdapter({ secrets, permission })
+      options.harness ??
+      createHarnessAdapter({
+        secrets,
+        permission,
+        redact: (text: string) => redactor.redactText(text),
+        ...(options.providers === undefined
+          ? {}
+          : { providers: new ProviderRegistry(options.providers) }),
+      })
 
     if (runtime === undefined) {
       runtime = await DurableRuntime.open({
@@ -184,6 +228,17 @@ export async function startLocalServer(
     })
     const hub = new RuntimeEventHub(activeRuntime)
     hub.watchAll(await activeRuntime.listTasks())
+    const automationService = new AutomationService({
+      runtime: activeRuntime,
+      permission,
+      entitlement,
+      secrets,
+      accountId: () => entitlement.accountId,
+      now,
+      logger,
+      tickMs: config.automationTickMs,
+    })
+    automation = automationService
 
     const requestedPort = options.port ?? config.port
     const requestedHost = options.host ?? config.host
@@ -211,6 +266,7 @@ export async function startLocalServer(
       entitlement,
       hub,
       approvals,
+      automation,
       workspaceStore,
       controlPlane,
       recovery,
@@ -218,6 +274,7 @@ export async function startLocalServer(
       getPort: () => actualPort,
       now,
       logger,
+      redactor,
     }
     handler = createRequestHandler(serverOptions)
 
@@ -248,6 +305,10 @@ export async function startLocalServer(
     // network. Offline grace keeps the app usable when the control plane is down.
     void entitlement.refresh().catch(() => undefined)
 
+    // Schedules are checked on a bounded timer; every firing still passes the
+    // entitlement gate and creates its work through the durable runner.
+    automation.start()
+
     if (options.autoResume ?? config.autoResume) {
       for (const taskId of recovery.resumable) {
         void activeRuntime.runTask(taskId).catch((error: unknown) => {
@@ -260,6 +321,7 @@ export async function startLocalServer(
       if (closed) return
       closed = true
       if (heartbeat !== null) clearInterval(heartbeat)
+      automationService.close()
       approvals.close()
       hub.close()
       await new Promise<void>((resolve) => {
@@ -288,6 +350,7 @@ export async function startLocalServer(
       guard,
       hub,
       approvals,
+      automation,
       recovery,
       descriptorPath,
       startedAt,
@@ -295,6 +358,7 @@ export async function startLocalServer(
     }
   } catch (error) {
     if (heartbeat !== null) clearInterval(heartbeat)
+    automation?.close()
     approvals.close()
     if (server !== null) {
       await new Promise<void>((resolve) => {

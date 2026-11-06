@@ -40,6 +40,8 @@ export interface ServerConfig {
   /** Resume queued/reclaimed tasks when the server boots. */
   readonly autoResume: boolean
   readonly maxConcurrency: number
+  /** How often scheduled automation triggers are checked. */
+  readonly automationTickMs: number
   readonly version: string
 }
 
@@ -117,6 +119,7 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     heartbeatIntervalMs: readInt(env.H1BOT_HEARTBEAT_MS, 2_000, 200),
     autoResume: readBoolean(env.H1BOT_AUTO_RESUME, true),
     maxConcurrency: readInt(env.H1BOT_MAX_CONCURRENCY, 4, 1),
+    automationTickMs: readInt(env.H1BOT_AUTOMATION_TICK_MS, 30_000, 1_000),
     version: readString(env.H1BOT_VERSION) ?? '0.0.0',
   }
 }

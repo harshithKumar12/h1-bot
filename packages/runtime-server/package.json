@@ -18,6 +18,7 @@
     "lint": "oxlint src test"
   },
   "dependencies": {
+    "@h1bot/automation": "workspace:*",
     "@h1bot/contracts": "workspace:*",
     "@h1bot/harness-adapter": "workspace:*",
     "@h1bot/runtime": "workspace:*",

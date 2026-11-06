@@ -87,7 +87,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] H4 Streaming events from harness into the event envelope [S5]
 - [x] H5 Tool execution routed through the permission engine [S5, S6]
 - [x] H6 Provider switch point kept open for more providers [S5]
-- [ ] H7 UI, backend and harness connected end to end [S7]
+- [x] H7 UI, backend and harness connected end to end [S7, S7b]
 
 ## Safety and security
 - [x] P1 Agent asks before consequential actions [S6]

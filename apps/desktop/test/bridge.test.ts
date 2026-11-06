@@ -388,6 +388,59 @@ describe('live desktop wiring', () => {
     expect(readInjectedServer({ url: TARGET.url, token: 'short' })).toBeNull()
     expect(readInjectedServer(null)).toBeNull()
   })
+
+  it('carries real routines from bootstrap and patches their state', async () => {
+    const calls: { method: string; path: string }[] = []
+    const routine = {
+      id: 'trg_1',
+      botId: 'bot_1',
+      name: 'Nightly tidy',
+      cadence: 'Every day at 09:00',
+      nextRun: '2026-11-06 09:00 UTC',
+      state: 'scheduled',
+    }
+    const fetchImpl = async (url: string, init?: RequestInit): Promise<Response> => {
+      const path = new URL(url).pathname
+      calls.push({ method: init?.method ?? 'GET', path })
+      if (path === '/api/bootstrap') {
+        return jsonResponse({
+          account: { email: 'ada@studio.dev', name: 'Ada Rao', initials: 'AR', computers: 1 },
+          entitlement: {
+            accountId: 'acct_1',
+            plan: 'monthly',
+            status: 'active',
+            botLimit: 10,
+            botsUsed: 0,
+            deviceLimit: 2,
+            trialEndsAt: null,
+            periodEndsAt: 99_999,
+            features: { automation: true, integrations: false },
+            updatedAt: 1,
+          },
+          plan: { accountId: 'acct_1', entitlement: null, online: true, stale: false, fetchedAt: 1, error: null },
+          connectivity: { online: true, leaseExpiresAt: null },
+          links: SERVER_LINKS,
+          bots: [],
+          tasks: [],
+          events: {},
+          routines: [routine],
+        })
+      }
+      if (path.startsWith('/api/automation/triggers/')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { enabled?: boolean }
+        return jsonResponse({ ...routine, state: body.enabled === true ? 'scheduled' : 'paused' })
+      }
+      return jsonResponse({})
+    }
+
+    const live = await createLiveDesktop({ target: TARGET, fetchImpl: fetchImpl as typeof fetch })
+    expect(live.deps.routines).toHaveLength(1)
+    expect(live.deps.routines[0]?.cadence).toBe('Every day at 09:00')
+
+    const paused = await live.backend.setRoutineState('trg_1', 'paused')
+    expect(paused.state).toBe('paused')
+    expect(calls).toContainEqual({ method: 'PATCH', path: '/api/automation/triggers/trg_1' })
+  })
 })
 
 describe('renderer links', () => {
