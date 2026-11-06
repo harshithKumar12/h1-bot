@@ -138,6 +138,8 @@ export interface DesktopSnapshot {
   readonly bots: BotRecord[]
   readonly threads: Record<string, ThreadItem[]>
   readonly liveSteps: Record<string, LiveStep[]>
+  /** Automation trigger rows; present only when the plan includes automation. */
+  readonly routines?: RoutineRecord[]
 }
 
 /**
@@ -152,6 +154,8 @@ export interface DesktopBackend {
   deleteBot(botId: string): Promise<void>
   canCreateBot(): Promise<boolean>
   canStartTask(): Promise<boolean>
+  /** Pause/resume one automation trigger (X1). */
+  setRoutineState(routineId: string, state: 'scheduled' | 'paused'): Promise<RoutineRecord>
   /** Secret-free diagnostics bundle for support (V4). */
   exportDiagnostics(): Promise<Record<string, unknown>>
   /** Live runtime events, already filtered down to what the workspace needs. */

@@ -18,7 +18,8 @@
     "lint": "oxlint src test"
   },
   "dependencies": {
-    "@h1bot/contracts": "workspace:*"
+    "@h1bot/contracts": "workspace:*",
+    "@h1bot/safety": "workspace:*"
   },
   "h1bot": {
     "owner": "S4",

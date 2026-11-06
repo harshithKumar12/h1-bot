@@ -31,9 +31,9 @@ import type {
   ToolCall,
   ToolCallResult,
 } from '@h1bot/contracts'
+import { Redactor } from '@h1bot/safety'
 import { HarnessStepRunner } from './harness-step-runner.js'
 import { MIGRATIONS } from './migrations.js'
-import { SecretRedactor } from './redactor.js'
 import { WorkspaceSnapshotter } from './snapshot.js'
 import { RuntimeDatabase, type VerifyReport } from './sqlite/database.js'
 import type {
@@ -220,7 +220,8 @@ function extractApprovalToolCall(error: NeedsApprovalError): ToolCall {
  */
 export class DurableRuntime implements RuntimePort {
   private readonly db: RuntimeDatabase
-  private readonly redactor: SecretRedactor
+  private readonly redactor: Redactor
+  private readonly secrets?: SecretsPort
   private readonly snapshotter: WorkspaceSnapshotter
   private readonly harness?: HarnessPort
   private readonly permission?: PermissionPort
@@ -268,7 +269,8 @@ export class DurableRuntime implements RuntimePort {
     this.harness = options.harness
     this.permission = options.permission
     this.ownerId = options.ownerId ?? `${hostname()}:${process.pid}:${newId('run')}`
-    this.redactor = new SecretRedactor(options.secrets)
+    this.secrets = options.secrets
+    this.redactor = new Redactor()
 
     this.db = new RuntimeDatabase(options.dbPath, options.migrations ?? MIGRATIONS, {
       backup: options.backupBeforeMigration ?? true,
@@ -288,8 +290,24 @@ export class DurableRuntime implements RuntimePort {
   /** Opens the database, applies safe migrations and prepares redaction. */
   static async open(options: RuntimeOptions): Promise<DurableRuntime> {
     const runtime = new DurableRuntime(options)
-    await runtime.redactor.refresh()
+    await runtime.refreshRedaction()
     return runtime
+  }
+
+  /**
+   * Register every stored secret value with the shared S6 redactor. Values are
+   * held in memory only; names are enough for the source label.
+   */
+  private async refreshRedaction(): Promise<void> {
+    if (this.secrets === undefined) return
+    const names = await this.secrets.list()
+    for (const name of names) {
+      try {
+        this.redactor.registerSecret(name, await this.secrets.get(name))
+      } catch {
+        // A missing credential must not stop the runtime from opening.
+      }
+    }
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -644,7 +662,7 @@ export class DurableRuntime implements RuntimePort {
     const safeError =
       error === undefined
         ? undefined
-        : { ...error, message: this.redactor.redactString(error.message) }
+        : { ...error, message: this.redactor.redactText(error.message) }
     const lastError =
       to === 'running'
         ? null
@@ -1565,7 +1583,7 @@ export class DurableRuntime implements RuntimePort {
           attempt,
           kind: info.kind,
           code: info.code,
-          message: this.redactor.redactString(info.message),
+          message: this.redactor.redactText(info.message),
         })
 
         if (h1.kind === 'needs_approval') {
@@ -1713,7 +1731,7 @@ export class DurableRuntime implements RuntimePort {
     const safeError =
       error === undefined
         ? undefined
-        : { ...error, message: this.redactor.redactString(error.message) }
+        : { ...error, message: this.redactor.redactText(error.message) }
     this.tx(() => {
       if (state === 'running') {
         this.db.run('UPDATE steps SET state = ?, ended_at = NULL, error = NULL WHERE id = ?', [state, stepId])

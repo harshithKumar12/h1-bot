@@ -133,6 +133,7 @@ export function Workspace({
         setBots(snapshot.bots)
         setThreads(snapshot.threads)
         setLiveSteps(snapshot.liveSteps)
+        if (snapshot.routines !== undefined) setRoutines([...snapshot.routines])
       } catch {
         if (active) pushToast('Could not reach the local server.', 'error')
       } finally {
@@ -452,9 +453,21 @@ export function Workspace({
     const routine = routines.find((entry) => entry.id === routineId)
     if (routine === undefined) return
     const paused = routine.state === 'scheduled'
+    const nextState = paused ? 'paused' : 'scheduled'
     setRoutines((current) =>
-      current.map((entry) => (entry.id === routineId ? { ...entry, state: paused ? 'paused' : 'scheduled' } : entry)),
+      current.map((entry) => (entry.id === routineId ? { ...entry, state: nextState } : entry)),
     )
+    const backend = deps.backend
+    if (backend !== undefined) {
+      // The server owns the trigger; a rejection rolls the optimistic row back.
+      void backend.setRoutineState(routineId, nextState).catch(() => {
+        setRoutines((current) =>
+          current.map((entry) => (entry.id === routineId ? { ...entry, state: routine.state } : entry)),
+        )
+        pushToast('Could not update that routine.', 'error')
+        return null
+      })
+    }
     pushToast(paused ? 'Routine paused' : 'Routine resumed')
   }
 

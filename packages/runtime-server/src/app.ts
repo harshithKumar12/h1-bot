@@ -13,6 +13,7 @@ import {
   type OsSecretStore,
 } from '@h1bot/safety'
 import { ApprovalBroker } from './approvals.js'
+import { AutomationService } from './automation.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient } from './control-plane.js'
 import { EntitlementService } from './entitlement.js'
@@ -72,6 +73,7 @@ export interface LocalServerHandle {
   readonly guard: LocalApiGuard
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
+  readonly automation: AutomationService
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
   readonly startedAt: number
@@ -125,6 +127,7 @@ export async function startLocalServer(
   const approvals = new ApprovalBroker({ now })
   let server: Server | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
+  let automation: AutomationService | null = null
   let closed = false
 
   try {
@@ -184,6 +187,17 @@ export async function startLocalServer(
     })
     const hub = new RuntimeEventHub(activeRuntime)
     hub.watchAll(await activeRuntime.listTasks())
+    const automationService = new AutomationService({
+      runtime: activeRuntime,
+      permission,
+      entitlement,
+      secrets,
+      accountId: () => entitlement.accountId,
+      now,
+      logger,
+      tickMs: config.automationTickMs,
+    })
+    automation = automationService
 
     const requestedPort = options.port ?? config.port
     const requestedHost = options.host ?? config.host
@@ -211,6 +225,7 @@ export async function startLocalServer(
       entitlement,
       hub,
       approvals,
+      automation,
       workspaceStore,
       controlPlane,
       recovery,
@@ -248,6 +263,10 @@ export async function startLocalServer(
     // network. Offline grace keeps the app usable when the control plane is down.
     void entitlement.refresh().catch(() => undefined)
 
+    // Schedules are checked on a bounded timer; every firing still passes the
+    // entitlement gate and creates its work through the durable runner.
+    automation.start()
+
     if (options.autoResume ?? config.autoResume) {
       for (const taskId of recovery.resumable) {
         void activeRuntime.runTask(taskId).catch((error: unknown) => {
@@ -260,6 +279,7 @@ export async function startLocalServer(
       if (closed) return
       closed = true
       if (heartbeat !== null) clearInterval(heartbeat)
+      automationService.close()
       approvals.close()
       hub.close()
       await new Promise<void>((resolve) => {
@@ -288,6 +308,7 @@ export async function startLocalServer(
       guard,
       hub,
       approvals,
+      automation,
       recovery,
       descriptorPath,
       startedAt,
@@ -295,6 +316,7 @@ export async function startLocalServer(
     }
   } catch (error) {
     if (heartbeat !== null) clearInterval(heartbeat)
+    automation?.close()
     approvals.close()
     if (server !== null) {
       await new Promise<void>((resolve) => {

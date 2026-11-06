@@ -8,7 +8,6 @@
 export { DurableRuntime } from './runtime.js'
 export { HarnessStepRunner } from './harness-step-runner.js'
 export { WorkspaceSnapshotter, readWorkspaceFile } from './snapshot.js'
-export { SecretRedactor } from './redactor.js'
 export { RuntimeDatabase, migrationChecksum } from './sqlite/database.js'
 export type { MigrationRecord, MigrationReport, VerifyReport } from './sqlite/database.js'
 export { MIGRATIONS } from './migrations.js'

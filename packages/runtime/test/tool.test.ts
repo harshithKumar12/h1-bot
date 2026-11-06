@@ -201,4 +201,24 @@ describe('secret hygiene', () => {
       await h.close()
     }
   })
+
+  test('uses the shared S6 redactor, so credential shapes are caught without registration', async () => {
+    // Nothing is stored in the secret store here: this is pattern redaction,
+    // which the deleted S4-only redactor did not implement.
+    const h = await fixture()
+    try {
+      const { taskId } = await seedTask(h.runtime, h.workspace)
+      await h.runtime.publish(taskId, 'agent.message', {
+        text: 'request failed with Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345',
+        body: '{"apiKey":"plaintext-value-that-must-never-be-stored"}',
+      })
+      const history = await h.runtime.history(taskId)
+      const serialised = JSON.stringify(history)
+      expect(serialised).not.toContain('abcdefghijklmnopqrstuvwxyz012345')
+      expect(serialised).not.toContain('plaintext-value-that-must-never-be-stored')
+      expect(serialised).toContain('[redacted]')
+    } finally {
+      await h.close()
+    }
+  })
 })

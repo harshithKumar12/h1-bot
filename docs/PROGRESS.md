@@ -9,6 +9,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
 | S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; PR open; H7 waits on a real-model smoke run, D11/G1/G2/D13 on S9/real-app smoke |
+| S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
@@ -501,6 +502,60 @@ Each session edits only its own row and its own notes block. Status: not started
   they need S9's packaged shell/deep-link hand-off and a real Electron run before
   they are honest claims. No `packages/contracts` changes; no contract requests
   filed.
+### S7b
+- `packages/runtime-server/src/automation.ts` owns one long-lived `AutomationManager`
+  per server process and exposes it as `AutomationService`. `app.ts` builds it after
+  the event hub, starts it once the entitlement cache is refreshed and closes it on
+  both shutdown paths, so scheduled runs share the same `DurableRuntime` and
+  permission engine as interactive work. There is no persistence: triggers and
+  workflows live in memory and are re-created by their callers on boot.
+- Routes: `GET/POST /api/automation/workflows`, `DELETE /api/automation/workflows/:id`,
+  `POST /api/automation/workflows/:id/run`, `GET/POST/PATCH/DELETE
+  /api/automation/triggers`, `POST /api/automation/triggers/:id/fire`,
+  `GET /api/automation/templates`, `POST /api/automation/tick`,
+  `POST /api/automation/webhooks/:triggerId` and
+  `GET /api/automation/events/stream`. Every route checks the cached plan through
+  `automationAccount()` and fails closed with `403 account_required`; the webhook
+  route still sits behind the loopback guard, so the launch token is required.
+- Event routing stays split: runs started by automation are ordinary durable tasks,
+  so their events go through `RuntimePort.appendEvent` and reach
+  `/api/events/stream` plus durable history. Trigger-only events (fired, skipped,
+  deduped) use a separate bounded `AutomationEventFeed` on
+  `/api/automation/events/stream` so they cannot masquerade as task history.
+- `/api/bootstrap` includes `routines` only when `features.automation` is on and an
+  account is present; a gate error downgrades to no routines instead of failing the
+  snapshot. The desktop bridge maps them to `RoutineRecord`, and `Workspace` calls
+  `setRoutineState` with an optimistic update and rollback on failure. Mock data is
+  still the fallback when no live server is attached.
+- One redactor: S6's `@h1bot/safety` `Redactor` is now the only implementation.
+  `packages/runtime` registers secrets with it, `packages/runtime/src/redactor.ts`
+  is deleted and `@h1bot/safety` is a real dependency of `@h1bot/runtime`
+  (`tsconfig` gained `lib: ["ES2023"]` for `toSorted`). Secret hygiene tests cover
+  the S6 pattern rules in tool output.
+- Tests: 6 end-to-end automation server tests (trigger CRUD/fire, workflow register
+  and run, templates, SSE, gated 403), the existing 55 server and 144 desktop
+  tests, 43 runtime tests and the full safety suite pass; typecheck, lint and build
+  pass per package.
+- **H7 real-model smoke passed (2026-11-06).** A throwaway script (not committed)
+  booted `startLocalServer` on the normal loopback path with the S5 harness,
+  created a bot with `restricted_shell`, and ran a two-todo task: the first todo
+  called `shell`, which blocked in `waiting_approval`. The approval was granted,
+  the child process was `SIGKILL`ed while the task was `running`, and a second
+  process was started on the same SQLite file one lease TTL later. Boot reported
+  `reclaimed=1` and `resumable=1`, the resumed step asked for approval again, and
+  after the second approval the task reached `done` with `report.md` written in the
+  workspace. Events after the restart include `stale_process_recovered` and
+  `step.start {resumed:true}`. No real DeepSeek key was available on this machine,
+  so the run used the OpenAI-compatible provider path against the local 9Router
+  gateway (`deepseek/zro-free` -> `zro/glm-5.3-flash`); the provider/model mapping
+  and key handling are the same code paths H3 covers. The smoke used the HTTP API
+  plus bootstrap routines, not an Electron window; the desktop bridge mapping is
+  covered by the renderer tests.
+- Caveats: the automation path never forwards `RuntimePort` events into
+  `AutomationManager.handleEvent`, because automation appends its own events to
+  task logs and an event trigger on `task.*` would feed back into new runs; event
+  triggers can still be fired explicitly. Nothing here changes
+  `packages/contracts`.
 ### S8
 - `packages/automation` implements the S8 surface against `RuntimePort`,
   `PermissionPort`, `EntitlementPort` and `SecretsPort`; it depends only on

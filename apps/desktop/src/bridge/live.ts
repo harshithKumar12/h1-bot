@@ -8,6 +8,7 @@ import type {
   DesktopDeps,
   DesktopSnapshot,
   LiveStep,
+  RoutineRecord,
   ThreadItem,
 } from '../renderer/data/types.js'
 import { DEFAULT_MODEL } from '../renderer/data/types.js'
@@ -49,6 +50,8 @@ interface BootstrapView {
   readonly bots: BotView[]
   readonly tasks: TaskView[]
   readonly events: Record<string, EventEnvelope[]>
+  /** Present only when the plan includes automation (server-side gate). */
+  readonly routines?: RoutineRecord[]
 }
 
 type BotView = BotRecord
@@ -133,6 +136,7 @@ export class HttpDesktopBackend implements DesktopBackend {
       bots: [...view.bots],
       threads: threadsFor(view.bots, view.tasks, view.events),
       liveSteps: liveStepsFor(view.tasks),
+      ...(view.routines === undefined ? {} : { routines: [...view.routines] }),
     }
   }
 
@@ -172,6 +176,13 @@ export class HttpDesktopBackend implements DesktopBackend {
 
   async exportDiagnostics(): Promise<Record<string, unknown>> {
     return this.client.get<Record<string, unknown>>('/api/diagnostics/export')
+  }
+
+  async setRoutineState(routineId: string, state: 'scheduled' | 'paused'): Promise<RoutineRecord> {
+    return this.client.patch<RoutineRecord>(
+      `/api/automation/triggers/${encodeURIComponent(routineId)}`,
+      { enabled: state === 'scheduled' },
+    )
   }
 
   subscribe(listener: (event: { readonly botId: string; readonly taskId: string }) => void): () => void {
@@ -216,7 +227,7 @@ export async function createLiveDesktop(options: LiveDesktopOptions): Promise<Li
     connectivity: snapshot.connectivity,
     bots: snapshot.bots,
     threads: snapshot.threads,
-    routines: [],
+    routines: [...(snapshot.routines ?? [])],
     liveSteps: snapshot.liveSteps,
     plugins: [],
     pairing: new HttpPairingClient(client),

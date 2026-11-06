@@ -30,6 +30,13 @@ export { ControlPlaneClient, ControlPlaneError, type ControlPlaneAccount } from 
 export { EntitlementService, type EntitlementCheck, type PlanSnapshot } from './entitlement.js'
 export { ApprovalBroker, type ApprovalBrokerOptions, type ApprovalView } from './approvals.js'
 export { RuntimeEventHub, type EventFilter, type EventListener } from './event-hub.js'
+export {
+  AutomationEventFeed,
+  AutomationService,
+  toRoutineView,
+  type AutomationServiceOptions,
+  type RoutineView,
+} from './automation.js'
 export { BotWorkspaceStore } from './workspace-store.js'
 export { buildDiagnostics, type DiagnosticsSources } from './diagnostics.js'
 export {
