@@ -818,6 +818,10 @@ export function createRequestHandler(
       validateSecretKey(key)
       validateSecretValue(value)
       await options.secrets.set(key, value)
+      // The value can appear in the very next event, approval or error, so the
+      // server and the runtime must know it without a restart.
+      redactor.registerSecret(key, value)
+      options.runtime.rememberSecret(key, value)
       sendJson(res, 200, { saved: true, key })
       return
     }
