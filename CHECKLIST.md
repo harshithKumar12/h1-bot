@@ -138,10 +138,10 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] K5 Release CI and download hosting [S9]
 
 ## QA
-- [ ] Q1 Kill-the-app test: task resumes after crash [S10]
-- [ ] Q2 Approval bypass attempts fail [S10]
-- [ ] Q3 Secret leak scan across logs, DB, events [S10]
-- [ ] Q4 Expiry and plan-limit paths [S10]
-- [ ] Q5 Origin, token and browser-access attack tests against local API [S10]
-- [ ] Q6 Migration upgrade and rollback test [S10]
-- [ ] Q7 Full user journey from website to first completed task [S10]
+- [x] Q1 Kill-the-app test: task resumes after crash [S10]
+- [x] Q2 Approval bypass attempts fail [S10]
+- [x] Q3 Secret leak scan across logs, DB, events [S10]
+- [x] Q4 Expiry and plan-limit paths [S10]
+- [x] Q5 Origin, token and browser-access attack tests against local API [S10]
+- [x] Q6 Migration upgrade and rollback test [S10]
+- [x] Q7 Full user journey from website to first completed task [S10]

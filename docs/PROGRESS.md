@@ -684,3 +684,37 @@ Merged in order, each rebased onto `main` first and gated on root lint (`--deny-
 - Skipped because already merged: #1, #2, #3, #7, #9 (`s9-release`). No open PR outside the requested list at the start (`gh pr list` showed only #10 and #11).
 - Post-merge on `main` (`ec50a34`): `bun run check` exit 0 (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 247, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0; `bun install` in `packages/opencode-core` exit 0; `bun run smoke:real` PASS in 40.3 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
 - No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges; only `.env.example` and `secrets` source modules.
+
+### S10 QA notes
+
+**Bug found and fixed:** `packages/safety/src/secrets/windows.ts` silently failed every credential
+operation on a real Windows machine. The PowerShell script fed to `powershell -Command -` used a
+multi-line here-string (`@"..."@`) which `-Command -` (stdin mode) parses line by line, silently
+discarding everything after `"@`. This means every `set`, `get`, `delete` and `list` call returned
+empty stdout and threw `secret_store_failed`. The fix: send the script via `-EncodedCommand`
+(base64 UTF-16LE) and keep the request JSON on stdin. The smoke test now passes all 13 checks.
+
+**QA layout:** `qa/` (not a workspace member, `bun test qa/...`), `qa/docs/RELEASE-CANDIDATE.md`,
+`docs/qa/`. Two-mode harness: Mode R (real `DurableRuntime` + injected `StepRunner`) for Q1/Q2/Q3/Q7;
+Mode S (direct `SafeExecutor`/`ApprovalGate`/`PermissionEngine`) for Q2 executor tests.
+
+**Q7:** The scripted harness `stream()` was not called in Q7's custom `StepRunner`, so the
+`agent.message` event never reached the durable event log. Fixed by calling `harnessPort.stream()`
+with a `forward` callback before `context.callTool()` and `harnessPort.stop()` after.
+
+**Tests run:**
+- `bun x oxlint qa` — exit 0 (Q1–Q7, checklist-audit, support files)
+- `bun x tsc -p qa/tsconfig.json` — exit 0
+- `bun test qa` — 32 pass, 0 fail, 451 expect() calls
+- `bun test packages/safety` — 248 pass, 0 fail, 800 expect() calls
+- `bun qa/keychain-smoke.ts` — 13 pass, 0 fail (real Windows Credential Manager, `h1bot/secrets/` namespace)
+- Windows installer: `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` — 121 MB, NSIS,
+  signed, `.blockmap` present
+
+**Q5:** Origin check notes — `Origin: null` is refused by the local API guard; `file://` origin is
+allowed by default (`H1BOT_ALLOW_FILE_ORIGIN` defaults true) because the packaged desktop renderer
+loads from disk; `h1bot://app` is always in `allowedOrigins`.
+
+**Q6:** Runtime "rollback" = restore the pre-migration backup (SQLite `VACUUM INTO`); apps/api has
+no rollback by design (forward-only). The test covers per-migration transaction rollback on failure
+plus refusal of tampered/reordered/future/damaged migrations.
