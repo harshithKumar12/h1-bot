@@ -667,3 +667,20 @@ Each session edits only its own row and its own notes block. Status: not started
   installers and manifest still land on the GitHub release. No contract changes
   were needed.
 ### S10
+
+## Merge log
+
+### Merge captain — 2026-11-06
+
+Merged in order, each rebased onto `main` first and gated on root lint (`--deny-warnings`), typecheck, tests and build:
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #10 | `s4-runtime` | `2c3a048` | PASS |
+| #11 | `s7b-wiring` | `ec50a34` | PASS |
+
+- #10 rebased cleanly; `git diff origin/main...s4-runtime --stat` showed only the appendEvent change (validation, redaction, persistence, notification, `test/events.test.ts`, README and notes). `main` already declared `RuntimePort.appendEvent` and the `automation_*` table names, so no contract edit was needed.
+- #11 rebased cleanly; no event-handling conflict with #10's redaction work (the shared `Redactor` swap and `appendEvent` validation both survive).
+- Skipped because already merged: #1, #2, #3, #7, #9 (`s9-release`). No open PR outside the requested list at the start (`gh pr list` showed only #10 and #11).
+- Post-merge on `main` (`ec50a34`): `bun run check` exit 0 (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 247, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0; `bun install` in `packages/opencode-core` exit 0; `bun run smoke:real` PASS in 40.3 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges; only `.env.example` and `secrets` source modules.
