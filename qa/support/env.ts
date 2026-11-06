@@ -8,6 +8,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Entitlement } from '../../packages/contracts/src/index.js'
@@ -190,6 +191,79 @@ export function rawRequest(url: string, options: RawRequestOptions = {}): Promis
 
 export function parseJson<T = unknown>(text: string): T {
   return JSON.parse(text) as T
+}
+
+export interface SocketRequestOptions {
+  readonly method?: string
+  readonly path?: string
+  /** Values are written verbatim; an array writes the header once per item. */
+  readonly headers?: Record<string, string | readonly string[]>
+  readonly body?: string
+  readonly timeoutMs?: number
+}
+
+function parseRawResponse(text: string): RawResponse {
+  const split = text.indexOf('\r\n\r\n')
+  const head = split === -1 ? text : text.slice(0, split)
+  const body = split === -1 ? '' : text.slice(split + 4)
+  const lines = head.split('\r\n')
+  const status = Number(/^HTTP\/\d(?:\.\d)? (\d{3})/.exec(lines[0] ?? '')?.[1] ?? 0)
+  const headers: Record<string, string | string[]> = {}
+  for (const line of lines.slice(1)) {
+    const colon = line.indexOf(':')
+    if (colon === -1) continue
+    const name = line.slice(0, colon).trim().toLowerCase()
+    const value = line.slice(colon + 1).trim()
+    const existing = headers[name]
+    if (existing === undefined) headers[name] = value
+    else if (Array.isArray(existing)) existing.push(value)
+    else headers[name] = [existing, value]
+  }
+  return { status, headers, body }
+}
+
+/**
+ * A raw HTTP/1.1 request over a plain socket. `node:http` collapses a
+ * duplicate header array into one line (and refuses some Host values), so the
+ * local-API attack tests need byte-level control.
+ */
+export function socketRequest(
+  host: string,
+  port: number,
+  options: SocketRequestOptions = {},
+): Promise<RawResponse> {
+  const method = options.method ?? 'GET'
+  const path = options.path ?? '/'
+  const headers = options.headers ?? {}
+  const lines = [`${method} ${path} HTTP/1.1`]
+  const has = (name: string): boolean =>
+    Object.keys(headers).some((key) => key.toLowerCase() === name)
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) for (const item of value) lines.push(`${name}: ${item}`)
+    else lines.push(`${name}: ${value}`)
+  }
+  if (!has('host')) lines.push(`Host: ${host}:${port}`)
+  if (options.body !== undefined && !has('content-length') && !has('transfer-encoding')) {
+    lines.push(`Content-Length: ${Buffer.byteLength(options.body, 'utf8')}`)
+  }
+  lines.push('Connection: close')
+  const payload = `${lines.join('\r\n')}\r\n\r\n${options.body ?? ''}`
+
+  return new Promise<RawResponse>((resolve, reject) => {
+    const socket = connect({ host, port })
+    const chunks: Buffer[] = []
+    const timer = setTimeout(() => socket.destroy(new Error('raw socket timed out')), options.timeoutMs ?? 10_000)
+    socket.on('connect', () => socket.write(payload, 'utf8'))
+    socket.on('data', (chunk: Buffer) => chunks.push(chunk))
+    socket.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    socket.on('end', () => {
+      clearTimeout(timer)
+      resolve(parseRawResponse(Buffer.concat(chunks).toString('utf8')))
+    })
+  })
 }
 
 export interface JsonCallOptions {
