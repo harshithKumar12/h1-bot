@@ -311,6 +311,14 @@ export class DurableRuntime implements RuntimePort {
     }
   }
 
+  /**
+   * Register a value that was saved while the app was already running, so the
+   * next event, approval or ledger write is scrubbed. Memory only.
+   */
+  rememberSecret(name: string, value: unknown): void {
+    this.redactor.registerSecret(name, value)
+  }
+
   // ------------------------------------------------------------------ lifecycle
 
   get dbPath(): string {
@@ -1132,7 +1140,7 @@ export class DurableRuntime implements RuntimePort {
       this.tx(() => {
         this.db.run(
           'INSERT INTO approvals (id, task_id, request_id, tool_call, reason, outcome, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)',
-          [newId('approval'), task.id, requestId, JSON.stringify(call), reason, this.now()],
+          [newId('approval'), task.id, requestId, JSON.stringify(this.redactor.redact(call)), reason, this.now()],
         )
         this.emitUnsafe(task.id, 'approval.request', { requestId, toolCall: call, reason })
         const current = this.requireTask(task.id)
@@ -1246,7 +1254,7 @@ export class DurableRuntime implements RuntimePort {
       this.db.run(
         `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-        [fullKey, JSON.stringify(entry), this.now()],
+        [fullKey, JSON.stringify(this.redactor.redact(entry)), this.now()],
       )
     })
   }
