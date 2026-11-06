@@ -51,6 +51,8 @@ export interface QaServerOptions {
   /** Reuse an already-open runtime instead of creating one. */
   readonly runtime?: DurableRuntime
   readonly maxConcurrency?: number
+  /** Keep the temp directory (a restart fixture reopens the same database). */
+  readonly keepDir?: boolean
 }
 
 export interface QaServer {
@@ -198,7 +200,7 @@ export async function startQaServer(options: QaServerOptions = {}): Promise<QaSe
     async close() {
       await handle.close()
       await runtime.close()
-      cleanupDir(dir)
+      if (options.keepDir !== true) cleanupDir(dir)
     },
   }
   return qa
