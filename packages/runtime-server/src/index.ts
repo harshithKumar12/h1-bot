@@ -15,6 +15,20 @@ export function describe(): string {
 }
 
 export { startLocalServer, type LocalServerHandle, type StartLocalServerOptions } from './app.js'
+export {
+  DevEnvError,
+  DevEnvSecrets,
+  createDevEnvRedactor,
+  createDevEnvSecrets,
+  isDevEnvEnabled,
+  isPackagedBuild,
+  loadDevEnv,
+  parseEnvFile,
+  providerFromDevEnv,
+  type DevEnvSettings,
+  type DevRedactionValue,
+  type LoadDevEnvOptions,
+} from './dev-env.js'
 export { createRequestHandler, type LocalServerOptions } from './server.js'
 export { loadServerConfig, linkConfig, type LinkConfig, type ServerConfig } from './config.js'
 export { LocalServerError, badRequest, conflict, notFound, planBlocked, serviceUnavailable } from './errors.js'

@@ -536,7 +536,15 @@ Each session edits only its own row and its own notes block. Status: not started
   and run, templates, SSE, gated 403), the existing 55 server and 144 desktop
   tests, 43 runtime tests and the full safety suite pass; typecheck, lint and build
   pass per package.
-- **H7 real-model smoke passed (2026-11-06).** A throwaway script (not committed)
+- **H7 real-model smoke is repeatable (2026-11-06).** `bun run smoke:real`
+  (`scripts/smoke/real.ts`, documented in `docs/SMOKE.md`) is now the committed
+  version of the check. It reads a dev-only `.env` (`H1BOT_DEV_ENV=1`; refused
+  when `NODE_ENV=production` or in a packaged build), maps `API_KEY`, `BASE_URL`
+  and `MODEL_NAME` onto the OpenAI-compatible provider, and runs the server in a
+  child process so the parent can kill it mid-step. The landed run passed all six
+  checks (`reclaimed`, `resumable`, `resumed step`, `done`, `report.md`,
+  `logs clean`) in 36.0 s with a real model.
+- The first H7 run (2026-11-06) used a throwaway script (since replaced) and
   booted `startLocalServer` on the normal loopback path with the S5 harness,
   created a bot with `restricted_shell`, and ran a two-todo task: the first todo
   called `shell`, which blocked in `waiting_approval`. The approval was granted,

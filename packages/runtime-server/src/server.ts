@@ -54,6 +54,8 @@ export interface LocalServerOptions {
   readonly recovery: RecoveryReport | null
   readonly startedAt: number
   readonly getPort: () => number
+  /** Shared redactor; a dev `.env` source pre-loads its key and base URL. */
+  readonly redactor?: Redactor
   readonly now?: () => number
   readonly logger?: (line: string) => void
 }
@@ -174,24 +176,35 @@ function errorBody(code: string, message: string, kind?: string): unknown {
   return { error: { code, message, ...(kind === undefined ? {} : { kind }) } }
 }
 
-function sendError(res: ServerResponse, error: unknown, logger?: (line: string) => void): void {
+function sendError(
+  res: ServerResponse,
+  error: unknown,
+  logger?: (line: string) => void,
+  redactor?: Redactor,
+): void {
+  const clean = (message: string): string =>
+    redactor === undefined ? message : redactor.redactText(message)
   if (error instanceof LocalServerError) {
-    sendJson(res, error.status, errorBody(error.code, error.message))
+    sendJson(res, error.status, errorBody(error.code, clean(error.message)))
     return
   }
   if (error instanceof ControlPlaneError) {
-    sendJson(res, 502, errorBody(error.code, error.message))
+    sendJson(res, 502, errorBody(error.code, clean(error.message)))
     return
   }
   if (error instanceof SafetyError) {
-    sendJson(res, 400, errorBody(error.safetyCode, error.message))
+    sendJson(res, 400, errorBody(error.safetyCode, clean(error.message)))
     return
   }
   if (isH1BotError(error)) {
-    sendJson(res, error.kind === 'needs_approval' ? 409 : 400, errorBody(error.code, error.message, error.kind))
+    sendJson(
+      res,
+      error.kind === 'needs_approval' ? 409 : 400,
+      errorBody(error.code, clean(error.message), error.kind),
+    )
     return
   }
-  const message = error instanceof Error ? error.message : String(error)
+  const message = clean(error instanceof Error ? error.message : String(error))
   logger?.(`request failed: ${message}`)
   sendJson(res, 500, errorBody('internal_error', 'The local server could not complete that request.'))
 }
@@ -272,7 +285,7 @@ export function createRequestHandler(
   options: LocalServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const now = options.now ?? (() => Date.now())
-  const redactor = new Redactor()
+  const redactor = options.redactor ?? new Redactor()
   const responseHeaders = options.guard.responseHeaders()
 
   const serverInfo = (): ServerInfo => {
@@ -1034,7 +1047,7 @@ export function createRequestHandler(
         if (!res.writableEnded) res.end()
         return
       }
-      sendError(res, error, options.logger)
+      sendError(res, error, options.logger, redactor)
     })
   }
 
@@ -1055,6 +1068,7 @@ export function createRequestHandler(
       },
       workspaceStore: options.workspaceStore,
       secretNames: () => options.secrets.list(),
+      redactor,
       now,
     })
   }

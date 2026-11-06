@@ -23,6 +23,7 @@
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun run --filter '*' test",
     "lint": "oxlint --deny-warnings apps packages/contracts packages/design-tokens packages/runtime packages/harness-adapter packages/safety packages/runtime-server packages/automation",
+    "smoke:real": "bun run scripts/smoke/real.ts",
     "check": "bun run lint && bun run typecheck && bun run test",
     "rename:vendor": "bun run scripts/rename-to-h1bot.cjs",
     "vendor": "bash scripts/vendor-opencode.sh packages/opencode-core"

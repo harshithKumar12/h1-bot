@@ -1,5 +1,6 @@
 import type { EventEnvelope } from '@h1bot/contracts'
 import type { DurableRuntime, RecoveryReport, RuntimeTask } from '@h1bot/runtime'
+import { redactEventEnvelope, type Redactor } from '@h1bot/safety'
 import type { EntitlementService } from './entitlement.js'
 import type { LockStatus } from './instance-lock.js'
 import { toBotView, toTaskSummary, type DiagnosticsExport, type DiagnosticsReport } from './views.js'
@@ -30,6 +31,8 @@ export interface DiagnosticsSources {
   readonly server: DiagnosticsServerInfo
   readonly workspaceStore: BotWorkspaceStore
   readonly secretNames?: () => Promise<readonly string[]>
+  /** Scrub values that reached durable state before this layer existed. */
+  readonly redactor?: Redactor
   readonly now?: () => number
   readonly errorLimit?: number
 }
@@ -69,7 +72,10 @@ async function collectErrors(
   runtime: DurableRuntime,
   tasks: readonly RuntimeTask[],
   limit: number,
+  redactor?: Redactor,
 ): Promise<DiagnosticsReport['errors']> {
+  const clean = (message: string): string =>
+    redactor === undefined ? message : redactor.redactText(message)
   const errors: Array<DiagnosticsReport['errors'][number]> = []
   for (const task of tasks) {
     if (task.lastError !== undefined) {
@@ -80,7 +86,7 @@ async function collectErrors(
         ts: task.updatedAt,
         kind: task.lastError.kind,
         ...(task.lastError.code === undefined ? {} : { code: task.lastError.code }),
-        message: task.lastError.message,
+        message: clean(task.lastError.message),
       })
     }
     let events: EventEnvelope[]
@@ -99,6 +105,7 @@ async function collectErrors(
         seq: event.seq,
         ts: event.ts,
         ...detail,
+        message: clean(detail.message),
       })
     }
   }
@@ -112,6 +119,7 @@ export async function buildDiagnostics(
   sources: DiagnosticsSources,
 ): Promise<DiagnosticsExport> {
   const now = sources.now ?? (() => Date.now())
+  const redactor = sources.redactor
   const runtime = sources.runtime
   const tasks = await runtime.listTasks()
   const bots = (await runtime.listBots()).map((bot) =>
@@ -125,7 +133,10 @@ export async function buildDiagnostics(
     try {
       const history = await runtime.history(task.id)
       events += history.length
-      eventHistory[task.id] = history
+      eventHistory[task.id] =
+        redactor === undefined
+          ? history
+          : history.map((event) => redactEventEnvelope(event, redactor))
     } catch {
       eventHistory[task.id] = []
     }
@@ -134,7 +145,7 @@ export async function buildDiagnostics(
   const verify = runtime.verify()
   const plan = await sources.entitlement.snapshot()
   const lock = sources.lock()
-  const errors = await collectErrors(runtime, tasks, sources.errorLimit ?? MAX_ERRORS)
+  const errors = await collectErrors(runtime, tasks, sources.errorLimit ?? MAX_ERRORS, redactor)
 
   const report: DiagnosticsReport = {
     generatedAt: now(),

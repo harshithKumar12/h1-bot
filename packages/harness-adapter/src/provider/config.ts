@@ -1,7 +1,11 @@
-import { FatalError, type SecretsPort } from '@h1bot/contracts'
+import { FatalError, type ModelRef, type SecretsPort } from '@h1bot/contracts'
 import { safeMessage } from '../redact.js'
 import type { ProviderRuntimeOverrides } from '../types.js'
-import type { ResolvedProvider } from './registry.js'
+import {
+  defineOpenAICompatibleProvider,
+  type ProviderSpec,
+  type ResolvedProvider,
+} from './registry.js'
 
 export interface ProviderConfigEntry {
   readonly name: string
@@ -106,4 +110,77 @@ export function buildHarnessConfig(input: BuildConfigInput): HarnessCoreConfig {
 /** Redacted, contract-safe wrapper for a config build failure. */
 export function configError(error: unknown, secrets: readonly string[]): FatalError {
   return new FatalError(safeMessage(error, secrets), { code: 'config_build_failed' })
+}
+
+/** Env-style values for one generic OpenAI-compatible provider. */
+export interface EnvProviderInput {
+  /** `MODEL_NAME`: either `<provider>/<model>` or a bare model id. */
+  readonly model: string
+  /** `BASE_URL`: the OpenAI-compatible endpoint. */
+  readonly baseUrl: string
+  readonly label?: string
+  readonly contextLimit?: number
+  readonly outputLimit?: number
+  readonly parallelToolCalls?: boolean
+}
+
+export interface EnvProviderConfig {
+  readonly provider: ProviderSpec
+  readonly modelRef: ModelRef
+}
+
+const DEFAULT_CONTEXT_LIMIT = 128_000
+const DEFAULT_OUTPUT_LIMIT = 8_192
+
+/**
+ * Map `.env` model/endpoint values onto the harness OpenAI-compatible provider
+ * config (H6). The provider id is the part before `/` in `MODEL_NAME`, so
+ * `deepseek/zro-free` becomes provider `deepseek` + model `zro-free`.
+ *
+ * Errors name the variable and never echo its value: the base URL may contain
+ * credentials and the caller redacts before showing anything.
+ */
+export function openAICompatibleProviderFromEnv(input: EnvProviderInput): EnvProviderConfig {
+  const rawModel = typeof input.model === 'string' ? input.model.trim() : ''
+  if (rawModel === '') {
+    throw new FatalError('MODEL_NAME is required for the OpenAI-compatible provider', {
+      code: 'invalid_model',
+    })
+  }
+  const slash = rawModel.indexOf('/')
+  const providerId = slash > 0 ? rawModel.slice(0, slash).trim() : 'openai'
+  const modelId = slash > 0 ? rawModel.slice(slash + 1).trim() : rawModel
+  if (providerId === '' || modelId === '') {
+    throw new FatalError('MODEL_NAME must be "<provider>/<model>" or a bare model id', {
+      code: 'invalid_model',
+    })
+  }
+
+  const rawBaseUrl = typeof input.baseUrl === 'string' ? input.baseUrl.trim() : ''
+  if (!/^https?:\/\//i.test(rawBaseUrl)) {
+    throw new FatalError('BASE_URL must be an http(s) URL', { code: 'invalid_base_url' })
+  }
+
+  const provider = defineOpenAICompatibleProvider({
+    id: providerId,
+    label: input.label ?? 'OpenAI-compatible',
+    baseUrl: rawBaseUrl,
+    defaultModel: modelId,
+    models: [
+      {
+        id: modelId,
+        name: modelId,
+        contextLimit: input.contextLimit ?? DEFAULT_CONTEXT_LIMIT,
+        outputLimit: input.outputLimit ?? DEFAULT_OUTPUT_LIMIT,
+      },
+    ],
+    parallelToolCalls: input.parallelToolCalls ?? false,
+  })
+
+  return {
+    provider,
+    // `parseModel` in the HTTP layer keeps provider/model; the provider spec
+    // owns the base URL, so callers must register this spec with the adapter.
+    modelRef: { provider: providerId, model: modelId, baseUrl: rawBaseUrl },
+  }
 }
