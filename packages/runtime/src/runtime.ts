@@ -244,6 +244,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly activeRunIds = new Map<string, string>()
   private readonly approvalWaiters = new Map<string, (outcome: ApprovalOutcome) => void>()
   private readonly leaseLost = new Set<string>()
+  private readonly heartbeats = new Set<ReturnType<typeof setInterval>>()
   private pendingEvents: EventEnvelope[] = []
   private txDepth = 0
   private closed = false
@@ -335,6 +336,10 @@ export class DurableRuntime implements RuntimePort {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    // A run blocked on approval is not abortable through the controller, so its
+    // lease heartbeat would otherwise keep firing against a closed database.
+    for (const timer of this.heartbeats) clearInterval(timer)
+    this.heartbeats.clear()
     for (const run of this.activeRuns.values()) run.controller.abort('closed')
     this.activeRuns.clear()
     this.releaseAllLeases()
@@ -1378,6 +1383,7 @@ export class DurableRuntime implements RuntimePort {
         controller.abort('lease_lost')
       }
     }, this.heartbeatIntervalMs)
+    this.heartbeats.add(heartbeat)
     if (typeof heartbeat.unref === 'function') heartbeat.unref()
 
     try {
@@ -1428,6 +1434,7 @@ export class DurableRuntime implements RuntimePort {
       return this.resultOf(failed, 'failed')
     } finally {
       clearInterval(heartbeat)
+      this.heartbeats.delete(heartbeat)
       this.leaseLost.delete(taskId)
       this.activeRunIds.delete(taskId)
       this.releaseLease(taskId)
