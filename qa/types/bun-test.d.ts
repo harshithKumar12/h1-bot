@@ -61,7 +61,7 @@ declare module 'bun:test' {  type MaybePromise<T> = T | Promise<T>
   export function afterEach(fn: Fn): void
   export function beforeAll(fn: Fn): void
   export function afterAll(fn: Fn): void
-  export function expect(value: unknown): Matchers
+  export function expect(value: unknown, message?: string): Matchers
   export const jest: {
     fn(implementation?: (...args: unknown[]) => unknown): {
       (...args: unknown[]): unknown
