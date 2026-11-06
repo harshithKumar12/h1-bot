@@ -12,13 +12,16 @@ import {
 /**
  * The PowerShell prelude talks to advapi32 directly: `cmdkey` cannot read a
  * secret back, and passing one on a command line would expose it in the process
- * list. The payload (name + encoded value) travels on stdin as base64, so no
- * argv ever contains a secret.
+ * list.
+ *
+ * The script goes to `powershell.exe -EncodedCommand` and the payload (name +
+ * encoded value) travels on stdin. Both details are load-bearing: `-Command -`
+ * (stdin mode) executes one line at a time and silently drops multi-line blocks
+ * such as `try`/`switch`, which made every credential operation fail on a real
+ * Windows machine, and argv must never carry the secret. `-EncodedCommand` takes
+ * base64 UTF-16LE, so the script can contain any quotes or braces safely.
  */
-const POWERSHELL_SCRIPT = String.raw`
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
+const CREDENTIAL_SOURCE = String.raw`
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -105,9 +108,13 @@ public static class H1Cred {
     } finally { CredFree(pointer); }
   }
 }
-"@
-$payloadText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PAYLOAD__'))
-$payload = $payloadText | ConvertFrom-Json
+`
+
+const POWERSHELL_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__SOURCE__')))
+$payload = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $prefix = 'h1bot/secrets/'
 $op = [string]$payload.op
 $key = [string]$payload.key
@@ -184,12 +191,14 @@ export class WindowsCredentialManagerSecrets implements SecretsPort {
   }
 
   private async call(op: string, key: string, value?: string): Promise<ScriptResponse> {
-    const payload = Buffer.from(JSON.stringify({ op, key, value }), 'utf8').toString('base64')
-    const script = POWERSHELL_SCRIPT.replace('__PAYLOAD__', payload)
+    const source = Buffer.from(CREDENTIAL_SOURCE, 'utf8').toString('base64')
+    const script = POWERSHELL_SCRIPT.replace('__SOURCE__', source)
+    const encoded = Buffer.from(script, 'utf16le').toString('base64')
+    const payload = JSON.stringify({ op, key, value })
     const result = await this.runner.run(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
-      { input: script, timeoutMs: this.timeoutMs },
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { input: payload, timeoutMs: this.timeoutMs },
     )
     if (result.code !== 0) {
       throw new SafetyError(

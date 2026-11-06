@@ -26,7 +26,28 @@ function ok(stdout = '', code = 0): CommandRunResult {
   return { code, stdout, stderr: '', timedOut: false, truncated: false }
 }
 
-/** Emulates the PowerShell script by decoding the stdin payload it receives. */
+/**
+ * The production script reads its request from stdin as JSON; the script text
+ * itself arrives base64-encoded in argv so Windows PowerShell parses it whole.
+ */
+function parsePayload(input: string): { op: string; key: string; value?: string } | null {
+  try {
+    const parsed = JSON.parse(input) as { op?: unknown; key?: unknown }
+    if (typeof parsed.op !== 'string' || typeof parsed.key !== 'string') return null
+    return parsed as { op: string; key: string; value?: string }
+  } catch {
+    return null
+  }
+}
+
+/** The decoded script a real `powershell.exe -EncodedCommand` would run. */
+function decodeScript(args: readonly string[]): string {
+  const index = args.indexOf('-EncodedCommand')
+  const encoded = index === -1 ? '' : (args[index + 1] ?? '')
+  return Buffer.from(encoded, 'base64').toString('utf16le')
+}
+
+/** Emulates the PowerShell script by reading the JSON payload it receives. */
 class FakeWindowsRunner implements CommandRunner {
   readonly calls: RecordedCall[] = []
   readonly store = new Map<string, string>()
@@ -37,13 +58,8 @@ class FakeWindowsRunner implements CommandRunner {
     this.calls.push({ command, args: [...args], ...(options.input ? { input: options.input } : {}) })
     if (this.failNext) return ok('', 1)
     if (this.brokenJson) return ok('not json at all')
-    const match = /FromBase64String\('([A-Za-z0-9+/=]+)'\)/.exec(options.input ?? '')
-    if (!match?.[1]) return ok('{"ok":false}', 4)
-    const payload = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8')) as {
-      op: string
-      key: string
-      value?: string
-    }
+    const payload = parsePayload(options.input ?? '')
+    if (payload === null) return ok('{"ok":false}', 4)
     switch (payload.op) {
       case 'set':
         this.store.set(payload.key, String(payload.value))
@@ -121,14 +137,36 @@ describe('Windows Credential Manager backend', () => {
     expect(await store.list()).toEqual([])
   })
 
-  test('uses powershell with argv only and the script on stdin', async () => {
+  test('passes the script as -EncodedCommand and the request on stdin', async () => {
     const runner = new FakeWindowsRunner()
     const store = new WindowsCredentialManagerSecrets({ runner })
     await store.set('a.b', 'value-123456')
-    expect(runner.calls[0]?.command).toBe('powershell.exe')
-    expect(runner.calls[0]?.args).toContain('-NoProfile')
-    expect(runner.calls[0]?.args.join(' ')).not.toContain('value-123456')
-    expect(runner.calls[0]?.input).toBeDefined()
+    const call = runner.calls[0]
+    expect(call?.command).toBe('powershell.exe')
+    expect(call?.args).toContain('-NoProfile')
+    expect(call?.args).toContain('-EncodedCommand')
+    expect(call?.args.join(' ')).not.toContain('value-123456')
+    expect(parsePayload(call?.input ?? '')).toEqual({ op: 'set', key: 'a.b', value: encodeSecretValue('value-123456') })
+  })
+
+  test('sends one encoded script, because -Command - drops multi-line blocks', async () => {
+    // `powershell -Command -` executes stdin line by line: a multi-line
+    // try/switch was silently discarded and every credential operation failed
+    // on a real machine. The whole script must travel as a single argument.
+    const runner = new FakeWindowsRunner()
+    const store = new WindowsCredentialManagerSecrets({ runner })
+    await store.set('a.b', 'value-123456')
+    const script = decodeScript(runner.calls[0]?.args ?? [])
+    expect(script).toContain('$ErrorActionPreference')
+    expect(script).toContain('Add-Type -TypeDefinition')
+    expect(script).toContain('switch ($op)')
+    expect(script).toContain('try {')
+    expect(script).toContain("ReadToEnd() | ConvertFrom-Json")
+    expect(script).not.toContain('value-123456')
+    const decoded = [...script.matchAll(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/g)]
+      .map((match) => Buffer.from(match[1] ?? '', 'base64').toString('utf8'))
+      .filter((text) => text.includes('public static class H1Cred'))
+    expect(decoded).toHaveLength(1)
   })
 
   test('reports a failed or malformed credential store call', async () => {
