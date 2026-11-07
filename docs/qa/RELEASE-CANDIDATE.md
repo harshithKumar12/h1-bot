@@ -1,15 +1,19 @@
 # Release Candidate — S10 QA
 
 **Branch:** `s10-qa`
-**Head:** `0eb72b1` (Q7 journey test)
-**Date:** 2026-11-06
+**Head:** `cfaea8a` (re-measured 2026-11-07)
+**Date:** 2026-11-07
 **Test runner:** Windows 11 x64, Bun 1.4.4
 
 ---
 
 ## QA verdict
 
-**Pass.** Every Q1-Q7 item exercised end to end; all suite runs green; the Windows installer built (**unsigned** — no code-signing certificate on this host); the credential store smoke test passes on a real machine.
+**Pass, with one packaging blocker.** Every Q1–Q7 item is exercised end to end at the
+runtime / HTTP layer; all suite runs green; the Windows installer builds but is
+**unsigned** (no code-signing certificate on this host); the credential-store smoke
+test passes 15/15 on a real machine. The packaged app still cannot run a task — see
+"Release blocker not fixed by S10" below.
 
 ---
 
@@ -59,7 +63,14 @@ Also verifies that redaction is applied to both `console.log` output and the `bu
 5 pass | 48 expect() calls | Q3 secret leaks — runtime and server
 ```
 
-**Fix found:** A bug in the server's redaction pipeline was letting the raw `Authorization` header through to the request log. Fixed in `packages/runtime-server/src/server.ts`. No new test file was needed — the existing scan covers it.
+**Fix found:** secrets added at runtime were not registered with the shared
+`Redactor` until the next restart, so a key saved through the settings endpoint
+could surface in the very next event, approval or error. Fixed in commit
+`286b23c` (`fix(runtime-server): register every stored secret with the redactor`):
+the secrets endpoint now calls `redactor.registerSecret(key, value)` and
+`runtime.rememberSecret(key, value)`, so the value is scrubbed without a restart.
+Covered by the second case in `qa/q3-secret-leak.test.ts` ("a secret saved at
+runtime is scrubbed immediately, without a restart").
 
 ---
 
@@ -71,8 +82,10 @@ Clock-driven entitlement tests covering:
 
 - **Trial expiry:** `effectiveStatus` transitions from `trial` to `expired` at the millisecond. `canStartTask` returns false; existing tasks are allowed to finish.
 - **Bot limit enforcement:** `canStartBot` returns false when `botsUsed >= botLimit`. The trial bot limit is 2.
-- **Device limit enforcement:** Pairing a 3rd device on a trial account (limit 2) returns `device_limit_reached`.
 - **Read paths stay 200:** `GET /api/entitlement` and `GET /api/account` remain accessible after expiry for account management.
+
+Device limits (`device_limit_reached`) are **not** in the Q4 suite — they are covered by
+`apps/api/test/device.test.ts` (owner S2), not by S10.
 
 ```
 3 pass | 42 expect() calls | Q4 expiry and plan limits
@@ -86,13 +99,11 @@ Clock-driven entitlement tests covering:
 
 136 expects across three categories:
 
-**Origin checks:** `Origin: null` → 403; `file://` → 200 (desktop renderer loads from disk, `H1BOT_ALLOW_FILE_ORIGIN` defaults true); `https://evil.com` → 403 unless in `allowedOrigins`.
+**Origin checks:** `Origin: null` → 403 (`invalid_origin`, "Requests from opaque origins are not allowed"); `file://` → allowed only when `allowFileOrigin` is on, which `H1BOT_ALLOW_FILE_ORIGIN` defaults to `true` (the packaged renderer loads from disk); `https://evil.com` → 403 unless in `allowedOrigins`; a bare `http://127.0.0.1` without the port is refused.
 
 **Token checks:** Missing token → 401; nonsense token → 401; expired token → 401; token for wrong account → 403.
 
-**Browser access:** The local API refuses fetch from a non-loopback origin without the launch token; the launch token is scoped to the app's own binary and the desktop origin; replay of the launch token is refused.
-
-`Origin: null` is handled by `fetch(req, { mode: 'no-cors' })` on the desktop side — the guard checks `req.headers.get('origin')` before any body is read.
+**Browser access:** the guard runs host → origin → `Sec-Fetch-*` metadata checks before any body is read. A browser request that declares `Sec-Fetch-Site` but no `Origin` is refused; a request with neither is treated as a native client (the app process), which is the only path allowed without an origin. Duplicate `Origin` headers are rejected.
 
 ---
 
@@ -136,7 +147,7 @@ Runtime "rollback" = restore the pre-migration backup. apps/api has no code roll
 One long test leg, real browser (Chromium), real API, real desktop client:
 
 1. Chromium navigates to the built website, signs up, starts a trial (session stored in `sessionStorage`).
-2. Navigates to `/download`, follows a signed installer link (`https://downloads.h1bot.local/files/...`).
+2. Navigates to `/#/download`, follows the control plane's signed, expiring installer link (`https://downloads.h1bot.local/files/...`) — this is the A9 download URL signature, not a code-signing certificate.
 3. A `ScriptedHarness` + injected `StepRunner` starts the local server using the same session token.
 4. Desktop fetches the entitlement, creates a bot and a task with two todos.
 5. Desktop generates a pairing code; Chromium approves it at `/device/<code>`.
@@ -154,7 +165,7 @@ One long test leg, real browser (Chromium), real API, real desktop client:
 1 pass | 39 expect() calls | Q7 website to first completed task [5.49s]
 ```
 
-Site build: Vite 8.3.5, renderer 324 kB JS / 41.64 kB CSS / 0.50 kB HTML.
+Site build: Vite 8.3.6, renderer 324 kB JS / 41.64 kB CSS / 0.50 kB HTML.
 
 ---
 
@@ -175,6 +186,7 @@ PASS the OS sees the item, not a file
 PASS set() overwrites in place
 PASS the old value is gone
 PASS the key appears once in list()
+PASS a hostile pasted value round-trips exactly
 PASS delete() removes the value
 PASS has() is false after delete
 PASS list() no longer includes the key
@@ -195,9 +207,23 @@ Commit: `95383a8 fix(safety): make the Windows credential store work on real mac
 
 | Suite | Files | Pass | Fail | Expects | Time |
 |---|---|---|---|---|---|
-| `qa/` | 8 | 45 | 0 | 451 | 41.1 s |
-| `packages/safety/` | 11 | 248 | 0 | 800 | 4.0 s |
+| `qa/` | 8 | 44 | 0 | 450 | 16.7 s |
+| `packages/safety/` | 11 | 251 | 0 | 812 | 2.8 s |
 
+Per-file (`qa/`), re-measured 2026-11-07:
+
+| File | Pass | Expects |
+|---|---|---|
+| `q1-resume.test.ts` | 1 | 16 |
+| `q2-approval-bypass.test.ts` | 11 | 76 |
+| `q3-secret-leak.test.ts` | 5 | 48 |
+| `q4-expiry-plan-limits.test.ts` | 3 | 42 |
+| `q5-local-api-attack.test.ts` | 3 | 136 |
+| `q6-migrations.test.ts` | 7 | 81 |
+| `q7-journey.test.ts` | 1 | 39 |
+| `checklist-audit.test.ts` | 13 | 12 |
+
+**`qa/keychain-smoke.ts`:** 15/15 checks pass on real Windows Credential Manager.
 **Lint:** `bun x oxlint qa` — exit 0
 **Typecheck:** `bun x tsc -p qa/tsconfig.json` — exit 0
 
@@ -207,7 +233,7 @@ Commit: `95383a8 fix(safety): make the Windows credential store work on real mac
 
 | File | Size | Platform | Notes |
 |---|---|---|---|
-| `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` | 121 MB | Windows x64 | NSIS, **unsigned**, `.blockmap` present |
+| `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` | 115.9 MiB (121,542,126 B) | Windows x64 | NSIS, **unsigned**, `.blockmap` present |
 
 Built locally with:
 
@@ -216,14 +242,42 @@ bun run --cwd apps/desktop package:win
 # = bun run build && bunx electron-builder --win --x64 --publish never --config electron-builder.config.ts
 ```
 
+If electron-builder cannot reach GitHub to download its own Electron copy
+(`RequestError: read ECONNRESET`), build from the Electron already installed in
+`node_modules` — note the long `--config.` form, `-c.` is misparsed:
+
+```
+bunx electron-builder --win --x64 --publish never \
+  --config electron-builder.config.ts \
+  --config.electronDist=D:/h1bot-s10-qa/apps/desktop/node_modules/electron/dist
+```
+
 `Get-AuthenticodeSignature` on the artifact reports `NotSigned`. `CSC_LINK` /
 `CSC_KEY_PASSWORD` were not set, so electron-builder ran its signing step without a
 certificate and produced an unsigned installer. A real signature requires those two
-environment variables (see `apps/desktop/RELEASE.md`); CI supplies them from
+environment variables (see `docs/release/RELEASE.md`); CI supplies them from
 `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD`.
 
 No macOS host available. CI `.github/workflows/release-desktop.yml` (job `macos`,
 `runs-on: macos-14`) covers K2 (`.dmg`) independently.
+
+---
+
+## Release blocker not fixed by S10
+
+The packaged shell (`apps/desktop/src/shell/main.mjs`) does **not** start the local
+runtime server and never sets `globalThis.__H1BOT_LOCAL_SERVER__`, which
+`apps/desktop/src/renderer/main.tsx` reads. Without it the renderer falls back to
+`createDesktopDeps()` — the **mock workspace**.
+
+So the installed `.exe` exercises the real shell (window, motion, three-pane layout,
+shortcuts, settings, `h1bot://` handler, update plumbing) but **sign-in, task
+execution and kill-resume do not work in the packaged build**. QA proved those
+behaviours at the runtime/HTTP layer (Q1–Q7), not through the packaged hand-off.
+
+Documented in `docs/release/ACCEPTANCE.md` §0; the fix is packaging work (bundle
+and spawn the runtime server from the main process) and is the top gate before a
+shippable installer.
 
 ---
 

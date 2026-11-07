@@ -821,26 +821,31 @@ operation on a real Windows machine. The PowerShell script fed to `powershell -C
 multi-line here-string (`@"..."@`) which `-Command -` (stdin mode) parses line by line, silently
 discarding everything after `"@`. This means every `set`, `get`, `delete` and `list` call returned
 empty stdout and threw `secret_store_failed`. The fix: send the script via `-EncodedCommand`
-(base64 UTF-16LE) and keep the request JSON on stdin. The smoke test now passes all 13 checks.
+(base64 UTF-16LE) and keep the request JSON on stdin. The smoke test now passes all 15 checks.
 
-**QA layout:** `qa/` (not a workspace member, `bun test qa/...`), `qa/docs/RELEASE-CANDIDATE.md`,
-`docs/qa/`. Two-mode harness: Mode R (real `DurableRuntime` + injected `StepRunner`) for Q1/Q2/Q3/Q7;
+**QA layout:** `qa/` (not a workspace member, `bun test qa/...`), `docs/qa/RELEASE-CANDIDATE.md`.
+Two-mode harness: Mode R (real `DurableRuntime` + injected `StepRunner`) for Q1/Q2/Q3/Q7;
 Mode S (direct `SafeExecutor`/`ApprovalGate`/`PermissionEngine`) for Q2 executor tests.
 
 **Q7:** The scripted harness `stream()` was not called in Q7's custom `StepRunner`, so the
 `agent.message` event never reached the durable event log. Fixed by calling `harnessPort.stream()`
 with a `forward` callback before `context.callTool()` and `harnessPort.stop()` after.
 
-**Tests run:**
+**Tests run (re-measured 2026-11-07):**
 - `bun x oxlint qa` — exit 0 (Q1–Q7, checklist-audit, support files)
 - `bun x tsc -p qa/tsconfig.json` — exit 0
-- `bun test qa` — 32 pass, 0 fail, 451 expect() calls
-- `bun test packages/safety` — 248 pass, 0 fail, 800 expect() calls
-- `bun qa/keychain-smoke.ts` — 13 pass, 0 fail (real Windows Credential Manager, `h1bot/secrets/` namespace)
-- Windows installer: `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` — 121 MB, NSIS,
+- `bun test qa` — 44 pass, 0 fail, 450 expect() calls (8 files, 16.7 s)
+- `bun test packages/safety` — 251 pass, 0 fail, 812 expect() calls (11 files)
+- `bun qa/keychain-smoke.ts` — 15 pass, 0 fail (real Windows Credential Manager, `h1bot/secrets/` namespace)
+- Windows installer: `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` — 115.9 MiB, NSIS,
   **unsigned** (no code-signing certificate on this host), `.blockmap` present. Build command:
   `bun run --cwd apps/desktop package:win`. `Get-AuthenticodeSignature` reports `NotSigned`;
   `CSC_LINK`/`CSC_KEY_PASSWORD` were unset, so electron-builder's signing step had no certificate.
+
+**Known blocker (not fixed here):** the packaged shell does not start the local runtime server or
+set `__H1BOT_LOCAL_SERVER__`, so the installed app falls back to the mock workspace — sign-in, task
+execution and kill-resume cannot pass on the packaged build yet (`docs/release/ACCEPTANCE.md` §0).
+QA proved Q1–Q7 at the runtime/HTTP layer; the packaged hand-off is S9 packaging work.
 
 **Q5:** Origin check notes — `Origin: null` is refused by the local API guard; `file://` origin is
 allowed by default (`H1BOT_ALLOW_FILE_ORIGIN` defaults true) because the packaged desktop renderer

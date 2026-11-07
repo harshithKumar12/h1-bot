@@ -6,7 +6,10 @@
  *
  * This validates:
  *  1. Q1–Q7 are checked in CHECKLIST.md (S10's responsibility).
- *  2. Every audited entry (pass / unverified) cites at least one real file.
+ *  2. Every audited entry cites at least one real evidence anchor: the file must
+ *     exist AND contain the `#<substring>` after the hash. That substring is the
+ *     describe-scope of the test that owns the item, so a renamed or deleted
+ *     suite fails the audit instead of silently passing on file existence.
  *
  * It intentionally does NOT assert that other sessions' items are checked —
  * W5/W7/D11/D13 and the rest live in the collaborative checklist and each
@@ -36,14 +39,21 @@ function parseChecklist(): ChecklistItem[] {
     .filter((item): item is ChecklistItem => item !== null)
 }
 
-function checkFile(filePath: string): { ok: boolean; detail: string } {
+function checkEvidence(ref: string): { ok: boolean; detail: string } {
+  const parts = ref.split('#')
+  const filePath = parts[0]!
+  const substring = parts.slice(1).join('#')
   const abs = resolve(REPO_ROOT, filePath)
+  let content: string
   try {
-    readFileSync(abs)
-    return { ok: true, detail: abs }
+    content = readFileSync(abs, 'utf8')
   } catch {
     return { ok: false, detail: `not found: ${abs}` }
   }
+  if (substring !== '' && !content.includes(substring)) {
+    return { ok: false, detail: `${filePath} does not contain "${substring}"` }
+  }
+  return { ok: true, detail: abs }
 }
 
 describe('checklist audit', () => {
@@ -62,14 +72,16 @@ describe('checklist audit', () => {
     expect(qaItems.length).toBeGreaterThanOrEqual(7)
   })
 
-  // ---------------------------------------------------- evidence file existence
+  // -------------------------------------- evidence file + substring existence
   for (const entry of AUDIT) {
     for (const ev of entry.evidence) {
       const parts = ev.split('#')
       const filePath = parts[0]!
-      test(`[${entry.id}] evidence "${filePath}" exists`, () => {
-        const result = checkFile(filePath)
-        expect(result.ok).toBe(true)
+      const substring = parts.slice(1).join('#')
+      test(`[${entry.id}] evidence "${filePath}"${substring === '' ? '' : ` contains "${substring}"`}`, () => {
+        const result = checkEvidence(ev)
+        // Include the detail in the assertion so a miss names the file/substring.
+        expect(result.ok ? 'ok' : result.detail).toBe('ok')
       })
     }
   }
