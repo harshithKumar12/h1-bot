@@ -10,21 +10,21 @@ Result: **48/48 checks passed**.
 | W5 | sign-up returns a session for the new account | pass | — |
 | W5 | a new account starts on the 10-day trial with the trial bot limit | pass | plan=trial status=trial bots=2 |
 | W5 | the trial end is 10 days out (within a minute of clock skew) | pass | — |
-| W5 | checkout for Monthly returns a provider-hosted URL | pass | https://billing.qa.invalid/checkout/monthly?session=1e326c72-d8a4-4772-bd9d-1d6cb5d9e413 |
+| W5 | checkout for Monthly returns a provider-hosted URL | pass | https://billing.qa.invalid/checkout/monthly?session=81848a74-3d99-437b-86e2-6c5fad152b06 |
 | W5 | checkout for Yearly returns its own hosted URL | pass | — |
-| W5 | cancel/change plan opens the provider portal (POST /billing/portal-sessions) | pass | https://billing.qa.invalid/portal/9cc30679-cabd-4e0c-8fb7-0c4b742a7690?session=d782e097-d338-467d-aa5e-40123eec0a85 |
+| W5 | cancel/change plan opens the provider portal (POST /billing/portal-sessions) | pass | https://billing.qa.invalid/portal/28556034-7b39-4df1-a346-4a6b7fcd72f7?session=209fd33a-02d3-41a4-90e8-ea9bd1cf8fd9 |
 | W5 | the account page can save a display name | pass | — |
 | W5 | a signed provider webhook activates the plan | pass | HTTP 200 |
 | W5 | after activation the billing page shows the Monthly plan and its allowance | pass | plan=monthly status=active bots=10 |
 | W5 | sign-out revokes the session | pass | ApiError: Your session has ended. Sign in again. |
 | W7 | the device page mints a single-use code with an expiry | pass | WS… |
-| W7 | entering the code authorises the computer | pass | 7d16fbfb-4880-41f5-9f24-7926b52cc23e |
+| W7 | entering the code authorises the computer | pass | 88d41174-1ee2-4a7c-b9a3-7dc9c089e888 |
 | W7 | the same code cannot authorise a second computer | pass | HTTP 400 |
 | W7 | the computer list shows exactly the authorised device | pass | 1 device(s) |
 | W7 | minting a code requires a signed-in account | pass | HTTP 401 |
 | W7 | the computer can be removed again | pass | — |
 | D13 | the desktop bootstrap is served by the loopback server | pass | — |
-| D13 | the desktop shows the signed-in account | pass | qa-device-1794061970600@example.com |
+| D13 | the desktop shows the signed-in account | pass | qa-device-1794064478328@example.com |
 | D13 | the desktop caches the real entitlement (trial, 2-bot allowance) | pass | trial/trial |
 | D13 | the plan was fetched online, not from an offline fallback | pass | — |
 | D11 | the desktop gets a real pairing code through the local server | pass | — |
@@ -65,4 +65,4 @@ Result: **48/48 checks passed**.
 - **G2** — standing instructions were persisted on the bot and supplied to the agent run; a task with a todo list ran to done with every todo finished and a readable history. The run currently receives the bot instructions twice, because `packages/runtime-server` copies them onto the task and `packages/runtime` joins bot + task instructions. That duplication lives in S4/S7 code outside this session's ownership; the L1 check verifies that the bot's standing instructions reach the run.
 - Not covered: a real payment provider (none selected), a real model run (the harness is the deterministic fake), and the packaged shell.
 
-Desktop harness: `loopback http://127.0.0.1:59291; account 7c748f00-52e4-4357-bae3-26aee57d5171; workdir D:\Temp\h1bot-l1-qa-7jk6Ce\desktop`.
+Desktop harness: `loopback http://127.0.0.1:60465; account bb7991db-d32b-4729-91f4-3b8f533b08d0; workdir D:\Temp\h1bot-l1-qa-ABUKhJ\desktop`.
