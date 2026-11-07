@@ -1,10 +1,14 @@
 import { PLANS, TRIAL_DAYS, type Plan } from './plans.generated'
+import { CURRENCY } from '../config/billing'
 
 /**
  * Copy and formatting for the plan data. Prices and limits come from
  * `plans.generated.ts`, which is generated at build time from the plan table in
  * `docs/PRD.md` (the authoritative source; `docs/PRICING_INPUTS.md` referenced by
  * docs/design.md does not exist in this repository). No price is typed by hand here.
+ *
+ * The currency is not decided in this repository (docs/DECISIONS.md), so the
+ * symbol comes from `VITE_CURRENCY` and is never hardcoded in a component.
  */
 
 export type { Plan }
@@ -22,15 +26,33 @@ function requirePlan(id: string): Plan {
   return plan
 }
 
-const currencyFormat = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 0,
-})
+const currencyFormats = new Map<string, Intl.NumberFormat>()
+
+function currencyFormat(currency: string): Intl.NumberFormat {
+  const cached = currencyFormats.get(currency)
+  if (cached !== undefined) return cached
+  const created = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  })
+  currencyFormats.set(currency, created)
+  return created
+}
+
+/** Formats an amount. `currency` defaults to the configured code; no symbol is invented. */
+export function formatMoney(amount: number, currency: string = CURRENCY): string {
+  if (currency.trim() === '') return amount.toLocaleString('en-US')
+  try {
+    return currencyFormat(currency.trim().toUpperCase()).format(amount)
+  } catch {
+    return `${amount.toLocaleString('en-US')} ${currency.trim().toUpperCase()}`
+  }
+}
 
 export function formatPrice(plan: Plan): string {
   if (plan.price === 0) return 'Free'
-  return currencyFormat.format(plan.price)
+  return formatMoney(plan.price)
 }
 
 export function formatPeriod(plan: Plan): string {

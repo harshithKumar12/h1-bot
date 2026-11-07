@@ -235,6 +235,22 @@
   max-width: 70ch;
 }
 
+/* Post-trial rule (docs/DECISIONS.md): readable facts, design.md §7. */
+.plan-facts {
+  margin: 14px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--text-soft);
+  max-width: 72ch;
+}
+
+.plan-facts li::marker {
+  color: var(--sky);
+}
+
 @media (max-width: 860px) {
   .plan-grid {
     grid-template-columns: minmax(0, 1fr);

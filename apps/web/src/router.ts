@@ -16,6 +16,7 @@ export type RouteName =
   | 'signup'
   | 'account'
   | 'billing'
+  | 'change-plan'
   | 'device'
   | 'not-found'
 
@@ -46,6 +47,7 @@ export const ROUTES: readonly RouteDefinition[] = [
   { name: 'signup', path: '/signup', title: 'Start free trial — H1Bot' },
   { name: 'account', path: '/account', title: 'Account — H1Bot' },
   { name: 'billing', path: '/billing', title: 'Billing — H1Bot' },
+  { name: 'change-plan', path: '/billing/change-plan', title: 'Change plan — H1Bot' },
   { name: 'device', path: '/device', title: 'Authorize this computer — H1Bot' },
 ]
 

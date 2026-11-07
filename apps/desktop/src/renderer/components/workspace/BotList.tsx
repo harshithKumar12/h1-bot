@@ -12,6 +12,7 @@ export interface Props {
   readonly planDetail: string
   readonly botsUsed: number
   readonly botLimit: number
+  readonly readOnlyBotIds: ReadonlySet<string>
   readonly pluginsCount: number
   readonly locked: boolean
   readonly lockedReason: string | null
@@ -112,6 +113,7 @@ export function BotList(props: Props) {
               {group.bots.map((bot) => {
                 const pending = props.pendingByBot[bot.id] ?? 0
                 const selected = bot.id === props.selectedId
+                const readOnly = props.readOnlyBotIds.has(bot.id)
                 return (
                   <li key={bot.id} className="bot-row-wrap">
                     <div className={`bot-row${selected ? ' bot-row--active' : ''}`}>
@@ -120,7 +122,7 @@ export function BotList(props: Props) {
                         className="bot-row__main"
                         onClick={() => props.onSelect(bot.id)}
                         aria-current={selected ? 'page' : undefined}
-                        aria-label={`${bot.name}. ${pending > 0 ? 'Needs you. ' : ''}${bot.lastActivity}. ${relativeTime(bot.lastActivityAt, props.now)}${bot.unread > 0 ? `, ${bot.unread} unread` : ''}`}
+                        aria-label={`${bot.name}. ${pending > 0 ? 'Needs you. ' : ''}${readOnly ? 'Read-only. ' : ''}${bot.lastActivity}. ${relativeTime(bot.lastActivityAt, props.now)}${bot.unread > 0 ? `, ${bot.unread} unread` : ''}`}
                       >
                         <Avatar
                           name={bot.name}
@@ -129,7 +131,17 @@ export function BotList(props: Props) {
                           live={bot.unread > 0}
                         />
                         <span className="bot-row__text">
-                          <span className="bot-row__name">{bot.name}</span>
+                          <span className="bot-row__name">
+                            {bot.name}
+                            {readOnly ? (
+                              <span
+                                className="bot-row__lock"
+                                title="Read-only on the Free allowance. History stays available."
+                              >
+                                <Icon name="lock" size={12} />
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="bot-row__line">{bot.lastActivity}</span>
                         </span>
                         <span className="bot-row__meta">
@@ -202,7 +214,7 @@ export function BotList(props: Props) {
               </div>
               <p className="profile-pop__line">{props.planDetail}</p>
               <p className="profile-pop__line">
-                {props.botsUsed} of {props.botLimit} bots used
+                {props.botsUsed} {props.botsUsed === 1 ? 'bot' : 'bots'} · {props.botLimit} allowed
               </p>
               <p className="profile-pop__line">
                 {props.account.computers <= 1

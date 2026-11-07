@@ -14,6 +14,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
 | S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-07 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; see notes for blockers (packaged shell uses mock data, no Razorpay adapter, USD hardcoded) |
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
+| L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
 
 ## Notes per session
 ### S0
@@ -721,6 +722,76 @@ Each session edits only its own row and its own notes block. Status: not started
   `H1BOT_DOWNLOAD_SSH_KEY` and `H1BOT_DOWNLOAD_HOST` exist; otherwise the
   installers and manifest still land on the GitHub release. No contract changes
   were needed.
+### L1
+- Scope: W5/W7/D11/D13/G1/G2 re-verified against the real code, DECISIONS
+  (1) trial/lapse → Free 2 bots with read-only extras, a cancel/change plan
+  page that opens the provider portal, and screenshots of every page/state.
+  No contract changes; edits stay in `apps/web`, `apps/desktop` and `docs`.
+- **DECISIONS (1)** — `apps/desktop/src/renderer/lib/plan.ts` derives the
+  effective status from the entitlement (active Free with a past `trialEndsAt`
+  is not locked), computes `effectiveBotLimit` (Free 2 when the plan is
+  locked/ended), keeps the earliest-created bots usable, marks the rest
+  read-only, and emits `trial-ended`/`free-limit` banners. The workspace blocks
+  sends/starts, `BotList` shows the lock and "N bots · M allowed", and
+  `NewTaskDialog` disables read-only bots with an upgrade notice. History is
+  never hidden.
+- **DECISIONS (2)** — currency and provider are not hardcoded:
+  `apps/web/src/config/billing.ts` exposes `VITE_CURRENCY` (neutral placeholder
+  when unset), prices come from the plan catalog/API, and checkout/portal URLs
+  come from the provider (`H1BOT_CHECKOUT_BASE_URL` for the fake provider).
+- **DECISIONS (3)** — hosting is recorded as undecided with a recommended
+  minimal deployment; nothing in the code assumes a host.
+- **Cancel/change plan** — `POST /billing/portal-sessions` is exposed by the web
+  client (http + mock), `ChangePlanPage` is routed at `/billing/change-plan`,
+  and the billing page links to it; the provider portal URL is never built in
+  the browser.
+- **Verification** — `bun docs/qa/verify-l1.ts` boots the real `apps/api`
+  `createApi` (MemoryStore + FakePaymentProvider) on a real socket, drives it
+  with the website's `createHttpApi`, boots the real `packages/runtime-server`
+  + durable runtime on a temp directory/`:memory:` and drives bots/tasks
+  through its loopback HTTP API, then applies the real desktop plan rules to
+  the real entitlement. Result: **48/48 checks passed**; report in
+  `docs/qa/verification.md`. W5/W7/D13/G1/G2 are ticked.
+- **D11 stays partial/unticked** — the desktop minted a real pairing code
+  through the loopback server and the website authorised the desktop with it,
+  and the desktop reported the paired computer. The packaged
+  `h1bot://pair?code=…` browser → signed-installer hand-off still needs signed
+  installers (S9 limitation), so it is not claimed as end-to-end here.
+- **Known follow-up (outside L1 ownership)** — G2 passes (the bot's standing
+  instructions reach the run), but `packages/runtime-server` copies bot
+  instructions onto the task and `packages/runtime` joins bot + task
+  instructions, so the model receives them twice. That is S4/S7 code; noted in
+  `docs/qa/verification.md` for the owners.
+- **Screenshots** — captured with Playwright by
+  `bun run --filter @h1bot/web qa:screens` into `docs/qa/screens` (24 website +
+  21 desktop states, all non-blank). Website:
+  `web-home.png`, `web-home-mobile.png`, `web-product.png`,
+  `web-how-it-works.png`, `web-pricing.png`, `web-download.png`,
+  `web-downloaded.png`, `web-docs.png`, `web-signin.png`,
+  `web-signin-error.png`, `web-signup.png`, `web-signup-error.png`,
+  `web-account-signed-out.png`, `web-account-trial.png`,
+  `web-billing-signed-out.png`, `web-billing-trial.png`,
+  `web-change-plan.png`, `web-change-plan-portal.png`,
+  `web-change-plan-signed-out.png`, `web-device-signed-out.png`,
+  `web-device-code-minted.png`, `web-device-code-supplied.png`,
+  `web-device-code-signed-out.png`, `web-not-found.png`.
+  Desktop: `desktop-signin-idle.png`, `desktop-signin-pairing.png`,
+  `desktop-signin-waiting_for_browser.png`, `desktop-signin-success.png`,
+  `desktop-signin-offline.png`, `desktop-signin-timed_out.png`,
+  `desktop-signin-browser_failed.png`, `desktop-signin-device_limit.png`,
+  `desktop-signin-email_unverified.png`, `desktop-signin-trial_unavailable.png`,
+  `desktop-empty.png`, `desktop-workspace.png`, `desktop-trial.png`,
+  `desktop-limited.png`, `desktop-free.png`, `desktop-trial-ended.png`,
+  `desktop-expired.png`, `desktop-lease-expired.png`, `desktop-offline.png`,
+  `desktop-device.png`, `desktop-approval.png`.
+- **Tests/build** — web 96 tests, desktop 153 tests, typecheck/lint/build clean;
+  root `bun run lint`, `typecheck`, `test` and `build` ran before the commit.
+  The pricing and docs copy no longer claims US dollars and now states the Free
+  fallback (the currency note appears only when `VITE_CURRENCY` is unset).
+- **S10 gate** — the L1 gate S10 was waiting on is satisfied: the screenshots
+  and the end-to-end re-verification of W5/W7/D13/G1/G2 are committed. S10 owns
+  its own row, so it is left for that session to move.
+
 ### S10
 
 **Release-candidate work, 2026-11-07 (branch `s10-qa`).**

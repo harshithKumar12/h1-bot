@@ -5,6 +5,7 @@ import { DownloadPage } from '../src/pages/DownloadPage'
 import { DevicePage } from '../src/pages/DevicePage'
 import { AccountPage } from '../src/pages/AccountPage'
 import { BillingPage } from '../src/pages/BillingPage'
+import { ChangePlanPage } from '../src/pages/ChangePlanPage'
 import { SignUpPage } from '../src/pages/SignUpPage'
 import { NotFoundPage } from '../src/pages/NotFoundPage'
 import { api } from '../src/api'
@@ -25,13 +26,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('pricing page (W6)', () => {
-  test('shows the three PRD plans, in dollars', () => {
+  test('shows the three PRD plans with the configured currency', () => {
     render(<PricingPage />)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Simple plans, your own model key.',
     )
-    expect(screen.getAllByText('$299').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('$2,599').length).toBeGreaterThan(0)
+    // No currency is configured in this repository (docs/DECISIONS.md), so the
+    // price is a neutral number rather than a guessed symbol.
+    expect(screen.getAllByText('299').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2,599').length).toBeGreaterThan(0)
     expect(screen.getByText('Up to 2 bots')).toBeTruthy()
     expect(screen.getAllByText('Up to 10 bots').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Up to 50 bots').length).toBeGreaterThan(0)
@@ -41,6 +44,15 @@ describe('pricing page (W6)', () => {
     render(<PricingPage />)
     expect(screen.getByRole('heading', { name: /try it for 10 days/i })).toBeTruthy()
     expect(screen.queryByText(/7 days/i)).toBeNull()
+  })
+
+  test('does not claim a currency and explains the Free fallback', () => {
+    render(<PricingPage />)
+    // The currency is undecided (docs/DECISIONS.md 2), so the page must not
+    // assert dollars; it points at the provider instead.
+    expect(screen.queryByText(/US dollars/i)).toBeNull()
+    expect(screen.getByText(/currency is not configured in this build/i)).toBeTruthy()
+    expect(screen.getByText(/falls back to Free/i)).toBeTruthy()
   })
 
   test('every trial link points at sign-up', () => {
@@ -227,7 +239,7 @@ describe('billing checkout (W5)', () => {
     expect(screen.getByText(/billing\.h1bot\.local\/checkout\/monthly-/)).toBeTruthy()
   })
 
-  test('the Free card cannot be chosen because there is no downgrade operation', async () => {
+  test('the Free card sends the account to the cancel-and-change page', async () => {
     const session = await api.signup({
       email: 'pages-downgrade@example.com',
       password: 'password123',
@@ -237,8 +249,53 @@ describe('billing checkout (W5)', () => {
     render(<BillingPage />)
     await settle()
 
-    const freeButton = screen.getByRole('button', { name: 'Switch to Free' })
-    expect(freeButton.hasAttribute('disabled')).toBe(true)
+    const freeButton = screen.getByRole('button', { name: 'Change in the billing portal' })
+    expect(freeButton.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(freeButton)
+    expect(window.location.hash).toBe('#/billing/change-plan')
+  })
+})
+
+describe('cancel and change plan (DECISIONS 1)', () => {
+  test('the page explains the Free fallback and the read-only rule', async () => {
+    const session = await api.signup({
+      email: 'pages-change@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<ChangePlanPage />)
+    await settle()
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Change plan.')
+    expect(screen.getByText(/falls back to the Free plan/i)).toBeTruthy()
+    expect(screen.getByText(/becomes read-only/i)).toBeTruthy()
+    expect(screen.getByText(/history stays visible/i)).toBeTruthy()
+  })
+
+  test('opening the portal asks the control plane for a hosted session', async () => {
+    const session = await api.signup({
+      email: 'pages-portal@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<ChangePlanPage />)
+    await settle()
+
+    fireEvent.click(screen.getByRole('button', { name: /open billing portal/i }))
+    await settle()
+
+    expect(screen.getByText(/portal is simulated/i)).toBeTruthy()
+    expect(screen.getByText(/billing\.h1bot\.local\/portal\//)).toBeTruthy()
+  })
+
+  test('a signed-out visitor is asked to sign in first', () => {
+    render(<ChangePlanPage />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Change plan.')
+    expect(screen.getByText('Sign in to change or cancel the plan for this account.')).toBeTruthy()
+    const action = document.querySelector('.page__actions a[href="#/signin"]')
+    expect(action?.textContent).toContain('Sign in')
   })
 })
 

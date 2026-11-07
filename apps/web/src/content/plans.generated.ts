@@ -6,7 +6,6 @@ export interface Plan {
   readonly id: string
   readonly name: string
   readonly price: number
-  readonly currency: string
   readonly period: 'month' | 'year' | null
   readonly bots: number | null
   readonly notes: string
@@ -20,7 +19,6 @@ export const PLANS: readonly Plan[] = [
     "id": "free",
     "name": "Free",
     "price": 0,
-    "currency": "USD",
     "period": null,
     "bots": 2,
     "notes": "Open question: whether this is the post-trial fallback",
@@ -30,7 +28,6 @@ export const PLANS: readonly Plan[] = [
     "id": "monthly",
     "name": "Monthly",
     "price": 299,
-    "currency": "USD",
     "period": "month",
     "bots": 10,
     "notes": "Integrations, automation",
@@ -40,7 +37,6 @@ export const PLANS: readonly Plan[] = [
     "id": "yearly",
     "name": "Yearly",
     "price": 2599,
-    "currency": "USD",
     "period": "year",
     "bots": 50,
     "notes": "Enterprise, automation manager",

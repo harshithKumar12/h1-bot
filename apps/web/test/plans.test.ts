@@ -6,10 +6,12 @@ import {
   PAID_PLANS,
   TRIAL_DAYS,
   formatBots,
+  formatMoney,
   formatPeriod,
   formatPrice,
   planSummary,
 } from '../src/content/plans'
+import { CURRENCY } from '../src/config/billing'
 import { PLANS, PLAN_BY_ID } from '../src/content/plans.generated'
 
 describe('plan table (W6)', () => {
@@ -41,18 +43,27 @@ describe('plan table (W6)', () => {
     expect(PAID_PLANS).toHaveLength(2)
   })
 
-  test('prices render with the currency and period', () => {
+  test('prices use the configured currency and never invent a symbol', () => {
     expect(formatPrice(FREE_PLAN)).toBe('Free')
-    expect(formatPrice(MONTHLY_PLAN)).toBe('$299')
-    expect(formatPrice(YEARLY_PLAN)).toBe('$2,599')
+    expect(formatMoney(299, 'USD')).toBe('$299')
+    expect(formatMoney(2599, 'INR')).toBe('₹2,599')
+    // No currency configured: a neutral number, no guessed symbol.
+    expect(formatMoney(299, '')).toBe('299')
     expect(formatPeriod(MONTHLY_PLAN)).toBe('per month')
     expect(formatPeriod(FREE_PLAN)).toBe('')
+  })
+
+  test('the generated table carries no currency, because the provider is undecided', () => {
+    expect(CURRENCY).toBe('')
+    for (const plan of PLANS) {
+      expect(plan).not.toHaveProperty('currency')
+    }
   })
 
   test('bot limits read as plain sentences', () => {
     expect(formatBots(FREE_PLAN)).toBe('Up to 2 bots')
     expect(formatBots(MONTHLY_PLAN)).toBe('Up to 10 bots')
     expect(formatBots(YEARLY_PLAN)).toBe('Up to 50 bots')
-    expect(planSummary(MONTHLY_PLAN)).toContain('$299')
+    expect(planSummary(MONTHLY_PLAN)).toContain(formatMoney(MONTHLY_PLAN.price))
   })
 })

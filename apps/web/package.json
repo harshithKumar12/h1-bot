@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun run scripts/test.ts",
     "lint": "bun run scripts/lint.ts",
-    "screenshots": "bun run scripts/screenshots.ts"
+    "screenshots": "bun run scripts/screenshots.ts",
+    "qa:screens": "bun run scripts/qa-screens.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

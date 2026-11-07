@@ -11,6 +11,7 @@ import {
   formatPrice,
 } from '../content/plans'
 import { useSession } from '../session'
+import { CURRENCY, CURRENCY_UNSET } from '../config/billing'
 
 const INCLUDED = [
   'Persistent tasks with a readable todo list',
@@ -106,10 +107,14 @@ export function PricingPage() {
       </div>
 
       <p className="plan-note">
-        Prices are in US dollars. Yearly is billed once for the year; Monthly renews each month.
-        When a plan expires, new bots and tasks stop and the history stays readable. Limits shown
-        here come from the plan table in the product requirement document, and this page is built
-        from that table rather than typed by hand.
+        {CURRENCY_UNSET
+          ? 'The currency is not configured in this build; the billing provider confirms it at checkout. '
+          : `Prices are shown in ${CURRENCY}. `}
+        Yearly is billed once for the year; Monthly renews each month. When a trial or paid plan ends,
+        the account falls back to Free: the earliest bots within the allowance stay usable, any bot
+        beyond it becomes read-only, new bots cannot be added, and every history stays readable.
+        Limits shown here come from the plan table in the product requirement document, and this page
+        is built from that table rather than typed by hand.
       </p>
 
       <section className="panel glass glass--text" style={{ marginTop: '24px' }}>

@@ -1,10 +1,27 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
+import { fileURLToPath } from 'node:url'
+
+/**
+ * The frozen contracts barrel re-exports `InMemoryPairing`, which imports
+ * `node:crypto`. A browser renderer (dev server and packaged window) has no Node
+ * built-ins, so that one specifier is mapped to a Web Crypto shim while Vite
+ * bundles. Vitest leaves it alone: it runs under Node, where the real module
+ * exists and the shells' scripts need `createHash` as well.
+ */
+const browserOnly = process.env.VITEST === undefined
 
 export default defineConfig({
   plugins: [react()],
   // The packaged app loads the renderer from disk, so assets must be relative.
   base: './',
+  resolve: {
+    alias: browserOnly
+      ? {
+          'node:crypto': fileURLToPath(new URL('./src/renderer/shims/node-crypto.ts', import.meta.url)),
+        }
+      : {},
+  },
   build: {
     outDir: 'dist/renderer',
     emptyOutDir: true,
