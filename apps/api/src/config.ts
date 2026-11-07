@@ -14,6 +14,20 @@ export interface PaymentConfig {
   readonly checkoutBaseUrl: string
   /** How long a hosted checkout stays valid. */
   readonly checkoutTtlSeconds: number
+  /** Razorpay (DECISIONS 2): present only when `provider` is `razorpay`. */
+  readonly razorpay: RazorpayConfig | null
+}
+
+export interface RazorpayConfig {
+  /** API key id; the key secret stays in the environment, never in a log. */
+  readonly keyId: string
+  readonly keySecret: string
+  /** Razorpay plan ids for the two paid plans (env-provided). */
+  readonly monthlyPlanId: string
+  readonly yearlyPlanId: string
+  /** Hosted page for plan changes; Razorpay ships no billing portal. */
+  readonly portalUrl: string | null
+  readonly apiBaseUrl: string
 }
 
 export interface DownloadArtifactConfig {
@@ -114,6 +128,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       webhookSecret,
       checkoutBaseUrl: readString(env.H1BOT_CHECKOUT_BASE_URL, 'https://billing.h1bot.local'),
       checkoutTtlSeconds: readPositiveInt(env.H1BOT_CHECKOUT_TTL_SECONDS, 30 * 60),
+      razorpay:
+        env.H1BOT_PAYMENT_PROVIDER?.trim() !== 'razorpay'
+          ? null
+          : {
+              keyId: readString(env.H1BOT_RAZORPAY_KEY_ID, ''),
+              keySecret: readString(env.H1BOT_RAZORPAY_KEY_SECRET, ''),
+              monthlyPlanId: readString(env.H1BOT_RAZORPAY_MONTHLY_PLAN_ID, ''),
+              yearlyPlanId: readString(env.H1BOT_RAZORPAY_YEARLY_PLAN_ID, ''),
+              portalUrl: readString(env.H1BOT_RAZORPAY_PORTAL_URL, '') || null,
+              apiBaseUrl: readString(env.H1BOT_RAZORPAY_API_BASE_URL, 'https://api.razorpay.com'),
+            },
     },
     downloads: {
       baseUrl: readString(env.H1BOT_DOWNLOAD_BASE_URL, 'https://downloads.h1bot.local'),

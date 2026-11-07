@@ -103,6 +103,8 @@ export interface TestServer {
   readonly config: ReturnType<typeof loadServerConfig>
   readonly harness: FakeHarness
   readonly secrets: InMemorySecretStore
+  /** The scratch directory (or the caller-provided `dataDir`) this server used. */
+  readonly dir: string
   request(method: string, path: string, body?: unknown): Promise<Response>
   json<T = unknown>(method: string, path: string, body?: unknown): Promise<T>
   close(): Promise<void>
@@ -112,6 +114,12 @@ export interface TestServerOptions {
   readonly entitlement?: Partial<Entitlement> | null
   readonly now?: number
   readonly autoResume?: boolean
+  /** Reuse an on-disk database (defaults to `:memory:`). */
+  readonly dbPath?: string
+  /** Reuse an on-disk data dir (defaults to a throwaway temp dir). */
+  readonly dataDir?: string
+  /** When clear is true (default), `close()` removes the scratch dir/db. */
+  readonly keepDataDir?: boolean
 }
 
 export function testEntitlement(overrides: Partial<Entitlement> = {}, now = Date.now()): Entitlement {
@@ -148,11 +156,13 @@ export function writeEntitlementCache(path: string, entitlement: Entitlement, no
 }
 
 export async function createTestServer(options: TestServerOptions = {}): Promise<TestServer> {
-  const dir = mkdtempSync(join(tmpdir(), 'h1bot-s7-'))
+  const dir = options.dataDir ?? mkdtempSync(join(tmpdir(), 'h1bot-s7-'))
+  const dbPath = options.dbPath ?? ':memory:'
+  const keep = options.keepDataDir === true
   const now = options.now ?? Date.now()
   const config = loadServerConfig({
     H1BOT_DATA_DIR: dir,
-    H1BOT_DB_PATH: ':memory:',
+    H1BOT_DB_PATH: dbPath,
     H1BOT_SNAPSHOT_DIR: join(dir, 'snapshots'),
     H1BOT_WORKSPACE_ROOT: join(dir, 'workspaces'),
     H1BOT_LOCK_PATH: join(dir, 'local-server.lock'),
@@ -169,7 +179,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
   const harness = new FakeHarness()
   const permission = new AllowPermission()
   const runtime = await DurableRuntime.open({
-    dbPath: ':memory:',
+    dbPath,
     harness,
     permission,
     secrets,
@@ -214,6 +224,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     config,
     harness,
     secrets,
+    dir,
     request,
     async json<T>(method: string, path: string, body?: unknown): Promise<T> {
       const response = await request(method, path, body)
@@ -224,7 +235,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     async close(): Promise<void> {
       await handle.close()
       await runtime.close()
-      rmSync(dir, { recursive: true, force: true })
+      if (!keep) rmSync(dir, { recursive: true, force: true })
     },
   }
 }

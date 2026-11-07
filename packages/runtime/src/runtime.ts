@@ -240,6 +240,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly defaultPermissionLevel: PermissionLevel
 
   private readonly subscribers = new Map<string, Set<(event: EventEnvelope) => void>>()
+  private readonly allSubscribers = new Set<(event: EventEnvelope) => void>()
   private readonly activeRuns = new Map<string, ActiveRun>()
   private readonly activeRunIds = new Map<string, string>()
   private readonly approvalWaiters = new Map<string, (outcome: ApprovalOutcome) => void>()
@@ -329,6 +330,14 @@ export class DurableRuntime implements RuntimePort {
     return this.db.lastBackup
   }
 
+  /**
+   * Synchronous SQLite handle for stores owned by the same process (S8
+   * automation persistence). Callers must not close it or run migrations.
+   */
+  get database(): RuntimeDatabase {
+    return this.db
+  }
+
   verify(): VerifyReport {
     return this.db.verify()
   }
@@ -383,8 +392,16 @@ export class DurableRuntime implements RuntimePort {
     this.pendingEvents = []
     for (const event of events) {
       const handlers = this.subscribers.get(event.taskId)
-      if (!handlers) continue
-      for (const handler of handlers) handler(event)
+      if (handlers) {
+        for (const handler of handlers) handler(event)
+      }
+      for (const handler of this.allSubscribers) {
+        try {
+          handler(event)
+        } catch {
+          // One broken observer must not stop the event log or other observers.
+        }
+      }
     }
   }
 
@@ -463,6 +480,19 @@ export class DurableRuntime implements RuntimePort {
     handlers.add(handler)
     return () => {
       handlers?.delete(handler)
+    }
+  }
+
+  /**
+   * Observe every persisted event, including tasks created after this call.
+   * Used by the automation service so event triggers see interactive and
+   * automation-created work without polling task ids. Listeners must not throw;
+   * a failing listener is isolated from the others.
+   */
+  subscribeAll(handler: (event: EventEnvelope) => void): () => void {
+    this.allSubscribers.add(handler)
+    return () => {
+      this.allSubscribers.delete(handler)
     }
   }
 

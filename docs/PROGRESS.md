@@ -13,6 +13,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
 | S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
+| L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 
 ## Notes per session
 ### S0
@@ -627,6 +628,60 @@ Each session edits only its own row and its own notes block. Status: not started
     memory and reset on restart, there is no durable audit event
     (`RuntimePort.appendEvent` is still a contract request), and there is no UI/API
     for reviewing delegations.
+### L2
+- **Automation persistence (adds to S7b/S8's in-memory definitions).** A synchronous
+  `AutomationPersistence` interface lands in `packages/automation/src/persistence.ts`;
+  `WorkflowRegistry`, `TriggerRegistry` and `TemplateRegistry` accept a `persistence`
+  option and write through on register/remove/`markScheduleFired` (corrupt rows are
+  skipped rather than dropping the whole load), and `hydrate()` replays saved rows.
+  Built-in templates are not persisted (`persistEnabled` flag). The SQLite adapter is
+  `packages/runtime-server/src/automation-store.ts` (`SqliteAutomationStore`), reading
+  `DurableRuntime.database` (new public getter) so the S8 core never reaches into SQL.
+  The table is created by forward-only migration `0004_automation_templates` in
+  `packages/runtime/src/migrations.ts`; shipped `0003` is untouched. Because
+  `packages/contracts` is frozen, `automation_templates` is not yet in `SQLITE_TABLES`
+  — a contract request was filed (workaround = the local `0004`, using the contract
+  name with no alias), and `verify()` ignores the extra table until then.
+- **Template CRUD over HTTP.** `POST/DELETE /api/automation/templates` register and
+  remove user templates; `GET` lists built-ins plus user templates, `?category=`
+  filters. A removed template returns `template_not_found`. Templates survive a
+  restart, verified by a test that closes and reopens the same DB file.
+- **Runtime events now forward into event triggers, with loop protection (L2 closes
+  the S7b caveat).** `DurableRuntime.subscribeAll()` registers a whole-server
+  subscriber; `flushEvents` dispatches per-handler in try/catch. The server-side
+  `AutomationService` owns a serialized `forwarding` queue
+  (`subscribeRuntimeEvents`, type-guarded against `subscribeAll`) so a burst of
+  events cannot interleave trigger fires. `AutomationManager` only lets its **own**
+  tasks trigger more work: `createTask` records every run (runWorkflow, run_task,
+  runAgent, delegate) in an `ownedTasks` set, and `handleEvent` checks both that set
+  and the durable idempotency-key prefix (`workflow:`/`agent:`/`delegation:`) on every
+  candidate event, dropping the events a workflow run itself emits. The test starts an
+  interactive task, waits for `automation.trigger.fired`, sleeps past a would-be
+  retrigger, and asserts exactly one firing and exactly one workflow task.
+- **Razorpay payment adapter (INR).** `apps/api/src/adapters/payment/razorpay-provider.ts`
+  implements `PaymentProviderPort`. `parseEvent` gained a `headers` parameter (fake
+  provider and billing service pass them through) so the adapter can verify
+  `x-razorpay-signature` (HMAC-SHA256 hex of the raw body) and dedupe on
+  `x-razorpay-event-id`. Checkout uses `POST /v1/subscriptions` -> `short_url`, plan
+  ids from env (`H1BOT_RAZORPAY_*`, only parsed when `H1BOT_PAYMENT_PROVIDER=razorpay`;
+  default stays `fake`), and `subscription.charged` maps to `subscription.renewed`.
+  `createPortalSession` returns `H1BOT_RAZORPAY_PORTAL_URL` when set, otherwise throws
+  honestly (Razorpay has no hosted billing portal). Keys come from env only and are
+  never logged or committed. 20 new tests (signature/header verify, event mapping,
+  plan-from-id with notes fallback, checkout shape, portal configured/missing, config
+  parsing, registry wiring).
+- **Lapsed trial → Free with read-only local bots.** In `apps/api/src/domain/entitlement.ts`,
+  `toEntitlement` maps `status === 'trial'` with `trialEndsAt <= now` to `plan: 'free'`,
+  `status: 'active'`, trial/period end nulled, limits from `PLAN_CATALOG.free`.
+  `packages/runtime-server` marks bots beyond `botLimit` read-only (oldest `botLimit`
+  writable by `created_at ASC`) and returns `403 bot_read_only` on
+  `POST /api/tasks` and `tasks/:id/start|resume`; history stays readable. Paid-plan
+  lapse keeps its `expired` semantics. Tests cover the fallback (plan free/active,
+  botLimit 2, dates null) and the read-only gating (3 seeded bots, oldest 2 writable).
+- **Docs:** `docs/DECISIONS.md` records three decisions (trial→Free, Razorpay INR,
+  portal-URL-or-throw). Contract requests appended for the `automation_templates`
+  table name. See the relevant notes under S7/S7b/S8 for the pre-existing automation
+  behavior this adds to.
 ### S9
 - K1–K5 implemented on `s9-release`: Electron shell (`src/shell/main.mjs`,
   `preload.cjs`) plus typed, unit-tested modules for deep links, native window

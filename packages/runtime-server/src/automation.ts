@@ -6,6 +6,7 @@ import {
   parseCron,
   type AutomationEvent,
   type AutomationEventSink,
+  type AutomationPersistence,
   type TaskTemplate,
   type TriggerDefinition,
   type TriggerInput,
@@ -15,7 +16,7 @@ import {
   type WorkflowInput,
   type WorkflowRunResult,
 } from '@h1bot/automation'
-import type { EntitlementPort, PermissionPort, RuntimePort, SecretsPort } from '@h1bot/contracts'
+import type { EntitlementPort, EventEnvelope, PermissionPort, RuntimePort, SecretsPort } from '@h1bot/contracts'
 
 const MAX_EVENTS = 200
 
@@ -88,6 +89,8 @@ export interface AutomationServiceOptions {
   readonly now?: () => number
   readonly logger?: (line: string) => void
   readonly tickMs?: number
+  /** Write-through store; when present, definitions survive a process restart. */
+  readonly persistence?: AutomationPersistence
 }
 
 /**
@@ -109,6 +112,9 @@ export class AutomationService {
   private readonly tickMs: number
   private timer: ReturnType<typeof setInterval> | null = null
   private ticking = false
+  /** Serialises runtime-event forwarding so two events cannot overlap a run. */
+  private forwarding: Promise<void> = Promise.resolve()
+  private unsubscribeRuntime: (() => void) | null = null
 
   constructor(options: AutomationServiceOptions) {
     this.runtime = options.runtime
@@ -144,10 +150,40 @@ export class AutomationService {
       permission: options.permission,
       entitlement: options.entitlement,
       ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
+      ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
       templates: BUILTIN_TEMPLATES,
       eventSink: sink,
       clock: this.now,
     })
+
+    this.subscribeRuntimeEvents()
+  }
+
+  /**
+   * Event triggers (X1) see every persisted runtime event, including tasks
+   * created outside the automation manager. `DurableRuntime` exposes
+   * `subscribeAll`; other `RuntimePort` doubles simply have no global stream.
+   */
+  private subscribeRuntimeEvents(): void {
+    const source = this.runtime as RuntimePort & {
+      subscribeAll?: (handler: (event: EventEnvelope) => void) => () => void
+    }
+    if (typeof source.subscribeAll !== 'function') return
+    this.unsubscribeRuntime = source.subscribeAll((event) => this.enqueueRuntimeEvent(event))
+  }
+
+  private enqueueRuntimeEvent(event: EventEnvelope): void {
+    this.forwarding = this.forwarding
+      .then(async () => {
+        try {
+          await this.manager.handleEvent(event)
+        } catch (error) {
+          this.logger(
+            `automation event ${event.type} failed: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
+      })
+      .catch(() => undefined)
   }
 
   /** Current account id, or null when this computer is not paired yet. */
@@ -253,6 +289,19 @@ export class AutomationService {
     return this.manager.listTemplates(category)
   }
 
+  /** Persist a user template; built-ins stay in code and are always available. */
+  async registerTemplate(accountId: string, template: TaskTemplate): Promise<TaskTemplate> {
+    await this.manager.gate.requireAutomation(accountId)
+    return this.manager.registerTemplate(template)
+  }
+
+  async removeTemplate(accountId: string, templateId: string): Promise<void> {
+    await this.manager.gate.requireAutomation(accountId)
+    if (!this.manager.removeTemplate(templateId)) {
+      throw new AutomationError('template_not_found', `Unknown template: ${templateId}`)
+    }
+  }
+
   /** Start the bounded schedule tick. Idempotent; the timer never holds the process open. */
   start(intervalMs = this.tickMs): void {
     if (this.timer !== null) return
@@ -293,6 +342,8 @@ export class AutomationService {
 
   close(): void {
     this.stop()
+    this.unsubscribeRuntime?.()
+    this.unsubscribeRuntime = null
     this.feed.close()
   }
 }
