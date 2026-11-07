@@ -244,6 +244,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly activeRunIds = new Map<string, string>()
   private readonly approvalWaiters = new Map<string, (outcome: ApprovalOutcome) => void>()
   private readonly leaseLost = new Set<string>()
+  private readonly heartbeats = new Set<ReturnType<typeof setInterval>>()
   private pendingEvents: EventEnvelope[] = []
   private txDepth = 0
   private closed = false
@@ -310,6 +311,14 @@ export class DurableRuntime implements RuntimePort {
     }
   }
 
+  /**
+   * Register a value that was saved while the app was already running, so the
+   * next event, approval or ledger write is scrubbed. Memory only.
+   */
+  rememberSecret(name: string, value: unknown): void {
+    this.redactor.registerSecret(name, value)
+  }
+
   // ------------------------------------------------------------------ lifecycle
 
   get dbPath(): string {
@@ -335,6 +344,10 @@ export class DurableRuntime implements RuntimePort {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    // A run blocked on approval is not abortable through the controller, so its
+    // lease heartbeat would otherwise keep firing against a closed database.
+    for (const timer of this.heartbeats) clearInterval(timer)
+    this.heartbeats.clear()
     for (const run of this.activeRuns.values()) run.controller.abort('closed')
     this.activeRuns.clear()
     this.releaseAllLeases()
@@ -1127,7 +1140,7 @@ export class DurableRuntime implements RuntimePort {
       this.tx(() => {
         this.db.run(
           'INSERT INTO approvals (id, task_id, request_id, tool_call, reason, outcome, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)',
-          [newId('approval'), task.id, requestId, JSON.stringify(call), reason, this.now()],
+          [newId('approval'), task.id, requestId, JSON.stringify(this.redactor.redact(call)), reason, this.now()],
         )
         this.emitUnsafe(task.id, 'approval.request', { requestId, toolCall: call, reason })
         const current = this.requireTask(task.id)
@@ -1241,7 +1254,7 @@ export class DurableRuntime implements RuntimePort {
       this.db.run(
         `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-        [fullKey, JSON.stringify(entry), this.now()],
+        [fullKey, JSON.stringify(this.redactor.redact(entry)), this.now()],
       )
     })
   }
@@ -1378,6 +1391,7 @@ export class DurableRuntime implements RuntimePort {
         controller.abort('lease_lost')
       }
     }, this.heartbeatIntervalMs)
+    this.heartbeats.add(heartbeat)
     if (typeof heartbeat.unref === 'function') heartbeat.unref()
 
     try {
@@ -1428,6 +1442,7 @@ export class DurableRuntime implements RuntimePort {
       return this.resultOf(failed, 'failed')
     } finally {
       clearInterval(heartbeat)
+      this.heartbeats.delete(heartbeat)
       this.leaseLost.delete(taskId)
       this.activeRunIds.delete(taskId)
       this.releaseLease(taskId)
