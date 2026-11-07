@@ -885,6 +885,23 @@ Fresh clone of `origin` into `D:\h1bot-merge`. Only #12 was still open; #10, #1,
 - Post-merge on `main` (`3e8c5e9`): `bun run check` exit 0 in 88.0 s (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 248, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 22.6 s; `bun run smoke:real` PASS (reclaimed, resumable, resumed step, done, report.md, logs clean) in 51.4 s.
 - No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges.
 
+### Merge captain — 2026-11-07 (leftovers)
+
+Second round in `D:\h1bot-merge`, starting at `f6af891`. Three open PRs, merged in the requested order (L2 → L3 → L1), each rebased onto `main` first and gated on root lint (`--deny-warnings`), typecheck, tests and build:
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #14 | `l2-leftovers` | `a34953d` | PASS |
+| #13 | `s10-qa` | `57ced88` | PASS |
+| #15 | `l1-leftovers` | `21e541d` | PASS |
+
+- #14 rebased cleanly; adds migration `0004_automation_templates` (`main` had 0001–0003, so no number collision). `api` 120 tests; lint, typecheck, test and build all exit 0.
+- #13 conflicted in `docs/DECISIONS.md` (both sides added the file): resolved by concatenating L2's ADRs and S10's decisions, keeping both. The `docs/PROGRESS.md` conflict kept the merged S10 row and L2's row and added L1's. No new migration.
+- #15 conflicted in `docs/DECISIONS.md` and `docs/PROGRESS.md`: kept the two ADR sets and appended L1's desktop Free-fallback rule plus its Wave 1 decision log (L1's answers to questions 2 and 3 were written before the ADRs and are superseded by them). The table keeps the S10 and L2 rows and adds L1's.
+- `packages/contracts` was not changed by any of the three merges; no lockfile conflicts (`bun install` reported "no changes" each round).
+- Post-merge on `main` (`21e541d`): `bun run check` exit 0 in 191.5 s (lint, typecheck, web 96, api 119 + 1 skip, runtime-server 72, desktop 153, runtime 51, automation 269, safety 251, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 25.9 s; `bun test qa` 45 tests across 8 files exit 0 in 20.7 s; `bun run smoke:real` PASS in 48.7 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before or after the merges — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules.
+
 ### S10 QA notes
 
 **Bug found and fixed:** `packages/safety/src/secrets/windows.ts` silently failed every credential
