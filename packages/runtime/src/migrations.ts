@@ -176,4 +176,21 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       );
     `,
   },
+  {
+    // S8/S7b persistence: user-created reusable templates live next to the
+    // workflow and trigger tables so the automation manager can re-hydrate on
+    // boot. `data` holds the normalised `TaskTemplate` JSON.
+    name: '0004_automation_templates',
+    sql: `
+      CREATE TABLE IF NOT EXISTS automation_templates (
+        id TEXT PRIMARY KEY,
+        category TEXT,
+        data TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS automation_templates_category_idx
+        ON automation_templates(category);
+    `,
+  },
 ])

@@ -1,4 +1,5 @@
 import { AutomationError } from './errors.js'
+import type { AutomationPersistence } from './persistence.js'
 import type { RenderedTemplate, TaskTemplate, TemplateParameter } from './types.js'
 import { interpolate, stableStringify } from './util.js'
 
@@ -77,9 +78,29 @@ export function normalizeTemplate(template: TaskTemplate): TaskTemplate {
  */
 export class TemplateRegistry {
   private readonly templates = new Map<string, TaskTemplate>()
+  private readonly persistence: AutomationPersistence | undefined
+  /** Built-ins are seeded before writes are enabled, so they are never persisted. */
+  private persistEnabled = false
 
-  constructor(initial: readonly TaskTemplate[] = []) {
+  constructor(
+    initial: readonly TaskTemplate[] = [],
+    options: { readonly persistence?: AutomationPersistence } = {},
+  ) {
+    this.persistence = options.persistence
     for (const template of initial) this.register(template)
+    this.persistEnabled = true
+  }
+
+  /** Restore user templates saved by a previous process. Existing ids win. */
+  hydrate(templates: readonly TaskTemplate[]): void {
+    for (const template of templates) {
+      if (this.templates.has(template.id)) continue
+      try {
+        this.templates.set(template.id, normalizeTemplate(template))
+      } catch {
+        // A bad row must not stop the server from opening.
+      }
+    }
   }
 
   register(template: TaskTemplate): TaskTemplate {
@@ -89,6 +110,7 @@ export class TemplateRegistry {
     }
     if (this.templates.size >= MAX_TEMPLATES) invalid(`Cannot register more than ${MAX_TEMPLATES} templates`)
     this.templates.set(normalized.id, normalized)
+    if (this.persistEnabled) this.persistence?.saveTemplate(normalized)
     return normalized
   }
 
@@ -104,7 +126,9 @@ export class TemplateRegistry {
   }
 
   remove(id: string): boolean {
-    return this.templates.delete(id)
+    const removed = this.templates.delete(id)
+    if (removed) this.persistence?.deleteTemplate(id)
+    return removed
   }
 
   render(id: string, values: Readonly<Record<string, string>> = {}): RenderedTemplate {

@@ -20,6 +20,7 @@ import type {
 } from './types.js'
 import { DEFAULT_DELEGATION_POLICY } from './types.js'
 import { validateCondition } from './conditions.js'
+import type { AutomationPersistence } from './persistence.js'
 import { newId, stableStringify } from './util.js'
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
@@ -317,9 +318,24 @@ export function normalizeWorkflow(input: WorkflowInput, now: number): WorkflowDe
 export class WorkflowRegistry {
   private readonly workflows = new Map<string, WorkflowDefinition>()
   private readonly now: () => number
+  private readonly persistence: AutomationPersistence | undefined
 
-  constructor(options: { readonly now?: () => number } = {}) {
+  constructor(options: { readonly now?: () => number; readonly persistence?: AutomationPersistence } = {}) {
     this.now = options.now ?? Date.now
+    this.persistence = options.persistence
+  }
+
+  /** Restore definitions saved by a previous process. Corrupt rows are skipped. */
+  hydrate(definitions: readonly WorkflowDefinition[]): void {
+    for (const definition of definitions) {
+      try {
+        const normalized = normalizeWorkflow(definition, definition.createdAt)
+        this.workflows.set(normalized.id, normalized)
+      } catch {
+        // A bad row must not stop the server from opening; re-saving it would
+        // only overwrite the evidence, so leave it untouched.
+      }
+    }
   }
 
   register(input: WorkflowInput): WorkflowDefinition {
@@ -328,6 +344,7 @@ export class WorkflowRegistry {
       throw new AutomationError('already_exists', `Workflow ${definition.id} already exists`)
     }
     this.workflows.set(definition.id, definition)
+    this.persistence?.saveWorkflow(definition)
     return definition
   }
 
@@ -347,7 +364,9 @@ export class WorkflowRegistry {
   }
 
   remove(id: string): boolean {
-    return this.workflows.delete(id)
+    const removed = this.workflows.delete(id)
+    if (removed) this.persistence?.deleteWorkflow(id)
+    return removed
   }
 }
 
@@ -424,9 +443,31 @@ export class TriggerRegistry {
   private readonly triggers = new Map<string, TriggerDefinition>()
   private readonly externalPolls = new Map<string, number>()
   private readonly now: () => number
+  private readonly persistence: AutomationPersistence | undefined
 
-  constructor(options: { readonly now?: () => number } = {}) {
+  constructor(options: { readonly now?: () => number; readonly persistence?: AutomationPersistence } = {}) {
     this.now = options.now ?? Date.now
+    this.persistence = options.persistence
+  }
+
+  /** Restore definitions saved by a previous process. Corrupt rows are skipped. */
+  hydrate(definitions: readonly TriggerDefinition[]): void {
+    for (const definition of definitions) {
+      try {
+        const normalized = normalizeTrigger(definition as TriggerInput, definition.createdAt ?? this.now())
+        const restored = {
+          ...normalized,
+          createdAt: definition.createdAt ?? normalized.createdAt,
+          updatedAt: definition.updatedAt ?? normalized.updatedAt,
+          ...(normalized.kind === 'schedule' && definition.kind === 'schedule' && definition.lastSlot !== undefined
+            ? { lastSlot: definition.lastSlot }
+            : {}),
+        } as TriggerDefinition
+        this.triggers.set(restored.id, restored)
+      } catch {
+        // A bad row must not stop the server from opening.
+      }
+    }
   }
 
   register(input: TriggerInput): TriggerDefinition {
@@ -439,6 +480,7 @@ export class TriggerRegistry {
       throw new AutomationError('already_exists', `Trigger ${definition.id} already exists`)
     }
     this.triggers.set(definition.id, definition)
+    this.persistence?.saveTrigger(definition)
     return definition
   }
 
@@ -466,7 +508,9 @@ export class TriggerRegistry {
   markScheduleFired(id: string, slot: number): void {
     const trigger = this.triggers.get(id)
     if (!trigger || trigger.kind !== 'schedule') return
-    this.triggers.set(id, { ...trigger, lastSlot: slot, updatedAt: this.now() })
+    const updated = { ...trigger, lastSlot: slot, updatedAt: this.now() }
+    this.triggers.set(id, updated)
+    this.persistence?.saveTrigger(updated)
   }
 
   externalSince(id: string): number {
@@ -478,7 +522,9 @@ export class TriggerRegistry {
   }
 
   remove(id: string): boolean {
-    return this.triggers.delete(id)
+    const removed = this.triggers.delete(id)
+    if (removed) this.persistence?.deleteTrigger(id)
+    return removed
   }
 }
 

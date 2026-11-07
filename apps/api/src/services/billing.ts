@@ -42,7 +42,7 @@ export async function handleBillingWebhook(
 
   let event: ProviderEvent
   try {
-    event = deps.payment.parseEvent(input.rawBody)
+    event = deps.payment.parseEvent(input.rawBody, input.headers)
   } catch (error) {
     if (error instanceof InvalidProviderEventError) throw badRequest('invalid_event', error.message)
     throw error

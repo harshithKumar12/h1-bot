@@ -40,7 +40,7 @@ describe('R14 database migration safety', () => {
       await current.close()
 
       // Roll the file back to a pre-0003 database: drop the automation tables and
-      // forget the migration, so reopening has real work to upgrade.
+      // forget the migrations, so reopening has real work to upgrade.
       const raw = new Database(dbPath)
       try {
         for (const table of [
@@ -49,10 +49,11 @@ describe('R14 database migration safety', () => {
           'automation_agents',
           'automation_memory',
           'automation_trigger_ledger',
+          'automation_templates',
         ]) {
           raw.exec(`DROP TABLE ${table}`)
         }
-        raw.exec("DELETE FROM migrations WHERE name = '0003_automation_tables'")
+        raw.exec("DELETE FROM migrations WHERE name IN ('0003_automation_tables', '0004_automation_templates')")
         raw.exec('PRAGMA user_version = 2')
       } finally {
         raw.close()

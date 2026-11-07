@@ -54,18 +54,29 @@ export function planLimits(plan: Plan): { botLimit: number; deviceLimit: number;
   }
 }
 
-/** Builds the wire entitlement returned by `GET /entitlement`. */
+/**
+ * Builds the wire entitlement returned by `GET /entitlement`.
+ *
+ * DECISIONS (1): when the 10-day trial has lapsed the account falls back to
+ * Free (2 bots) with nothing owed — the plan reads `free`/`active`, the trial
+ * dates are dropped, and `botsUsed` still reports the Local bots so the desktop
+ * can mark the extras read-only. Paid plans keep their own lapse semantics
+ * (`expired` blocks new bots and tasks but never deletes history).
+ */
 export function toEntitlement(record: EntitlementRecord, now: number): Entitlement {
-  const limits = planLimits(record.plan)
+  const lapsedTrial =
+    record.status === 'trial' && record.trialEndsAt !== null && record.trialEndsAt <= now
+  const effectivePlan: Plan = lapsedTrial ? 'free' : record.plan
+  const limits = planLimits(effectivePlan)
   return {
     accountId: record.accountId,
-    plan: record.plan,
-    status: effectiveStatus(record, now),
+    plan: effectivePlan,
+    status: lapsedTrial ? 'active' : effectiveStatus(record, now),
     botLimit: limits.botLimit,
     botsUsed: record.botsUsed,
     deviceLimit: limits.deviceLimit,
-    trialEndsAt: record.trialEndsAt,
-    periodEndsAt: record.periodEndsAt,
+    trialEndsAt: lapsedTrial ? null : record.trialEndsAt,
+    periodEndsAt: lapsedTrial ? null : record.periodEndsAt,
     features: {
       automation: limits.automation,
       integrations: limits.integrations,

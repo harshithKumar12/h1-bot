@@ -111,7 +111,7 @@ describe('authentication and logout', () => {
     expect(result.status).toBe(401)
   })
 
-  test('trial lasts ten days and expiry keeps the account readable', async () => {
+  test('trial lasts ten days and falls back to Free when it lapses', async () => {
     const harness = createHarness()
     const email = 'trial@example.com'
     const password = 'a good password'
@@ -126,10 +126,18 @@ describe('authentication and logout', () => {
     expect(entitlement.deviceLimit).toBe(2)
     expect(entitlement.trialEndsAt).toBe(TEST_START + TRIAL_DAYS * DAY_MS)
 
+    // DECISIONS (1): a lapsed trial falls back to Free — active, 2 bots, dates dropped.
     harness.clock.advance(TRIAL_DAYS * DAY_MS + 1)
     const later = await login(harness, email, password)
-    const expired = await call(harness, 'GET', '/entitlement', { token: later.accessToken })
-    expect(expired.status).toBe(200)
-    expect(bodyOf<Record<string, unknown>>(expired).status).toBe('expired')
+    const lapsed = await call(harness, 'GET', '/entitlement', { token: later.accessToken })
+    expect(lapsed.status).toBe(200)
+    const fallback = bodyOf<Record<string, unknown>>(lapsed)
+    expect(fallback.plan).toBe('free')
+    expect(fallback.status).toBe('active')
+    expect(fallback.botLimit).toBe(2)
+    expect(fallback.deviceLimit).toBe(2)
+    expect(fallback.trialEndsAt).toBe(null)
+    expect(fallback.periodEndsAt).toBe(null)
+    expect(fallback.botsUsed).toBe(0)
   })
 })

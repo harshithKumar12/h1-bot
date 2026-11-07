@@ -9,6 +9,7 @@ describe('@h1bot/runtime package surface', () => {
       '0001_initial',
       '0002_task_progress_index',
       '0003_automation_tables',
+      '0004_automation_templates',
     ])
   })
 })

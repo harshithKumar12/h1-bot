@@ -19,6 +19,7 @@ import {
 } from '@h1bot/safety'
 import { ApprovalBroker } from './approvals.js'
 import { AutomationService } from './automation.js'
+import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient } from './control-plane.js'
 import {
@@ -252,6 +253,7 @@ export async function startLocalServer(
     })
     const hub = new RuntimeEventHub(activeRuntime)
     hub.watchAll(await activeRuntime.listTasks())
+    const automationStore = new SqliteAutomationStore(activeRuntime.database, now)
     const automationService = new AutomationService({
       runtime: activeRuntime,
       permission,
@@ -261,6 +263,7 @@ export async function startLocalServer(
       now,
       logger,
       tickMs: config.automationTickMs,
+      persistence: automationStore,
     })
     automation = automationService
 

@@ -150,6 +150,44 @@ describe('billing webhook', () => {
     expect(entitlement.botLimit).toBe(10)
   })
 
+  test('a lapsed trial falls back to Free with nothing owed', async () => {
+    const harness = createHarness()
+    const email = 'trial-ended@example.com'
+    const password = 'a good password'
+    const session = await signup(harness, email, password)
+
+    // Until the trial ends the account is still on trial.
+    const duringTrial = await entitlementOf(harness, session.accessToken)
+    expect(duringTrial.plan).toBe('trial')
+    expect(duringTrial.status).toBe('trial')
+
+    harness.clock.advance(10 * DAY_MS + 1)
+    const later = await login(harness, email, password)
+    const entitlement = await entitlementOf(harness, later.accessToken)
+    expect(entitlement.plan).toBe('free')
+    expect(entitlement.status).toBe('active')
+    expect(entitlement.botLimit).toBe(2)
+    expect(entitlement.deviceLimit).toBe(2)
+    expect(entitlement.trialEndsAt).toBeNull()
+    expect(entitlement.periodEndsAt).toBeNull()
+    expect(entitlement.features).toEqual({ automation: false, integrations: false })
+    // Free keeps working: new tasks are allowed and two bots may be created.
+    expect(canStartTask(entitlement, harness.clock.now())).toBe(true)
+    expect(canCreateBot(entitlement, harness.clock.now())).toBe(true)
+
+    // The local server still reports bots beyond the limit, so the desktop can
+    // mark the extras read-only instead of deleting them.
+    const record = await harness.store.getEntitlement(session.accountId)
+    expect(record).not.toBeNull()
+    if (record === null) throw new Error('missing entitlement record')
+    await harness.store.saveEntitlement({ ...record, botsUsed: 3 })
+    const overLimit = await entitlementOf(harness, later.accessToken)
+    expect(overLimit.botsUsed).toBe(3)
+    expect(overLimit.botLimit).toBe(2)
+    expect(canCreateBot(overLimit, harness.clock.now())).toBe(false)
+    expect(canStartTask(overLimit, harness.clock.now())).toBe(true)
+  })
+
   test('payment.failed is recorded without revoking access', async () => {
     const harness = createHarness()
     const session = await signup(harness)

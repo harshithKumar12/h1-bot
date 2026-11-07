@@ -14,6 +14,7 @@ export function describe(): string {
 }
 
 export * from './types.js'
+export * from './persistence.js'
 export * from './util.js'
 export * from './errors.js'
 export * from './flags.js'
