@@ -108,8 +108,9 @@ export function DocsPage() {
             </p>
             <p>
               The history lists every step with the operation it ran and what it touched. If a
-              change was wrong, revert to the point before it. When a plan expires, new bots and
-              tasks stop, but the history stays readable.
+              change was wrong, revert to the point before it. When a trial or paid plan ends, the
+              account falls back to Free: the earliest bots within the allowance stay usable, later
+              bots become read-only, new bots cannot be added, and the history stays readable.
             </p>
           </section>
 

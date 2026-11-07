@@ -6,6 +6,10 @@
  * exist in this checkout, and the PRD table is the documented authority, so the
  * PRD is what this reads. No price is typed into a component by hand.
  *
+ * Currency is deliberately absent: the payment provider and currency are not
+ * decided (docs/DECISIONS.md). The website reads `VITE_CURRENCY` at build time
+ * and shows a neutral number when it is unset.
+ *
  * Output: src/content/plans.generated.ts
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -34,7 +38,6 @@ type Plan = {
   id: string
   name: string
   price: number
-  currency: string
   period: 'month' | 'year' | null
   bots: number | null
   notes: string
@@ -62,7 +65,6 @@ for (const row of rows) {
     id,
     name: rawName,
     price,
-    currency: 'USD',
     period: pricePeriod,
     bots: Number.isFinite(bots) ? bots : null,
     notes: rawNotes ?? '',
@@ -81,7 +83,6 @@ export interface Plan {
   readonly id: string
   readonly name: string
   readonly price: number
-  readonly currency: string
   readonly period: 'month' | 'year' | null
   readonly bots: number | null
   readonly notes: string

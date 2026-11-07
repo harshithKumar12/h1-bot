@@ -457,6 +457,16 @@
 .bot-row__name {
   font-size: 0.9375rem;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Read-only on the Free allowance (docs/DECISIONS.md). */
+.bot-row__lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-faint);
 }
 
 .bot-row__line {

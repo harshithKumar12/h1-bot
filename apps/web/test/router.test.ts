@@ -43,4 +43,9 @@ describe('hash router', () => {
     expect(hrefFor('pricing')).toBe('#/pricing')
     expect(hrefFor('home')).toBe('#/')
   })
+
+  test('the change-plan page resolves under billing', () => {
+    expect(parseRoute('#/billing/change-plan').name).toBe('change-plan')
+    expect(hrefFor('change-plan')).toBe('#/billing/change-plan')
+  })
 })

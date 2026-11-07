@@ -67,7 +67,7 @@ describe('composer (D3)', () => {
     expect(within(thread).getByRole('button', { name: 'Send' })).toBeDisabled()
     expect(within(thread).getByRole('button', { name: 'Attach files' })).toBeDisabled()
     expect(
-      within(thread).getByText(/Your trial ended\. You can read your history/, { selector: '.composer__hint' }),
+      within(thread).getByText(/Your trial ended\. H1Bot falls back to Free/, { selector: '.composer__hint' }),
     ).toBeInTheDocument()
   })
 })

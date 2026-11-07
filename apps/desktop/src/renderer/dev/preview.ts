@@ -52,6 +52,15 @@ export function readPreview(search: string, now: number): Preview {
   if (value === 'free') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('free', now) } }
   }
+  if (value === 'limited' || value === 'free-over-limit') {
+    return {
+      screen: 'workspace',
+      deps: { now, entitlement: previewEntitlement('free-over-limit', now) },
+    }
+  }
+  if (value === 'expired') {
+    return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('expired', now) } }
+  }
   if (value === 'offline') {
     return {
       screen: 'workspace',

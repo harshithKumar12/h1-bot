@@ -242,6 +242,28 @@ describe('mock control plane: checkout', () => {
   })
 })
 
+describe('mock control plane: billing portal', () => {
+  test('the portal mints a hosted URL for changing or cancelling the plan', async () => {
+    const { api, session } = await signedIn()
+    const portal = await api.createPortalSession()
+    expect(portal.url.startsWith('https://')).toBe(true)
+    expect(portal.url).toContain('/portal/')
+    expect(portal.url).toContain(session.accountId)
+    expect(portal.expiresAt).toBe(FIXED_NOW + 30 * 60 * 1000)
+  })
+
+  test('each portal session is distinct', async () => {
+    const { api } = await signedIn()
+    const first = await api.createPortalSession()
+    const second = await api.createPortalSession()
+    expect(second.url).not.toBe(first.url)
+  })
+
+  test('the portal needs a session', async () => {
+    await expect(newMock().createPortalSession()).rejects.toThrow('Sign in to continue.')
+  })
+})
+
 describe('http client', () => {
   test('sends the bearer token on authenticated calls', async () => {
     const calls: Array<{ url: string; init: RequestInit | undefined }> = []

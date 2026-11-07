@@ -26,10 +26,10 @@ describe('plans, trial and expiry (D13)', () => {
     const createTask = vi.spyOn(deps.runtime, 'createTask')
     renderWorkspace(deps)
 
-    expect(screen.getAllByText('Plan expired').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Plan ended').length).toBeGreaterThan(0)
     expect(
       screen.getByText(
-        'Your trial ended. You can read your history and finish running work, but you cannot start new tasks or bots.',
+        'Your trial ended. H1Bot falls back to Free, so only the earliest bots can start new tasks.',
       ),
     ).toBeInTheDocument()
 

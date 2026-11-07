@@ -213,3 +213,20 @@ Recorded so they are not mistaken for decided:
 - Whether the Free plan is available before the trial (currently: no — sign-up
   always starts a trial).
 - Refund/grace period on a failed renewal (Razorpay `halted` handling).
+
+---
+
+# L1 session notes (leftovers, 2026-11-07)
+
+The three questions above are answered by the ADRs in this file. L1 answered them independently on the same day; its answers to questions 2 (currency and payment provider) and 3 (hosting) were written before those ADRs landed and are superseded by them. What follows is the part that was not already recorded: the desktop-side rule for the Free fallback, and the pre-existing decision log.
+
+## Trial to Free in the desktop
+
+1. **After the trial: drop to Free (2 bots).** When the plan ends (trial expiry, cancellation or paid-term lapse) the account falls back to the Free allowance of 2 bots. Beyond that limit, additional bots become read-only: history and existing work stay visible, but new tasks cannot be started on them. New bots and new tasks are blocked until the allowance grows. The desktop derives the usable set from `entitlement.botLimit` plus each bot's creation time, so no contract change is needed. History is never deleted.
+
+## Previous decisions
+
+### Wave 1 (S0)
+- After vendoring, drop all upstream cloud console, enterprise, Slack, Salesforce, SST and marketing-web packages; keep the agent core, SDK, plugin API, desktop and UI packages. Full keep/drop table in `docs/VENDORING.md`.
+- Phone-home is off by default: model catalog served from the bundled snapshot; plugin update checks, desktop auto-updater, the Console provider, UI provider-icon fetch, and the project avatar all disabled; Sentry initializes only with `VITE_SENTRY_DSN`.
+- `packages/contracts` and `packages/design-tokens` are frozen for wave 1; changes go through `docs/CONTRACT-REQUESTS.md`.

@@ -3,7 +3,8 @@ import { PageShell } from '../components/PageShell'
 import { ArrowUpRight, SpinnerIcon } from '../components/icons'
 import { formatDate, planLabel, useAccountOverview } from '../hooks/useAccountOverview'
 import { FREE_PLAN, PAID_PLANS, TRIAL_DAYS, formatBots, formatPeriod, formatPrice } from '../content/plans'
-import { hrefFor } from '../router'
+import { CURRENCY_UNSET } from '../config/billing'
+import { hrefFor, navigate } from '../router'
 import { useSession } from '../session'
 import { api, ApiError, usingMockApi } from '../api'
 import { PLANS } from '../content/plans.generated'
@@ -16,8 +17,9 @@ type Plan = (typeof PLANS)[number]
  * `POST /billing/checkout-sessions`. It takes no card details itself — the
  * provider's page does that.
  *
- * There is no downgrade operation in the contract, so the Free card is shown for
- * comparison and does not attempt a switch.
+ * There is no downgrade operation in the contract, so the Free card sends the
+ * account to the cancel-and-change page, which opens the provider's portal
+ * through `POST /billing/portal-sessions` (see DECISIONS 1).
  */
 export function BillingPage() {
   const session = useSession()
@@ -121,6 +123,11 @@ export function BillingPage() {
                   : 'Not included'}
               </span>
             </div>
+            <div className="inline-actions" style={{ marginTop: '16px' }}>
+              <a className="button button--ghost" href={hrefFor('change-plan')}>
+                Cancel or change plan
+              </a>
+            </div>
           </>
         )}
       </section>
@@ -146,18 +153,21 @@ export function BillingPage() {
                 <button
                   className={isCurrent || isFree ? 'button button--ghost' : 'button button--primary'}
                   type="button"
-                  disabled={isCurrent || isFree || busyPlan !== null}
-                  title={
-                    isFree && !isCurrent ? 'Downgrading is not available on this site.' : undefined
-                  }
-                  onClick={() => void handleChoosePlan(plan)}
+                  disabled={isCurrent || busyPlan !== null}
+                  onClick={() => {
+                    if (isFree) {
+                      navigate(hrefFor('change-plan'))
+                      return
+                    }
+                    void handleChoosePlan(plan)
+                  }}
                 >
                   {busyPlan === plan.id
                     ? 'Opening checkout…'
                     : isCurrent
                       ? 'Current plan'
                       : isFree
-                        ? 'Switch to Free'
+                        ? 'Change in the billing portal'
                         : 'Choose this plan'}
                 </button>
               </div>
@@ -183,12 +193,17 @@ export function BillingPage() {
         plan opens the provider&apos;s hosted page
         {usingMockApi ? ', which this preview build simulates without charging anyone' : ''}. The
         trial runs for {TRIAL_DAYS} days either way.
+        {CURRENCY_UNSET
+          ? ' The currency is not configured in this build; the provider confirms it at checkout.'
+          : ''}
       </p>
 
       <p className="plan-note">
         The Free plan is {formatPrice(FREE_PLAN)} with {formatBots(FREE_PLAN).toLowerCase()}. Paid
         plans: {PAID_PLANS.map((plan) => `${plan.name} ${formatPrice(plan)} ${formatPeriod(plan)}`).join(', ')}.
-        When a plan expires, new bots and tasks stop and the history stays readable.
+        When a trial or paid plan ends, the account falls back to Free: the earliest bots within
+        the allowance stay usable, any bot beyond it becomes read-only, new bots cannot be added,
+        and every history stays readable.
       </p>
 
       <div className="inline-actions" style={{ marginTop: '26px' }}>
