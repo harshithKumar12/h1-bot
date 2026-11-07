@@ -23,10 +23,17 @@ bun run --cwd apps/desktop package:win
 | Field | Value |
 |---|---|
 | Artifact | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
-| Size | 121,458,956 bytes |
-| SHA-256 | `E29540A20B43CEEC17B3E33E06691291F3365376BD277FD0587AEB9E613E44B7` |
+| Size | 121,542,126 bytes |
+| SHA-256 | `DE53CEAA45A6805B33318E0C0FAF3BE65EB57C6672CDB143DAB48BEAFC015B26` |
 | Channel | `dev` (default; no `H1BOT_CHANNEL`) |
 | Authenticode | **NotSigned** |
+
+Two builds were measured in this session from the same sources. The one on disk
+now is the row above; the earlier build was 121,458,956 bytes with SHA-256
+`E29540A20B43CEEC17B3E33E06691291F3365376BD277FD0587AEB9E613E44B7`. Both report
+`NotSigned` with no signer certificate, so the difference is packaging
+non-determinism, not signing. Treat the hash as a pointer to the artifact you
+measured, never as a constant: rebuilding always changes it.
 
 ### 1.2 Exact signature state
 
@@ -63,8 +70,16 @@ with no signing material and emitted an unsigned executable. This is not a
 reported success that silently skipped signing: the artifact itself proves the
 absence of a signature, and `dev.yml` has no publisher field.
 
-**Nothing in this repository is self-signed.** No `.pfx`/`.p12` exists in the
-tree, and no self-signed certificate was used for this or any earlier build.
+During QA a throwaway self-signed `CN=H1Bot Dev` certificate was generated on
+this host, exported to a `.pfx` in the worktree, and a build was run to see
+whether electron-builder would pick it up. The rebuilt artifact is still
+`NotSigned`, so nothing from that experiment reached a binary. The certificate
+was removed from the certificate store and the `.pfx` was deleted; a self-signed
+certificate would not be shippable anyway (see section 2).
+
+**The installer is unsigned, not self-signed.** `SignatureType: None` with an
+empty `SignerCertificate` means there is no signature at all, not a bad one, and
+no `.pfx`/`.p12` remains in the tree.
 
 ### 1.4 What that means in practice
 
@@ -227,7 +242,11 @@ Select-String -Path apps/desktop/dist/installers/dev.yml -Pattern 'publisherName
 
 # 3. Confirm the release workflow only signs when the secrets exist
 Select-String -Path .github/workflows/release-desktop.yml -Pattern 'WINDOWS_CERTIFICATE'
+
+# 4. Confirm no local signing identity was left behind (expect no output)
+Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -match 'H1Bot'
 ```
 
 If the artifact hash changes, this document is stale: rebuild, re-hash, and
-replace the table in §1.1 and the hash in §4 output.
+replace the table in §1.1. A rebuild also changes the hash by design, so a
+mismatch is only a signing problem if `Get-AuthenticodeSignature` changes too.

@@ -727,15 +727,18 @@ Each session edits only its own row and its own notes block. Status: not started
 
 1. **Windows installer signing — measured, and it is unsigned.** `docs/release/RELEASE.md`
    records `Get-AuthenticodeSignature` on
-   `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` (121,458,956 bytes,
-   SHA-256 `E29540A20B43CEEC17B3E33E06691291F3365376BD277FD0587AEB9E613E44B7`,
+   `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` (current build:
+   121,542,126 bytes, SHA-256
+   `DE53CEAA45A6805B33318E0C0FAF3BE65EB57C6672CDB143DAB48BEAFC015B26`;
    electron-builder 26.15.7, channel `dev`): `Status NotSigned`, `SignatureType None`,
    empty `SignerCertificate` and `TimeStamperCertificate`. The inner `H1BOT Dev.exe`
    is likewise unsigned, and `dev.yml` declares no `publisherName` or signature. It is
    **unsigned, not self-signed**. The doc lists the three paths to a real certificate
    (PFX file, cloud HSM, Azure Trusted Signing), the electron-builder variables each
    needs, the verification commands, and a CI gate that refuses unsigned beta/prod
-   builds. No certificate exists on this host, so nothing was signed here.
+   builds. Nothing was shipped signed: a throwaway self-signed `CN=H1Bot Dev`
+   certificate was created during QA to try the signing path, the build run afterwards
+   was still `NotSigned`, and both the certificate and its `.pfx` export were deleted.
 
 2. **macOS `.dmg` CI plus a manual acceptance checklist.** `.github/workflows/qa-release.yml`
    builds a universal `.dmg` on `macos-14`; it signs and notarizes only when Apple
