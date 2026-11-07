@@ -1,0 +1,48 @@
+# Caddyfile for the single-VPS deployment (docs/DECISIONS.md §3).
+#
+# Routes:
+#   /api/*  -> the Bun API container, with the /api prefix stripped, so
+#              /api/account/signup reaches the API route /account/signup. The
+#              website is built with VITE_API_BASE_URL=/api, so the browser stays
+#              same-origin and no CORS preflight is needed.
+#   /*      -> the static website container (pre-built Vite output).
+#
+# TLS: Caddy obtains and renews a Let's Encrypt certificate automatically for
+# H1BOT_SITE_ADDRESS. Ports 80 and 443 must be reachable from the internet and the
+# DNS A/AAAA record must point at this box before the first start.
+#
+# Do not add `encode` to the /api route: the API sends JSON and the runtime sends
+# SSE, and compressing SSE breaks flushing.
+{
+	# Set in deploy/.env. Let's Encrypt rejects reserved domains and some
+	# example TLDs, so use a real mailbox.
+	email {$ACME_EMAIL}
+	# Uncomment while bringing a new host up, to avoid burning rate limits:
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$H1BOT_SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		# Safe for a static site. The API sets its own headers on its responses.
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	handle_path /api/* {
+		# Caddy sets X-Forwarded-For/-Proto/-Host itself; the API trusts exactly
+		# one hop (H1BOT_TRUSTED_PROXY_HOPS=1).
+		reverse_proxy api:8787
+	}
+
+	handle {
+		reverse_proxy web:8080
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -17,7 +17,11 @@ export interface MacKeychainOptions {
 
 const ITEM_NOT_FOUND = 44
 
-/** Only these characters survive `security -i` quoting unchanged. */
+/**
+ * Only these characters survive `security -i` parsing unchanged. Everything
+ * interpolated into the interactive command line must match this: the account
+ * (a validated secret name), the service, and the base64url-encoded value.
+ */
 const SAFE_CLI_VALUE = /^[A-Za-z0-9._:/=+-]+$/
 
 /**
@@ -27,6 +31,16 @@ const SAFE_CLI_VALUE = /^[A-Za-z0-9._:/=+-]+$/
  * can never break quoting or inject flags. Writes go through `security -i`
  * (commands on stdin), never argv, because argv is visible to other processes.
  * `list()` is backed by an index item holding key names only.
+ *
+ * Two rules keep this honest on a real machine (the same failure family S10
+ * found in the Windows store):
+ *
+ * 1. The command is a single newline-terminated line and every interpolated
+ *    token is restricted to `SAFE_CLI_VALUE`. It is deliberately unquoted:
+ *    quotes are the fragile part (an unbalanced `"` turns the rest of the line
+ *    into a second command), and with this charset they are unnecessary.
+ * 2. `security -i` can print a command error and still exit 0, so the exit code
+ *    is not proof of a write. `writeItem` reads the item back and compares.
  */
 export class MacKeychainSecrets implements SecretsPort {
   readonly backend = 'macos-keychain'
@@ -37,6 +51,14 @@ export class MacKeychainSecrets implements SecretsPort {
   constructor(options: MacKeychainOptions = {}) {
     this.runner = options.runner ?? nodeCommandRunner
     this.service = options.serviceName ?? 'com.h1bot.secrets'
+    // A caller-supplied service name is interpolated into the `security -i`
+    // line, so it is held to the same charset as every other token.
+    if (!SAFE_CLI_VALUE.test(this.service)) {
+      throw new SafetyError(
+        'secret_store_failed',
+        'The macOS Keychain service name contains characters that are not allowed.',
+      )
+    }
     this.timeoutMs = options.timeoutMs ?? 20_000
   }
 
@@ -112,12 +134,22 @@ export class MacKeychainSecrets implements SecretsPort {
     if (!SAFE_CLI_VALUE.test(account) || !SAFE_CLI_VALUE.test(stored)) {
       throw new SafetyError('secret_corrupt', 'The macOS Keychain value could not be encoded safely.')
     }
-    const line = `add-generic-password -U -a "${account}" -s "${this.service}" -w "${stored}"\n`
+    // One line, unquoted, charset-restricted. `security -i` parses this the way
+    // its own REPL does, so no character below can start a new command.
+    const line = `add-generic-password -U -a ${account} -s ${this.service} -w ${stored}\n`
     const result = await this.runner.run('security', ['-i'], {
       input: line,
       timeoutMs: this.timeoutMs,
     })
     if (result.code !== 0) {
+      throw new SafetyError('secret_store_failed', 'The macOS Keychain did not accept that request.')
+    }
+    // `security -i` keeps going after a failed command and can still exit 0.
+    // Without this read-back a locked keychain (or a denied ACL) would look
+    // like a successful write — the exact "silently broken on a real machine"
+    // failure the Windows store had.
+    const written = await this.readItem(account)
+    if (written !== stored) {
       throw new SafetyError('secret_store_failed', 'The macOS Keychain did not accept that request.')
     }
   }

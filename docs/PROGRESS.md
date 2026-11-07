@@ -12,7 +12,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
-| S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
+| S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-07 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; see notes for blockers (packaged shell uses mock data, no Razorpay adapter, USD hardcoded) |
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 
 ## Notes per session
@@ -722,6 +722,67 @@ Each session edits only its own row and its own notes block. Status: not started
   installers and manifest still land on the GitHub release. No contract changes
   were needed.
 ### S10
+
+**Release-candidate work, 2026-11-07 (branch `s10-qa`).**
+
+1. **Windows installer signing — measured, and it is unsigned.** `docs/release/RELEASE.md`
+   records `Get-AuthenticodeSignature` on
+   `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` (current build:
+   121,542,126 bytes, SHA-256
+   `DE53CEAA45A6805B33318E0C0FAF3BE65EB57C6672CDB143DAB48BEAFC015B26`;
+   electron-builder 26.15.7, channel `dev`): `Status NotSigned`, `SignatureType None`,
+   empty `SignerCertificate` and `TimeStamperCertificate`. The inner `H1BOT Dev.exe`
+   is likewise unsigned, and `dev.yml` declares no `publisherName` or signature. It is
+   **unsigned, not self-signed**. The doc lists the three paths to a real certificate
+   (PFX file, cloud HSM, Azure Trusted Signing), the electron-builder variables each
+   needs, the verification commands, and a CI gate that refuses unsigned beta/prod
+   builds. Nothing was shipped signed: a throwaway self-signed `CN=H1Bot Dev`
+   certificate was created during QA to try the signing path, the build run afterwards
+   was still `NotSigned`, and both the certificate and its `.pfx` export were deleted.
+
+2. **macOS `.dmg` CI plus a manual acceptance checklist.** `.github/workflows/qa-release.yml`
+   builds a universal `.dmg` on `macos-14`; it signs and notarizes only when Apple
+   credentials are present and otherwise says so in the summary. The `require_signed`
+   input turns a missing certificate into a failure, `hdiutil verify` checks the image,
+   and `codesign`/`spctl` output plus the artifact are uploaded. `docs/release/ACCEPTANCE.md`
+   is the human pass: install, launch, sign in, `h1bot://` pairing (with negative cases),
+   run a task, kill and resume, update check, uninstall, and a result log.
+
+3. **macOS keychain adapter reviewed and fixed; the smoke test now runs on a Mac.**
+   `packages/safety/src/secrets/macos.ts` had the same class of bug as the Windows
+   adapter: values were interpolated into a multi-line `security -i` script and quoted
+   ad hoc, so a hostile pasted value could break out of its line. It now validates
+   `serviceName` against the shared safe charset, emits exactly one unquoted
+   charset-restricted `security -i` command, and reads the item back after writing to
+   catch a silent `-i` failure. `qa/keychain-smoke.ts` creates a throwaway macOS
+   keychain (restored and deleted afterwards), round-trips a hostile value, checks the
+   raw encoded storage form, and rejects a hostile service name; the Windows path is
+   unchanged. Verification: `packages/safety` 251 pass / 812 expects, typecheck and lint
+   clean; `bun x tsc -p qa/tsconfig.json` and `bun x oxlint qa` clean;
+   `bun qa/keychain-smoke.ts` on Windows 15/15 PASS.
+
+4. **Deployment for one VPS + Docker Compose.** Decisions are recorded in
+   `docs/DECISIONS.md` (INR + Razorpay; one VPS, Caddy auto-TLS, Bun API container,
+   Postgres 17 container with a volume). `deploy/` contains the compose file, both
+   Dockerfiles with build-context dockerignores, the two Caddyfiles, `backup.sh`,
+   `.env.example` and a README with the full env-var table (including
+   `H1BOT_PAIRING_SECRET` and the payment keys, no real values). Verified against a real
+   Docker daemon: both images build, `postgres` and `api` come up healthy, migrations
+   `001`–`003` apply, and Caddy routes `/` → web (200 text/html), `/api/*` → API with the
+   prefix stripped (200 JSON), assets 200, and non-`/api` API paths 404. Not verified:
+   real Let's Encrypt issuance (no public DNS here) and restore against a
+   production-sized dump.
+
+**Open blockers, none of them ticked:**
+
+- The packaged shell (`apps/desktop/src/shell/main.mjs`) never starts the runtime server
+  nor sets `__H1BOT_LOCAL_SERVER__`, so a packaged build falls back to mock data. Every
+  end-to-end item in `ACCEPTANCE.md` is blocked by this (§0 of that file).
+- `H1BOT_PAYMENT_PROVIDER=razorpay` throws at boot: `apps/api/src/adapters/payment/index.ts`
+  only implements `fake`. The env example therefore defaults to `fake` and marks
+  `RAZORPAY_*` as *not read yet* until the adapter (S2-owned) lands.
+- `apps/web` hardcodes `USD`: INR needs `apps/web/scripts/generate-pricing.ts` and
+  `apps/web/src/content/plans.ts` switched to `INR`/`en-IN`.
 
 ## Merge log
 

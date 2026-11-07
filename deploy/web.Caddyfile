@@ -1,0 +1,27 @@
+# Caddyfile inside the `web` container: static files only.
+#
+# The site uses hash routing (`apps/web/src/router.ts`), so there are no
+# server-side rewrites: a request for `/` serves `index.html`, and every other
+# route is a fragment the browser resolves.
+#
+# Long-lived caching for the hashed asset directory, no caching for the HTML
+# entry point, so a deploy is picked up immediately.
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	@immutable path /assets/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+	@html path /index.html /
+	header @html Cache-Control "no-cache"
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	file_server
+}

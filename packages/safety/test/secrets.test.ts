@@ -241,8 +241,7 @@ describe('macOS Keychain backend', () => {
         if (args[0] === '-i') {
           inner.calls.push({ command, args: [...args], ...(options?.input ? { input: options.input } : {}) })
           const line = options?.input ?? ''
-          const match =
-            /^add-generic-password -U -a "([^"]+)" -s "([^"]+)" -w "([^"]+)"\n$/.exec(line)
+          const match = /^add-generic-password -U -a (\S+) -s (\S+) -w (\S+)\n$/.exec(line)
           if (!match) return ok('', 2)
           inner.items.set(`${match[2]}/${match[1]}`, match[3] ?? '')
           return ok('')
@@ -294,6 +293,56 @@ describe('macOS Keychain backend', () => {
     }
     const store = new MacKeychainSecrets({ runner })
     await expect(store.delete('a.b')).rejects.toMatchObject({ safetyCode: 'secret_store_failed' })
+  })
+
+  test('rejects a service name that could continue the security -i command', () => {
+    const { runner } = fakeSecurity()
+    for (const serviceName of [
+      'com.h1bot.secrets"; delete-generic-password -s x -a y; "',
+      'com.h1bot secrets',
+      'com.h1bot.secrets\nadd-generic-password',
+      'com.h1bot.secrets$(id)',
+    ]) {
+      expect(() => new MacKeychainSecrets({ runner, serviceName })).toThrow(
+        expect.objectContaining({ safetyCode: 'secret_store_failed' }),
+      )
+    }
+  })
+
+  test('a silent security -i failure is a failed write, not a success', async () => {
+    // `security -i` continues after a failed command and can exit 0. A locked
+    // keychain must not look like a stored secret; the read-back catches it.
+    const runner: CommandRunner = {
+      async run(_command, args) {
+        if (args[0] === '-i') return ok('')
+        if (args[0] === 'find-generic-password') return ok('', 44)
+        return ok('')
+      },
+    }
+    const store = new MacKeychainSecrets({ runner })
+    await expect(store.set('a.b', 'value-123456')).rejects.toMatchObject({
+      safetyCode: 'secret_store_failed',
+    })
+  })
+
+  test('a hostile pasted value becomes one unquoted base64url token', async () => {
+    const { runner, inner } = fakeSecurity()
+    const store = new MacKeychainSecrets({ runner })
+    const hostile = `sk-'"$(id)"; rm -rf / && echo \`whoami\` # --flag`
+    await store.set('a.b', hostile)
+
+    const write = inner.calls.find(
+      (call) => call.args[0] === '-i' && (call.input ?? '').includes('add-generic-password'),
+    )
+    expect(write?.input).toBeDefined()
+    // Exactly one command line: a newline inside the value would be a second command.
+    expect((write?.input ?? '').trimEnd().split('\n')).toHaveLength(1)
+    // No quoting layer to escape, and none of the raw value's metacharacters.
+    expect(write?.input).not.toContain('"')
+    expect(write?.input).not.toContain('$(id)')
+    expect(write?.input).not.toContain('rm -rf')
+    expect(write?.input).toMatch(/^add-generic-password -U -a a\.b -s com\.h1bot\.secrets -w h1b1\.[A-Za-z0-9_-]+\n$/)
+    expect(await store.get('a.b')).toBe(hostile)
   })
 })
 
