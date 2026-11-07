@@ -9,7 +9,7 @@
 
 ## QA verdict
 
-**Pass.** Every Q1–Q7 item exercised end to end; all suite runs green; the Windows installer built and signed; the credential store smoke test passes on a real machine.
+**Pass.** Every Q1-Q7 item exercised end to end; all suite runs green; the Windows installer built (**unsigned** — no code-signing certificate on this host); the credential store smoke test passes on a real machine.
 
 ---
 
@@ -207,9 +207,23 @@ Commit: `95383a8 fix(safety): make the Windows credential store work on real mac
 
 | File | Size | Platform | Notes |
 |---|---|---|---|
-| `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` | 121 MB | Windows x64 | NSIS, signed, `.blockmap` present |
+| `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` | 121 MB | Windows x64 | NSIS, **unsigned**, `.blockmap` present |
 
-No macOS host available. CI `qa-release.yml` on `macos-14` covers K2 (`.dmg`) independently.
+Built locally with:
+
+```
+bun run --cwd apps/desktop package:win
+# = bun run build && bunx electron-builder --win --x64 --publish never --config electron-builder.config.ts
+```
+
+`Get-AuthenticodeSignature` on the artifact reports `NotSigned`. `CSC_LINK` /
+`CSC_KEY_PASSWORD` were not set, so electron-builder ran its signing step without a
+certificate and produced an unsigned installer. A real signature requires those two
+environment variables (see `apps/desktop/RELEASE.md`); CI supplies them from
+`WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD`.
+
+No macOS host available. CI `.github/workflows/release-desktop.yml` (job `macos`,
+`runs-on: macos-14`) covers K2 (`.dmg`) independently.
 
 ---
 

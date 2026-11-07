@@ -709,7 +709,9 @@ with a `forward` callback before `context.callTool()` and `harnessPort.stop()` a
 - `bun test packages/safety` — 248 pass, 0 fail, 800 expect() calls
 - `bun qa/keychain-smoke.ts` — 13 pass, 0 fail (real Windows Credential Manager, `h1bot/secrets/` namespace)
 - Windows installer: `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` — 121 MB, NSIS,
-  signed, `.blockmap` present
+  **unsigned** (no code-signing certificate on this host), `.blockmap` present. Build command:
+  `bun run --cwd apps/desktop package:win`. `Get-AuthenticodeSignature` reports `NotSigned`;
+  `CSC_LINK`/`CSC_KEY_PASSWORD` were unset, so electron-builder's signing step had no certificate.
 
 **Q5:** Origin check notes — `Origin: null` is refused by the local API guard; `file://` origin is
 allowed by default (`H1BOT_ALLOW_FILE_ORIGIN` defaults true) because the packaged desktop renderer
