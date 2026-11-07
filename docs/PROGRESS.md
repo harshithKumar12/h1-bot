@@ -685,6 +685,19 @@ Merged in order, each rebased onto `main` first and gated on root lint (`--deny-
 - Post-merge on `main` (`ec50a34`): `bun run check` exit 0 (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 247, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0; `bun install` in `packages/opencode-core` exit 0; `bun run smoke:real` PASS in 40.3 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
 - No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges; only `.env.example` and `secrets` source modules.
 
+### Merge captain — 2026-11-07
+
+Fresh clone of `origin` into `D:\h1bot-merge`. Only #12 was still open; #10, #1, #3, #2, #7, #9 (`s9-release`) and #11 were already merged. No open PR outside the requested list.
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #12 | `s10-qa` | `3e8c5e9` | PASS |
+
+- #12 needed two passes: the first merge (`bddec2e`, head `1e1493e`) was followed by a doc-only fix on the PR (`8d15cb7`, correcting the Windows installer claim to unsigned), rebased as `0e3221d` and merged in `3e8c5e9`; GitHub now reports #12 MERGED.
+- Per-PR gates: root lint (`--deny-warnings`), typecheck, test and build all exit 0; `bun test qa` also passes on the branch (45 tests across 8 files, 451 expect() calls).
+- Post-merge on `main` (`3e8c5e9`): `bun run check` exit 0 in 88.0 s (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 248, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 22.6 s; `bun run smoke:real` PASS (reclaimed, resumable, resumed step, done, report.md, logs clean) in 51.4 s.
+- No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges.
+
 ### S10 QA notes
 
 **Bug found and fixed:** `packages/safety/src/secrets/windows.ts` silently failed every credential
