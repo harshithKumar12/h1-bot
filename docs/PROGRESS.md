@@ -788,6 +788,10 @@ Each session edits only its own row and its own notes block. Status: not started
   root `bun run lint`, `typecheck`, `test` and `build` ran before the commit.
   The pricing and docs copy no longer claims US dollars and now states the Free
   fallback (the currency note appears only when `VITE_CURRENCY` is unset).
+- **S10 gate** — the L1 gate S10 was waiting on is satisfied: the screenshots
+  and the end-to-end re-verification of W5/W7/D13/G1/G2 are committed. S10 owns
+  its own row, so it is left for that session to move.
+
 ### S10
 
 **Release-candidate work, 2026-11-07 (branch `s10-qa`).**
