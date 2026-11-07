@@ -1,0 +1,58 @@
+# Build context for deploy/web.Dockerfile (repository root as context).
+#
+# The website build needs apps/web, packages/contracts/openapi, packages/design-tokens
+# and docs/PRD.md, plus every workspace `package.json` because the install resolves
+# the whole graph from the root lockfile.
+
+.git
+.github
+.vscode
+.idea
+.turbo
+**/.turbo
+
+# Never send secrets or local state into a build.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+*.log
+
+# Installed and built trees: the image installs and builds its own.
+**/node_modules
+**/dist
+**/build
+**/out
+**/coverage
+
+# Package contents the website image does not use; manifests stay.
+apps/desktop/**
+!apps/desktop/package.json
+packages/runtime/**
+!packages/runtime/package.json
+packages/harness-adapter/**
+!packages/harness-adapter/package.json
+packages/safety/**
+!packages/safety/package.json
+packages/runtime-server/**
+!packages/runtime-server/package.json
+packages/automation/**
+!packages/automation/package.json
+
+# Nested vendored workspace: huge and unrelated to the site.
+packages/opencode-core
+
+vendor
+assets
+qa
+scripts
+
+# Exactly one document is read at build time (scripts/generate-pricing.ts).
+docs/*
+!docs/PRD.md

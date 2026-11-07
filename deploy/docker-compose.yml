@@ -1,0 +1,118 @@
+# H1BOT control plane — one VPS, Docker Compose (docs/DECISIONS.md §3).
+#
+#   cd deploy
+#   cp .env.example .env && $EDITOR .env
+#   docker compose up -d --build
+#   docker compose run --rm migrate        # forward-only migrations
+#
+# Only `caddy` publishes ports. `api`, `web` and `postgres` are reachable on the
+# Compose network only, so the database and the API have no public surface of
+# their own.
+#
+# Build context for both images is the repository root (`..`) because the
+# workspace install needs every package manifest and `bun.lock`. The
+# `*.Dockerfile.dockerignore` files next to each Dockerfile keep node_modules,
+# dist and .git out of the context (BuildKit reads them; see deploy/README.md).
+
+name: h1bot
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+      # Site address Caddy serves, e.g. `h1bot.app` or `h1bot.app, www.h1bot.app`.
+      H1BOT_SITE_ADDRESS: ${H1BOT_SITE_ADDRESS:?set H1BOT_SITE_ADDRESS in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      # Bind inside the network; 127.0.0.1 (the default) would make the
+      # container unreachable from Caddy.
+      HOST: 0.0.0.0
+      PORT: '8787'
+      # POSTGRES_PASSWORD must stay URL-safe for this to be a valid URL.
+      DATABASE_URL: postgres://h1bot:${POSTGRES_PASSWORD}@postgres:5432/h1bot
+    healthcheck:
+      # apps/api has no /health route; /downloads is the cheapest public GET.
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8787/downloads'); if (!r.ok) process.exit(1)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        # Baked into the bundle. Relative, so the site works on any host name.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: h1bot
+      POSTGRES_USER: h1bot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      # Deterministic collation: the container image and the dump then agree.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U h1bot -d h1bot']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # One-shot, behind a profile so `up` does not run it on every boot:
+  #   docker compose run --rm migrate
+  migrate:
+    profiles: ['tools']
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://h1bot:${POSTGRES_PASSWORD}@postgres:5432/h1bot
+    command: ['bun', 'apps/api/src/bin/migrate.ts']
+    restart: 'no'
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:

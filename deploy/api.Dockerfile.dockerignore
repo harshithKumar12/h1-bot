@@ -1,0 +1,61 @@
+# Build context for deploy/api.Dockerfile (repository root as context).
+#
+# The API image needs apps/api and packages/contracts in full, plus every
+# workspace `package.json`: `bun install --frozen-lockfile` resolves the whole
+# workspace graph from the root manifest and lockfile. Prune contents, keep
+# manifests. Anything that must never reach a build layer is pruned outright.
+
+.git
+.github
+.vscode
+.idea
+.turbo
+**/.turbo
+
+# Never send secrets or local state into a build.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+*.log
+
+# Installed and built trees: the image installs its own.
+**/node_modules
+**/dist
+**/build
+**/out
+**/coverage
+
+# Package contents the API image does not use. `!*/package.json` keeps the
+# workspace graph intact (last matching rule wins).
+apps/desktop/**
+!apps/desktop/package.json
+apps/web/**
+!apps/web/package.json
+packages/runtime/**
+!packages/runtime/package.json
+packages/design-tokens/**
+!packages/design-tokens/package.json
+packages/harness-adapter/**
+!packages/harness-adapter/package.json
+packages/safety/**
+!packages/safety/package.json
+packages/runtime-server/**
+!packages/runtime-server/package.json
+packages/automation/**
+!packages/automation/package.json
+
+# Nested vendored workspace: huge and unrelated to the API.
+packages/opencode-core
+
+vendor
+assets
+qa
+scripts
+docs

@@ -69,3 +69,147 @@ kept short and reference the code that implements them.
 - **Why:** the API's generic `POST /billing/portal-sessions` must behave
   predictably. For Razorpay, "no portal configured" is an honest, catchable
   condition rather than a silent stub.
+---
+
+# Decisions
+
+Architecture decision records for the questions `docs/PRD.md` and `docs/design.md`
+left open. Each entry records the decision, why, and what it means for code that
+already exists. Written by S10 (QA / release candidate) from the answers given on
+2026-11-07; the implementation status lines are the part to trust when planning
+work, not the decision text.
+
+| # | Question | Decision | Date |
+|---|---|---|---|
+| 1 | What happens when the trial ends | Drop to Free (2 bots); bots beyond the limit become read-only; history stays | 2026-11-07 |
+| 2 | Currency and payment provider | INR + Razorpay | 2026-11-07 |
+| 3 | Where the control plane runs | Single VPS, Docker Compose: Caddy (auto-TLS) → web + API, Postgres 17 in a container with a volume | 2026-11-07 |
+
+---
+
+## 1. Trial expiry drops the account to Free
+
+**Context.** `docs/PRD.md` lists a 10-day trial and a Free plan with 2 bots, and
+leaves open "whether this is the post-trial fallback". Without a decision an
+expired account has no plan at all, and the product has to either delete data or
+freeze it.
+
+**Decision.** When the trial ends the account becomes Free: bot limit 2. Bots
+beyond the limit are **read-only** — they can be opened, their history and
+diagnostics can be read, and they can be deleted, but they cannot start a task or
+change configuration. Nothing is deleted. History stays readable at every plan
+state, which is already a PRD success criterion (`"Expiry blocks new bots and tasks
+but keeps history"`).
+
+**Consequences for the code.**
+
+- `packages/contracts/src/entitlement/entitlement.ts` already models this shape:
+  `PLAN_CATALOG.free.botLimit = 2`, and `canCreateBot`/`canStartTask` gate on
+  expiry and allowance. No contract change is needed (the contract is frozen).
+- **Gap (S2, `apps/api`):** there is no trial → free transition. `effectiveStatus()`
+  in `apps/api/src/domain/entitlement.ts` reports `expired` after
+  `trialEndsAt`, which blocks *new* bots and *new* tasks but never rewrites the
+  stored plan to `free`. So the UI will show "expired", not "Free", and an expired
+  account is blocked beyond the 2-bot allowance. Implement the downgrade as a
+  time-derived status (do not mutate rows in a cron): expired trial ⇒ plan `free`,
+  status `active`.
+- **Gap (desktop/runtime, S3 + S4/S7):** "read-only bot" is not implemented. The
+  runtime blocks a task when the entitlement is expired, but there is no per-bot
+  `read_only` flag and no "over the limit" selection rule (which 2 of N bots stay
+  writable is undefined). Until it exists, treat every bot as blocked after expiry
+  and rely on history being readable.
+- Deletion must stay available to an expired account, otherwise a user cannot get
+  back under the limit. That is a product rule worth a test.
+
+---
+
+## 2. Currency is INR and the payment provider is Razorpay
+
+**Context.** The PRD prints prices (`299 / month`, `2599 / year`) without a
+currency and without a currency-specific gateway. `packages/contracts` already
+commits to `Currency = 'INR'` and to those amounts, so the decision was pending
+rather than open.
+
+**Decision.** Prices are in Indian rupees: ₹299 per month, ₹2,599 per year.
+Payments, subscriptions, the billing portal and webhooks go through Razorpay.
+Razorpay's hosted checkout means the API never sees card data, which keeps it out
+of PCI scope.
+
+**Consequences for the code.**
+
+- The contract needed no change: `PLAN_CATALOG` already carries
+  `{ amount: 299, currency: 'INR', period: 'month' }` and the yearly equivalent.
+- **Gap (S1, `apps/web`):** `apps/web/scripts/generate-pricing.ts` hard-codes
+  `currency: 'USD'` for every generated plan, and
+  `apps/web/src/content/plans.ts` formats with `Intl.NumberFormat('en-US', {
+  currency: 'USD' })`. The site therefore renders `$299` for a plan the API
+  prices in rupees. Fix: emit the currency in the generator (or read it from the
+  contract catalog) and format with `en-IN` / `INR`. Tracked here so it is not
+  mistaken for a copy tweak.
+- **Gap (S2, `apps/api`):** `apps/api/src/adapters/payment/index.ts` accepts only
+  `provider: 'fake'` and throws on anything else at boot. A real Razorpay adapter
+  (`createPaymentProvider` case `razorpay`) implementing
+  `PaymentProviderPort` — checkout sessions, portal sessions, and
+  `billing-webhook` signature verification — does not exist yet. Until it lands,
+  `H1BOT_PAYMENT_PROVIDER` must stay `fake`; the Razorpay keys are provisioned but
+  unused. The webhook route and the domain billing transitions
+  (`apps/api/src/domain/billing.ts`) are provider-agnostic, so the adapter is
+  additive.
+- Razorpay subscription ids replace the generic `provider_subscription_id`; the
+  webhook must map `subscription.activated|charged|halted|cancelled` onto the
+  existing `BillingEvent` cases. Keep every amount in paise (integer) at the
+  boundary and convert only for display.
+
+---
+
+## 3. One VPS running Docker Compose
+
+**Context.** The control plane is small (accounts, devices, entitlements, billing
+webhooks, download links) and the desktop app does all the heavy work. The
+release workflow already assumes an rsync target for the installers
+(`H1BOT_DOWNLOAD_HOST` / `H1BOT_DOWNLOAD_SSH_KEY`), so the product already expects
+one long-lived host rather than a serverless platform.
+
+**Decision.** One Linux VPS (Ubuntu LTS, ≥4 GB RAM) runs Docker Compose with:
+
+| Service | Image / build | Role |
+|---|---|---|
+| `caddy` | `caddy:2-alpine` | TLS termination (automatic Let's Encrypt), `/api/*` → API, everything else → web |
+| `api` | `deploy/api.Dockerfile` (Bun 1.4.4) | control-plane API on `:8787`, not published to the host |
+| `web` | `deploy/web.Dockerfile` (Bun build, Caddy file server) | the static Vite build of `apps/web` on `:8080` |
+| `postgres` | `postgres:17-alpine` | control-plane database, named volume, no published port |
+| `migrate` | `deploy/api.Dockerfile` (tools profile) | one-shot forward-only migrations |
+
+**Why not the alternatives.** A managed Postgres (Neon) and a static host
+(Cloudflare Pages) add two vendors and two more secret stores for a workload that
+fits in 4 GB; Fly.io machines add per-request cold starts to a control plane the
+desktop app polls. Revisit this when the API needs more than one region or when
+someone other than the release owner has to operate it.
+
+**Consequences.**
+
+- Postgres is a container with a volume, so **backups are our job**:
+  `deploy/backup.sh` runs `pg_dump` in the custom format and prunes by age. Put it
+  on a systemd timer or cron, and copy the dumps off the box — a volume on the
+  same disk is not a backup.
+- The API binds `0.0.0.0:8787` inside the Compose network only. Caddy is the sole
+  published surface (`80`, `443`).
+- `H1BOT_TRUSTED_PROXY_HOPS=1`, because exactly one proxy (Caddy) sits in front of
+  the API. Setting it to `0` silently collapses per-IP rate limiting to the
+  proxy's address; setting it higher lets a caller spoof `X-Forwarded-For`.
+- Downloads (`H1BOT_DOWNLOAD_BASE_URL`) may stay on the existing rsync host or be
+  served by this box; the API only signs URLs and never streams the binaries.
+- TLS, the compose topology and the env list are in `deploy/README.md`. Nothing in
+  `deploy/` contains a real secret; `deploy/.env` is git-ignored.
+
+---
+
+## Open questions this does not answer
+
+Recorded so they are not mistaken for decided:
+
+- Which files the installer serves and from where (`updates.h1bot.app` vs the VPS)
+  — S9's release workflow sets the feed URL; hosting it here is not decided.
+- Whether the Free plan is available before the trial (currently: no — sign-up
+  always starts a trial).
+- Refund/grace period on a failed renewal (Razorpay `halted` handling).
