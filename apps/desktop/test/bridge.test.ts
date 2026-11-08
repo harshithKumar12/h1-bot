@@ -82,10 +82,10 @@ describe('LocalApiClient', () => {
         return jsonResponse({ saved: true })
       },
     })
-    await client.post('/api/secrets', { key: 'model.deepseek.apiKey', value: 'v' })
+    await client.post('/api/secrets', { key: 'model.openai-compatible.apiKey', value: 'v' })
     const headers = calls[0]?.headers as Record<string, string>
     expect(headers['content-type']).toBe('application/json')
-    expect(calls[0]?.body).toBe(JSON.stringify({ key: 'model.deepseek.apiKey', value: 'v' }))
+    expect(calls[0]?.body).toBe(JSON.stringify({ key: 'model.openai-compatible.apiKey', value: 'v' }))
 
     await client.delete('/api/bots/bot_1')
     expect(calls[1]?.body).toBe('{}')
@@ -144,7 +144,7 @@ describe('HttpRuntimePort', () => {
       goal: 'Do it',
       workspaceDir: 'C:\\work',
       permissionLevel: 'read_only',
-      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      model: { provider: 'openai-compatible', model: 'example-model' },
     })
     expect(task.id).toBe('task_1')
     await runtime.transition('task_1', 'running')
@@ -165,18 +165,18 @@ describe('HttpSecretsPort', () => {
     const bodies: unknown[] = []
     const client = new LocalApiClient(TARGET, {
       fetchImpl: async (_url, init) => {
-        if (init.method === 'GET') return jsonResponse(['model.deepseek.apiKey'])
+        if (init.method === 'GET') return jsonResponse(['model.openai-compatible.apiKey'])
         bodies.push(JSON.parse(String(init.body)))
         return jsonResponse({ saved: true })
       },
     })
     const secrets = new HttpSecretsPort(client)
-    await secrets.set('model.deepseek.apiKey', 'sk-secret')
-    expect(await secrets.has('model.deepseek.apiKey')).toBe(true)
-    expect(bodies).toContainEqual({ key: 'model.deepseek.apiKey', value: 'sk-secret' })
-    await expect(secrets.get('model.deepseek.apiKey')).rejects.toBeInstanceOf(LocalApiError)
-    await secrets.delete('model.deepseek.apiKey')
-    expect(bodies).toContainEqual({ key: 'model.deepseek.apiKey' })
+    await secrets.set('model.openai-compatible.apiKey', 'sk-secret')
+    expect(await secrets.has('model.openai-compatible.apiKey')).toBe(true)
+    expect(bodies).toContainEqual({ key: 'model.openai-compatible.apiKey', value: 'sk-secret' })
+    await expect(secrets.get('model.openai-compatible.apiKey')).rejects.toBeInstanceOf(LocalApiError)
+    await secrets.delete('model.openai-compatible.apiKey')
+    expect(bodies).toContainEqual({ key: 'model.openai-compatible.apiKey' })
   })
 })
 
@@ -344,7 +344,7 @@ describe('live desktop wiring', () => {
               unread: 0,
               workspaceDir: 'C:\\work',
               permissionLevel: 'workspace_write',
-              model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+              model: { provider: 'openai-compatible', model: 'example-model' },
               standingInstructions: '',
             },
           ],
@@ -376,10 +376,10 @@ describe('live desktop wiring', () => {
   it('exports the diagnostics bundle without secret values', async () => {
     const client = new LocalApiClient(TARGET, {
       fetchImpl: async () =>
-        jsonResponse({ report: { errors: [] }, bots: [], tasks: [], events: {}, secretNames: ['model.deepseek.apiKey'] }),
+        jsonResponse({ report: { errors: [] }, bots: [], tasks: [], events: {}, secretNames: ['model.openai-compatible.apiKey'] }),
     })
     const backend = new HttpDesktopBackend(client, SERVER_LINKS, () => 0)
-    await expect(backend.exportDiagnostics()).resolves.toMatchObject({ secretNames: ['model.deepseek.apiKey'] })
+    await expect(backend.exportDiagnostics()).resolves.toMatchObject({ secretNames: ['model.openai-compatible.apiKey'] })
   })
 
   it('accepts only loopback injection with a launch token', () => {

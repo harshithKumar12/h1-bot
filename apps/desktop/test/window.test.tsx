@@ -12,7 +12,7 @@ describe('window chrome (D5)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Minimize window' }))
     fireEvent.click(screen.getByRole('button', { name: 'Restore window' }))
 
-    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Sign in with H1bot/ })).toBeInTheDocument()
   })
 
   it('toggles maximize and reports the state', async () => {
@@ -43,7 +43,7 @@ describe('window chrome (D5)', () => {
     expect(screen.getByText('Your bots and task history stay on this computer.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reopen window' }))
-    expect(screen.getByRole('heading', { name: /Sign in to keep/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Sign in to H1bot/ })).toBeInTheDocument()
   })
 
   it('replays the open and close animation from the dev preview control', async () => {

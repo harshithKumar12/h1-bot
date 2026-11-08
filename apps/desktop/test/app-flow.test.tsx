@@ -15,34 +15,31 @@ async function flushPairing(): Promise<void> {
 }
 
 describe('sign-in handoff (D11)', () => {
-  it('moves from browser to email, pairing and the workspace on success', async () => {
-    const deps = await makeDeps()
-    vi.useFakeTimers()
+  it('opens the website sign-in in the browser and waits for the hand-off', async () => {
+    const openExternal = vi.fn()
+    const deps = await makeDeps({ openExternal })
     render(<App deps={deps} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Continue in browser/ }))
-    expect(screen.getByText('Waiting for your browser. This window updates by itself.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with H1bot/ }))
 
-    act(() => {
-      vi.advanceTimersByTime(900)
-    })
-    expect(screen.getByText('Check your inbox and select the link we sent. This page updates by itself.')).toBeInTheDocument()
+    expect(openExternal).toHaveBeenCalledWith('https://h1bot.app/account')
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for your browser.')
+    expect(screen.getByRole('button', { name: /Waiting for browser/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Bots' })).not.toBeInTheDocument()
+  })
 
-    act(() => {
-      vi.advanceTimersByTime(700)
+  it('falls back to the browser-failed state when the hand-off throws', async () => {
+    const deps = await makeDeps({
+      openExternal: () => {
+        throw new Error('no browser')
+      },
     })
-    expect(screen.getByText('Pairing this computer...')).toBeInTheDocument()
+    render(<App deps={deps} />)
 
-    act(() => {
-      vi.advanceTimersByTime(500)
-    })
-    expect(screen.getByRole('button', { name: /You're in/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with H1bot/ }))
 
-    act(() => {
-      vi.advanceTimersByTime(500)
-    })
-    expect(screen.getByRole('complementary', { name: 'Bots' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Conversation with Ledger' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('The browser did not open.')
   })
 
   it('cancels a pending sign-in', async () => {
@@ -50,10 +47,10 @@ describe('sign-in handoff (D11)', () => {
     vi.useFakeTimers()
     render(<App deps={deps} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Continue in browser/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign in with H1bot/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Sign in with H1bot/ })).toBeEnabled()
     act(() => {
       vi.advanceTimersByTime(5000)
     })
@@ -81,7 +78,6 @@ describe('device authorization (D11)', () => {
     expect(screen.getByRole('heading', { name: 'Pair this computer' })).toBeInTheDocument()
     expect(screen.getByLabelText('Pairing code A B C - 2 3 4')).toHaveTextContent('ABC-234')
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for approval in your browser.')
-    expect(screen.getByRole('list', { name: 'Pairing progress' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open the browser page' }))
     expect(handlers.onOpenPage).toHaveBeenCalledTimes(1)
@@ -94,7 +90,7 @@ describe('device authorization (D11)', () => {
   it('waits for the code before offering code actions', () => {
     renderDevice('preparing', null)
 
-    expect(screen.getByRole('status')).toHaveTextContent('Creating a single-use code...')
+    expect(screen.getByRole('status')).toHaveTextContent('Creating a single-use code…')
     expect(screen.getByLabelText('Pairing code pending')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Open the browser page' })).toBeDisabled()
@@ -103,7 +99,7 @@ describe('device authorization (D11)', () => {
   it('opens the workspace once approved', () => {
     const handlers = renderDevice('approved')
 
-    expect(screen.getByRole('status')).toHaveTextContent('This computer is paired. Opening your workspace...')
+    expect(screen.getByRole('status')).toHaveTextContent('This computer is paired. Opening your workspace…')
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }))
     expect(handlers.onOpenWorkspace).toHaveBeenCalledTimes(1)
   })
@@ -130,7 +126,7 @@ describe('device authorization (D11)', () => {
     vi.useFakeTimers()
     render(<App deps={deps} initialScreen="device" />)
 
-    expect(screen.getByRole('status')).toHaveTextContent('Creating a single-use code...')
+    expect(screen.getByRole('status')).toHaveTextContent('Creating a single-use code…')
     await flushPairing()
 
     expect(created).toHaveBeenCalledTimes(1)
@@ -168,7 +164,7 @@ describe('device authorization (D11)', () => {
     await flushPairing()
 
     fireEvent.click(screen.getByRole('button', { name: 'I approved it' }))
-    expect(screen.getByText('This computer is paired. Opening your workspace...')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('This computer is paired. Opening your workspace…')
 
     act(() => {
       vi.advanceTimersByTime(900)

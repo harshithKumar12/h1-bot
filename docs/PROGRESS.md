@@ -7,7 +7,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
-| S3 | Desktop UI and animation | 1 | s3-desktop-ui | done | 2026-11-04 | Renderer UI complete against ports/mocks; D11, G1, G2 and D13 stay unticked pending S9/S4/S7; 69 tests green; PR open, not merged |
+| S3 | Desktop UI and animation | 1 | s3-desktop-v2 | in review | 2026-11-08 | Calm three-pane renderer per `docs/design-desktop.md`: bots rail, thread with task strip, Bot tools pane; live-only boot with a blocking service-error page; neutral model settings; 153 desktop tests green; screenshots in `docs/qa/screens/desktop-v2`; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; PR open; H7 waits on a real-model smoke run, D11/G1/G2/D13 on S9/real-app smoke |
 | S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
@@ -316,6 +316,46 @@ Each session edits only its own row and its own notes block. Status: not started
   **10 files / 69 tests pass**. Vitest runs with `maxWorkers: 2` and a 15 s timeout
   because jsdom environment creation is ~70% of this box's run time; without the cap,
   parallel file workers starve each other into 5 s timeouts.
+
+#### Desktop v2 — calm, minimal renderer (branch `s3-desktop-v2`, 2026-11-08)
+
+- `docs/design-desktop.md` is the new desktop spec: landing palette, flat surfaces,
+  hairline borders, one accent (`#0593c6`), one radius scale (4/8/12) and one type scale
+  (11/13/15/17/22/28). It supersedes `docs/design.md` Part B (glass) for this app and
+  records how the theme differs from the landing page.
+- Layout is three panes with one job each: a 264 px bots rail (wordmark, connection dot,
+  search, New bot, grouped bots, Plugins, profile/sign-out), the thread (bot header with
+  approval chip, task strip with `n of m steps`, approvals, composer) and a 336 px
+  `Bot tools` pane (Browser, Terminal, Files, Integrations, Routines). The old `TopBar`
+  and its status pills are gone; `F6`/`Shift+F6` now cycle the three panes.
+- Every right-pane tab either shows real data or says why it cannot: Terminal renders the
+  selected bot's tool events, Files/Integrations explain that the local runtime has no
+  tree/server-list route yet, and Routines renders the real routine list or the plan lock.
+  Route requests are recorded in `docs/CONTRACT-REQUESTS.md`.
+- Boot is live-only (`src/bridge/live.ts`). `main.tsx` no longer falls back to mocks: with
+  no injected service or a failing one it blocks on `ServiceErrorPage` with Retry and a
+  diagnostics JSON export whose token is redacted. Sample data loads only from
+  `?preview=` in dev, via a dynamic import, so production builds do not contain fixtures.
+- Model settings are neutral: no provider dropdown, no vendor name, no "recommended"
+  model. `DEFAULT_MODEL` is `{ provider: 'openai-compatible', model: '' }` and the UI
+  reads `No model configured`. The endpoint base URL and model name persist in renderer
+  `localStorage` (`lib/model-config.ts`); the API key still goes through `SecretsPort`
+  and is write-only.
+- Sign-in is a single centred card with `Sign in with H1bot`, one status line per state
+  and recovery links. Clicking it opens the account page in the browser and moves to
+  `waiting_for_browser`; the old simulated timer progression is gone.
+- Verified on this machine: `bun run lint`, `bun run typecheck`, `bun run test` (roots
+  green; desktop **19 files / 153 tests**) and `bun run build` (exit 0).
+- Screenshots (Playwright, 1440×900, `?preview=`): `docs/qa/screens/desktop-v2/`
+  `signed-out`, `empty-first-run`, `bot-running`, `approval-needed`, `pane-browser`,
+  `pane-terminal`, `pane-files`, `pane-integrations`, `pane-routines`, `settings`,
+  `service-unreachable`, `expired-plan`.
+- Gaps: the stored endpoint config does not yet reach task payloads — `src/bridge/live.ts`
+  still sends `DEFAULT_MODEL`, and S3 must not edit the bridge. Browser sessions have no
+  renderer route. Device pairing still needs a manual "I approved it" because there is no
+  pairing-status read. Recorded in `docs/CONTRACT-REQUESTS.md` and the README.
+- Checklist: nothing newly ticked. D11 still waits on S9's end-to-end deep link; G1/G2 and
+  D13 still depend on S4/S7 persistence and real-entitlement smoke tests.
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;
   a local ambient declaration covers the driver because registry access was offline).

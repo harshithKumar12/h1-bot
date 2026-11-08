@@ -1,24 +1,36 @@
+import { useState } from 'react'
 import type { Entitlement, Task } from '@h1bot/contracts'
-import {
-  PERMISSION_LABELS,
-  modelLabel,
-  type BotRecord,
-  type LiveStep,
-  type RoutineRecord,
-} from '../../data/types'
-import { formatTime } from '../../lib/format'
-import { Icon } from '../ui/Icon'
-import { Avatar } from '../ui/Avatar'
+import type { BotRecord, RoutineRecord, ToolRow } from '../../data/types'
+import { Icon, type IconName } from '../ui/Icon'
 import { StatusPill } from '../ui/StatusPill'
 
 export interface Props {
   readonly bot: BotRecord | null
   readonly task: Task | null
-  readonly liveSteps: readonly LiveStep[]
+  readonly tools: readonly ToolRow[]
   readonly routines: readonly RoutineRecord[]
   readonly entitlement: Entitlement
   readonly onToggleRoutine: (routineId: string) => void
   readonly onManagePlan: () => void
+}
+
+type TabId = 'browser' | 'terminal' | 'files' | 'integrations' | 'routines'
+
+const TABS: readonly { readonly id: TabId; readonly label: string; readonly icon: IconName }[] = [
+  { id: 'browser', label: 'Browser', icon: 'monitor' },
+  { id: 'terminal', label: 'Terminal', icon: 'command' },
+  { id: 'files', label: 'Files', icon: 'folder' },
+  { id: 'integrations', label: 'Integrations', icon: 'plug' },
+  { id: 'routines', label: 'Routines', icon: 'calendar' },
+]
+
+function Empty({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="tool-empty">
+      <p className="tool-empty__title">{title}</p>
+      <p className="tool-empty__text">{text}</p>
+    </div>
+  )
 }
 
 function RoutineRow({ routine, onToggle }: { routine: RoutineRecord; onToggle: () => void }) {
@@ -26,7 +38,7 @@ function RoutineRow({ routine, onToggle }: { routine: RoutineRecord; onToggle: (
   return (
     <li className="routine">
       <span className={`routine__icon${scheduled ? '' : ' routine__icon--paused'}`} aria-hidden="true">
-        <Icon name={scheduled ? 'calendar' : 'pause'} size={15} />
+        <Icon name={scheduled ? 'calendar' : 'pause'} size={14} />
       </span>
       <span className="routine__text">
         <span className="routine__name">{routine.name}</span>
@@ -40,151 +52,179 @@ function RoutineRow({ routine, onToggle }: { routine: RoutineRecord; onToggle: (
         aria-label={`${scheduled ? 'Pause' : 'Resume'} ${routine.name}`}
         onClick={onToggle}
       >
-        <Icon name={scheduled ? 'pause' : 'play'} size={15} />
+        <Icon name={scheduled ? 'pause' : 'play'} size={14} />
       </button>
     </li>
   )
 }
 
-export function SidePanel({
-  bot,
-  task,
-  liveSteps,
-  routines,
-  entitlement,
-  onToggleRoutine,
-  onManagePlan,
-}: Props) {
-  const done = liveSteps.filter((step) => step.done).length
-  const active = task !== null && task.state !== 'done' && task.state !== 'cancelled'
+/**
+ * Right pane: the bot's environment, not a second dashboard. Every tab shows
+ * only what the runtime actually reports; a tab with no data source says so
+ * instead of inventing a preview.
+ */
+export function SidePanel({ bot, task, tools, routines, entitlement, onToggleRoutine, onManagePlan }: Props) {
+  const [tab, setTab] = useState<TabId>('browser')
   const scheduled = routines.filter((routine) => routine.state === 'scheduled')
   const paused = routines.filter((routine) => routine.state === 'paused')
 
+  if (bot === null) {
+    return (
+      <aside className="pane tool-pane" aria-label="Bot tools" tabIndex={-1} data-region="side">
+        <div className="tab-panel">
+          <Empty title="No bot selected" text="Select a bot to see its browser, terminal, files and routines." />
+        </div>
+      </aside>
+    )
+  }
+
+  const move = (delta: number): void => {
+    const index = TABS.findIndex((entry) => entry.id === tab)
+    const next = TABS[(index + delta + TABS.length) % TABS.length]
+    if (next !== undefined) setTab(next.id)
+  }
+
   return (
-    <aside className="pane side" aria-label="Live view and routines" tabIndex={-1} data-region="side">
-      <div className="side__scroll">
-        {bot === null ? (
-          <p className="side__empty">Select a bot to see its live view and routines.</p>
-        ) : (
-          <>
-            <section className="side__section" aria-labelledby="side-bot">
-              <div className="side__bot">
-                <Avatar name={bot.name} initials={bot.initials} tint={bot.tint} />
-                <div>
-                  <h2 id="side-bot" className="side__bot-name">
-                    {bot.name}
-                  </h2>
-                  <StatusPill status={task?.state ?? bot.status} />
-                </div>
-              </div>
-              <dl className="facts">
-                <div>
-                  <dt>Model</dt>
-                  <dd>{modelLabel(bot.model)}</dd>
-                </div>
-                <div>
-                  <dt>Permission</dt>
-                  <dd>{PERMISSION_LABELS[bot.permissionLevel]}</dd>
-                </div>
-                <div>
-                  <dt>Workspace</dt>
-                  <dd className="mono" title={bot.workspaceDir}>
-                    {bot.workspaceDir}
-                  </dd>
-                </div>
-              </dl>
-            </section>
+    <aside className="pane tool-pane" aria-label="Bot tools" tabIndex={-1} data-region="side">
+      <div className="tool-pane__head">
+        <div className="tool-pane__titles">
+          <span className="tool-pane__name">{bot.name}</span>
+          <span className="tool-pane__meta">Run environment</span>
+        </div>
+        <span className="tool-pane__spacer" />
+        <StatusPill status={task?.state ?? bot.status} />
+      </div>
 
-            <section className="side__section" aria-labelledby="live-title">
-              <header className="section-head">
-                <h3 id="live-title">{active ? 'Live view' : 'Last task'}</h3>
-                {task === null ? null : <StatusPill status={task.state} />}
-              </header>
+      <div
+        className="tabs"
+        role="tablist"
+        aria-label="Bot tools"
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+          event.preventDefault()
+          move(event.key === 'ArrowRight' ? 1 : -1)
+        }}
+      >
+        {TABS.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            role="tab"
+            id={`tab-${entry.id}`}
+            aria-selected={tab === entry.id}
+            aria-controls={`panel-${entry.id}`}
+            tabIndex={tab === entry.id ? 0 : -1}
+            className={`tab${tab === entry.id ? ' tab--active' : ''}`}
+            onClick={() => setTab(entry.id)}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
 
-              {task === null ? (
-                <p className="side__empty">No task is running for this bot. Start one from the composer.</p>
-              ) : (
+      <div className="tab-panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        {tab === 'browser' ? (
+          <Empty
+            title="No browser session yet"
+            text="When a task opens a page, the live session appears here. Nothing is recorded until then."
+          />
+        ) : null}
+
+        {tab === 'terminal' ? (
+          tools.length === 0 ? (
+            <Empty
+              title="No terminal output yet."
+              text="Tool output appears here as the task runs: the command, its result and how long it took."
+            />
+          ) : (
+            <div className="terminal">
+              {tools.map((tool) => (
+                <div key={tool.id} className="terminal__row">
+                  <span className="terminal__name">{tool.name}</span>
+                  <span className="terminal__summary">
+                    {tool.summary}
+                    {tool.durationMs === undefined ? '' : ` · ${(tool.durationMs / 1000).toFixed(1)}s`}
+                  </span>
+                  {tool.detail.trim() === '' ? null : (
+                    <pre className="code">
+                      <code>{tool.detail}</code>
+                    </pre>
+                  )}
+                </div>
+              ))}
+            </div>
+          )
+        ) : null}
+
+        {tab === 'files' ? (
+          <div className="tool-empty">
+            <p className="tool-empty__title">Workspace files are not available yet</p>
+            <p className="tool-empty__text">
+              The local runtime does not report workspace files yet, so this tab stays empty rather than guessing.
+            </p>
+            <p className="tool-empty__text">
+              Workspace: <span className="mono">{bot.workspaceDir}</span>
+            </p>
+          </div>
+        ) : null}
+
+        {tab === 'integrations' ? (
+          !entitlement.features.integrations ? (
+            <div className="locked-card">
+              <Icon name="lock" size={16} />
+              <p>Integrations need a paid plan. Connected servers stay here until you upgrade.</p>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={onManagePlan}>
+                Manage plan
+                <Icon name="external" size={13} />
+              </button>
+            </div>
+          ) : (
+            <div className="tool-empty">
+              <p className="tool-empty__title">No integrations configured</p>
+              <p className="tool-empty__text">
+                The local runtime does not report connected servers yet, so this tab stays empty rather than guessing.
+              </p>
+            </div>
+          )
+        ) : null}
+
+        {tab === 'routines' ? (
+          !entitlement.features.automation ? (
+            <div className="locked-card">
+              <Icon name="lock" size={16} />
+              <p>Routines need a paid plan. Saved routines stay here until you upgrade.</p>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={onManagePlan}>
+                Manage plan
+                <Icon name="external" size={13} />
+              </button>
+            </div>
+          ) : routines.length === 0 ? (
+            <Empty title="No routines for this bot yet." text="Routines run a goal on a schedule. None are set up for this bot." />
+          ) : (
+            <>
+              {scheduled.length === 0 ? null : (
                 <>
-                  <p className="side__goal">{task.goal}</p>
-                  <div className="progress-row">
-                    <span>
-                      {done} of {liveSteps.length} steps
-                    </span>
-                    <progress value={done} max={Math.max(liveSteps.length, 1)} aria-label="Task progress" />
-                  </div>
-                  <ol className="todo">
-                    {liveSteps.map((step) => (
-                      <li key={step.id} className={`todo__item${step.done ? ' todo__item--done' : ''}`}>
-                        <span className="todo__marker" aria-hidden="true">
-                          {step.done ? <Icon name="check" size={12} /> : null}
-                        </span>
-                        <span>{step.label}</span>
-                        <span className="visually-hidden">{step.done ? 'done' : 'not done yet'}</span>
-                      </li>
+                  <h4 className="side__subhead">Scheduled</h4>
+                  <ul className="routines">
+                    {scheduled.map((routine) => (
+                      <RoutineRow key={routine.id} routine={routine} onToggle={() => onToggleRoutine(routine.id)} />
                     ))}
-                  </ol>
-                  <dl className="facts facts--tight">
-                    <div>
-                      <dt>Attempt</dt>
-                      <dd>
-                        {task.attempts} of {task.maxAttempts}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Last saved</dt>
-                      <dd>{task.lastCheckpointId === undefined ? 'No checkpoint yet' : formatTime(task.updatedAt)}</dd>
-                    </div>
-                  </dl>
+                  </ul>
                 </>
               )}
-            </section>
-
-            <section className="side__section" aria-labelledby="routines-title">
-              <header className="section-head">
-                <h3 id="routines-title">Routines</h3>
-                <span className="section-head__meta">
-                  {scheduled.length} scheduled · {paused.length} paused
-                </span>
-              </header>
-
-              {!entitlement.features.automation ? (
-                <div className="locked-card">
-                  <Icon name="lock" size={18} />
-                  <p>Routines need a paid plan. Saved routines stay here until you upgrade.</p>
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={onManagePlan}>
-                    Manage plan
-                    <Icon name="external" size={13} />
-                  </button>
-                </div>
-              ) : routines.length === 0 ? (
-                <p className="side__empty">No routines for this bot yet.</p>
-              ) : (
+              {paused.length === 0 ? null : (
                 <>
-                  {scheduled.length === 0 ? null : (
-                    <>
-                      <h4 className="side__subhead">Scheduled</h4>
-                      <ul className="routines">
-                        {scheduled.map((routine) => (
-                          <RoutineRow key={routine.id} routine={routine} onToggle={() => onToggleRoutine(routine.id)} />
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {paused.length === 0 ? null : (
-                    <>
-                      <h4 className="side__subhead">Paused</h4>
-                      <ul className="routines">
-                        {paused.map((routine) => (
-                          <RoutineRow key={routine.id} routine={routine} onToggle={() => onToggleRoutine(routine.id)} />
-                        ))}
-                      </ul>
-                    </>
-                  )}
+                  <h4 className="side__subhead">Paused</h4>
+                  <ul className="routines">
+                    {paused.map((routine) => (
+                      <RoutineRow key={routine.id} routine={routine} onToggle={() => onToggleRoutine(routine.id)} />
+                    ))}
+                  </ul>
                 </>
               )}
-            </section>
-          </>
-        )}
+            </>
+          )
+        ) : null}
       </div>
     </aside>
   )

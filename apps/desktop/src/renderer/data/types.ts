@@ -185,9 +185,14 @@ export interface DesktopDeps {
   openExternal: (url: string) => void
 }
 
+/**
+ * Neutral model reference. H1bot ships with no provider brand and no default
+ * model: the user points an endpoint at their own key in Settings. An empty
+ * `model` means nothing is configured yet.
+ */
 export const DEFAULT_MODEL: ModelRef = {
-  provider: 'deepseek',
-  model: 'deepseek-v4.1-flash',
+  provider: 'openai-compatible',
+  model: '',
 }
 
 export const PERMISSION_LABELS: Readonly<Record<PermissionLevel, string>> = {
@@ -196,8 +201,8 @@ export const PERMISSION_LABELS: Readonly<Record<PermissionLevel, string>> = {
   restricted_shell: 'Restricted shell',
 }
 
+/** Display label for a model reference. Never invents a model name. */
 export function modelLabel(model: ModelRef): string {
-  const provider = model.provider === 'deepseek' ? 'DeepSeek' : model.provider
-  const name = model.model === 'deepseek-v4.1-flash' ? 'V4.1 Flash' : model.model
-  return `${provider} ${name}`
+  const name = model.model.trim()
+  return name === '' ? 'No model configured' : name
 }

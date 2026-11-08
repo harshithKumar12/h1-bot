@@ -6,18 +6,17 @@ import { previewEntitlement } from '../src/renderer/data/mock-workspace'
 const HOUR = 3_600_000
 
 describe('plans, trial and expiry (D13)', () => {
-  it('shows the plan name for a paid account', async () => {
+  it('shows the plan line for a paid account', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    expect(screen.getByText('Monthly plan')).toBeInTheDocument()
+    expect(screen.getByText(/Monthly · renews/)).toBeInTheDocument()
   })
 
-  it('shows the remaining trial days', async () => {
+  it('shows when the trial ends', async () => {
     const deps = await makeDeps({ entitlement: previewEntitlement('trial', NOW) })
     renderWorkspace(deps)
 
-    expect(screen.getByText('5 days left')).toBeInTheDocument()
     expect(screen.getByText(/Trial ends/)).toBeInTheDocument()
   })
 
@@ -58,7 +57,7 @@ describe('plans, trial and expiry (D13)', () => {
 
     expect(screen.getByText("You're offline.")).toBeInTheDocument()
     expect(screen.getByText(/H1Bot works until .* then needs to reconnect\./)).toBeInTheDocument()
-    expect(screen.getByText('This PC: offline')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Local runtime offline' })).toBeInTheDocument()
   })
 
   it('asks for a reconnect once the lease has expired', async () => {
@@ -75,9 +74,12 @@ describe('plans, trial and expiry (D13)', () => {
     const deps = await makeDeps({ entitlement: previewEntitlement('free', NOW) })
     renderWorkspace(deps)
 
-    fireEvent.click(screen.getByRole('button', { name: /^Plugins/ }))
-    const dialog = screen.getByRole('dialog', { name: 'Plugins' })
-    expect(within(dialog).getByText('Integrations need a paid plan.')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: /Manage plan/ })).toBeInTheDocument()
+    const side = screen.getByRole('complementary', { name: 'Bot tools' })
+    fireEvent.click(within(side).getByRole('tab', { name: 'Routines' }))
+    expect(within(side).getByText(/Routines need a paid plan/)).toBeInTheDocument()
+    expect(within(side).getByRole('button', { name: /Manage plan/ })).toBeInTheDocument()
+
+    fireEvent.click(within(side).getByRole('tab', { name: 'Integrations' }))
+    expect(within(side).getByText(/Integrations need a paid plan/)).toBeInTheDocument()
   })
 })

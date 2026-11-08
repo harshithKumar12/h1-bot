@@ -124,7 +124,7 @@ export function Composer({ bot, locked, lockedReason, onSend, onOpenSettings }: 
             type="button"
             className="chip chip--interactive chip--sm"
             onClick={onOpenSettings}
-            title="Model provider and key"
+            title="Model endpoint and key"
           >
             <Icon name="key" size={14} />
             {modelLabel(bot.model)}
