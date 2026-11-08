@@ -1,7 +1,10 @@
+import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-export default defineConfig({
+const nodeCryptoShim = fileURLToPath(new URL('./src/renderer/dev/node-crypto.ts', import.meta.url))
+
+export default defineConfig(({ command, mode }) => ({
   plugins: [react()],
   // The packaged app loads the renderer from disk, so assets must be relative.
   base: './',
@@ -9,6 +12,12 @@ export default defineConfig({
     outDir: 'dist/renderer',
     emptyOutDir: true,
   },
+  // `?preview=` fixtures are loaded by a plain browser in development. The
+  // contracts mocks import `node:crypto`, which only the dev server remaps.
+  resolve:
+    command === 'serve' && mode !== 'test'
+      ? { alias: [{ find: /^node:crypto$/, replacement: nodeCryptoShim }] }
+      : undefined,
   server: {
     port: 5273,
     strictPort: true,
@@ -26,4 +35,4 @@ export default defineConfig({
     testTimeout: 15000,
     hookTimeout: 15000,
   },
-})
+}))

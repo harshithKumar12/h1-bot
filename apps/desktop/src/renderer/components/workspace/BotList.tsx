@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { AccountRecord, BotRecord } from '../../data/types'
 import { relativeTime } from '../../lib/format'
+import type { WindowControls } from '../window/WindowShell'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
+import { Logo } from '../ui/Logo'
+import { TrafficLights } from '../ui/TrafficLights'
 
 export interface Props {
   readonly bots: readonly BotRecord[]
@@ -13,11 +16,13 @@ export interface Props {
   readonly botsUsed: number
   readonly botLimit: number
   readonly pluginsCount: number
+  readonly online: boolean
   readonly locked: boolean
   readonly lockedReason: string | null
   readonly profileOpen: boolean
   readonly menuBotId: string | null
   readonly now: number
+  readonly controls: WindowControls
   readonly onSelect: (botId: string) => void
   readonly onNewBot: () => void
   readonly onOpenPlugins: () => void
@@ -36,6 +41,11 @@ interface Group {
   readonly bots: readonly BotRecord[]
 }
 
+/**
+ * Left rail: window controls, wordmark, search, one primary action, then bots
+ * grouped by what they need from you. Plan and account live in the profile
+ * menu at the bottom, never in a top bar.
+ */
 export function BotList(props: Props) {
   const [query, setQuery] = useState('')
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
@@ -68,20 +78,25 @@ export function BotList(props: Props) {
   ].filter((group) => group.bots.length > 0)
 
   return (
-    <aside className="pane bots" aria-label="Bots" tabIndex={-1} data-region="bots">
-      <div className="bots__head">
-        <button
-          type="button"
-          className="btn btn--white btn--wide btn--sm"
-          onClick={props.onNewBot}
-          disabled={props.locked}
-          title={props.locked ? (props.lockedReason ?? undefined) : 'New bot (Ctrl+N opens a task)'}
-        >
-          <Icon name="plus" size={16} />
-          New bot
-        </button>
+    <aside className="pane rail" aria-label="Bots" tabIndex={-1} data-region="bots">
+      <div className="rail__head">
+        <TrafficLights controls={props.controls} />
+        <span className="rail__head-spacer" />
+        <span
+          className={`conn-dot${props.online ? '' : ' conn-dot--off'}`}
+          role="img"
+          aria-label={props.online ? 'Local runtime connected' : 'Local runtime offline'}
+          title={props.online ? 'Local runtime connected' : 'Local runtime offline'}
+        />
+      </div>
+
+      <div className="rail__logo">
+        <Logo />
+      </div>
+
+      <div className="rail__controls">
         <div className="search">
-          <Icon name="search" size={16} />
+          <Icon name="search" size={15} />
           <input
             type="search"
             value={query}
@@ -91,15 +106,27 @@ export function BotList(props: Props) {
           />
           {query === '' ? null : (
             <button type="button" className="icon-btn icon-btn--tiny" aria-label="Clear search" onClick={() => setQuery('')}>
-              <Icon name="close" size={13} />
+              <Icon name="close" size={12} />
             </button>
           )}
         </div>
+        <button
+          type="button"
+          className="btn btn--primary btn--wide btn--sm"
+          onClick={props.onNewBot}
+          disabled={props.locked}
+          title={props.locked ? (props.lockedReason ?? undefined) : 'New bot'}
+        >
+          <Icon name="plus" size={15} />
+          New bot
+        </button>
       </div>
 
-      <div className="bots__scroll">
+      <div className="rail__scroll">
         {groups.length === 0 ? (
-          <p className="bots__empty">{normalised === '' ? 'No bots yet. Create your first bot.' : 'No bots match your search.'}</p>
+          <p className="bots__empty">
+            {normalised === '' ? 'No bots yet. Create your first bot.' : 'No bots match your search.'}
+          </p>
         ) : null}
 
         {groups.map((group) => (
@@ -111,6 +138,7 @@ export function BotList(props: Props) {
             <ul className="bots__list">
               {group.bots.map((bot) => {
                 const pending = props.pendingByBot[bot.id] ?? 0
+                const approvalLabel = `${pending} approval${pending === 1 ? '' : 's'} needed`
                 const selected = bot.id === props.selectedId
                 return (
                   <li key={bot.id} className="bot-row-wrap">
@@ -120,12 +148,13 @@ export function BotList(props: Props) {
                         className="bot-row__main"
                         onClick={() => props.onSelect(bot.id)}
                         aria-current={selected ? 'page' : undefined}
-                        aria-label={`${bot.name}. ${pending > 0 ? 'Needs you. ' : ''}${bot.lastActivity}. ${relativeTime(bot.lastActivityAt, props.now)}${bot.unread > 0 ? `, ${bot.unread} unread` : ''}`}
+                        aria-label={`${bot.name}. ${pending > 0 ? `${approvalLabel}. ` : ''}${bot.lastActivity}. ${relativeTime(bot.lastActivityAt, props.now)}${bot.unread > 0 ? `, ${bot.unread} unread` : ''}`}
                       >
                         <Avatar
                           name={bot.name}
                           initials={bot.initials}
                           tint={bot.tint}
+                          size="sm"
                           live={bot.unread > 0}
                         />
                         <span className="bot-row__text">
@@ -134,7 +163,11 @@ export function BotList(props: Props) {
                         </span>
                         <span className="bot-row__meta">
                           <span className="bot-row__time">{relativeTime(bot.lastActivityAt, props.now)}</span>
-                          {bot.unread > 0 ? <span className="unread-dot" aria-hidden="true" /> : null}
+                          {pending > 0 ? (
+                            <span className="bot-row__badge" aria-label={approvalLabel}>
+                              {pending}
+                            </span>
+                          ) : null}
                         </span>
                       </button>
                       <button
@@ -144,18 +177,18 @@ export function BotList(props: Props) {
                         aria-expanded={props.menuBotId === bot.id}
                         onClick={() => props.onOpenMenu(bot.id)}
                       >
-                        <Icon name="more" size={16} />
+                        <Icon name="more" size={15} />
                       </button>
                     </div>
 
                     {props.menuBotId === bot.id ? (
                       <div className="row-menu" role="menu" aria-label={`${bot.name} actions`} data-keep-overlay="true">
                         <button type="button" role="menuitem" className="row-menu__item" onClick={() => props.onEditBot(bot)}>
-                          <Icon name="pencil" size={15} />
+                          <Icon name="pencil" size={14} />
                           Edit bot
                         </button>
                         <button type="button" role="menuitem" className="row-menu__item" onClick={() => props.onDeleteBot(bot)}>
-                          <Icon name="trash" size={15} />
+                          <Icon name="trash" size={14} />
                           Delete bot
                         </button>
                       </div>
@@ -168,9 +201,9 @@ export function BotList(props: Props) {
         ))}
       </div>
 
-      <div className="bots__foot">
+      <div className="rail__foot">
         <button type="button" className="nav-entry" onClick={props.onOpenPlugins}>
-          <Icon name="plug" size={17} />
+          <Icon name="plug" size={16} />
           <span>Plugins</span>
           <span className="nav-entry__count">{props.pluginsCount}</span>
         </button>
@@ -188,7 +221,7 @@ export function BotList(props: Props) {
               <span className="profile__email">{props.account.email}</span>
               <span className="profile__plan">{props.planDetail}</span>
             </span>
-            <Icon name="chevron-down" size={15} />
+            <Icon name="chevron-down" size={14} />
           </button>
 
           {props.profileOpen ? (
@@ -211,11 +244,11 @@ export function BotList(props: Props) {
               </p>
               <div className="profile-pop__actions">
                 <button type="button" className="row-menu__item" onClick={props.onManagePlan}>
-                  <Icon name="external" size={15} />
+                  <Icon name="external" size={14} />
                   Manage plan
                 </button>
                 <button type="button" className="row-menu__item" onClick={props.onManageComputers}>
-                  <Icon name="monitor" size={15} />
+                  <Icon name="monitor" size={14} />
                   Manage computers
                 </button>
               </div>
@@ -233,7 +266,7 @@ export function BotList(props: Props) {
                 </div>
               ) : (
                 <button type="button" className="row-menu__item" onClick={() => setConfirmingSignOut(true)}>
-                  <Icon name="lock" size={15} />
+                  <Icon name="lock" size={14} />
                   Sign out
                 </button>
               )}

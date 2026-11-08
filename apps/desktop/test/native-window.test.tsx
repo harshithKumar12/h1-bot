@@ -208,6 +208,6 @@ describe('browser deep-link hand-off in the app (K3)', () => {
 
     act(() => fake.emitDeepLink({ kind: 'auth', code: 'ABCD1234', state: null }))
 
-    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Sign in with H1bot/ })).toBeInTheDocument()
   })
 })

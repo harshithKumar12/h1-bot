@@ -154,9 +154,9 @@ describe('tasks and standing instructions (G2)', () => {
       )
     })
     expect(
-      await within(screen.getByRole('region', { name: 'Conversation with Iris' })).findByText(
+      await within(screen.getByRole('region', { name: 'Conversation with Iris' })).findAllByText(
         'Draft the weekly summary',
       ),
-    ).toBeInTheDocument()
+    ).not.toHaveLength(0)
   })
 })

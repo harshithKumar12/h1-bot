@@ -3,6 +3,7 @@ import { SECRET_KEYS, type Entitlement, type PermissionLevel, type SecretsPort }
 import type { AccountRecord } from '../../data/types'
 import { PERMISSION_LABELS } from '../../data/types'
 import { planLine } from '../../lib/plan'
+import { readModelConfig, writeModelConfig } from '../../lib/model-config'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 
@@ -24,8 +25,8 @@ export interface Props {
   readonly onClose: () => void
 }
 
-const PROVIDER = 'deepseek'
-const PROVIDER_LABEL = 'DeepSeek V4.1 Flash'
+/** The one endpoint shape the renderer knows: OpenAI-compatible, user supplied. */
+const PROVIDER = 'openai-compatible'
 
 export function SettingsDialog({
   secrets,
@@ -44,15 +45,22 @@ export function SettingsDialog({
   onToast,
   onClose,
 }: Props) {
+  const [config, setConfig] = useState(readModelConfig)
   const [keyValue, setKeyValue] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [savingKey, setSavingKey] = useState(false)
   const [testMessage, setTestMessage] = useState<string | null>(null)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
+
+  const saveEndpoint = (): void => {
+    writeModelConfig({ baseUrl: config.baseUrl.trim(), model: config.model.trim() })
+    setTestMessage(null)
+    onToast('Endpoint saved')
+  }
 
   const saveKey = async (): Promise<void> => {
     const value = keyValue.trim()
     if (value === '') return
-    setSaving(true)
+    setSavingKey(true)
     try {
       await secrets.set(SECRET_KEYS.modelApiKey(PROVIDER), value)
       setKeyValue('')
@@ -62,8 +70,24 @@ export function SettingsDialog({
     } catch {
       onToast('Could not save the key. Try again.', 'error')
     } finally {
-      setSaving(false)
+      setSavingKey(false)
     }
+  }
+
+  const testConnection = (): void => {
+    if (config.baseUrl.trim() === '') {
+      setTestMessage('Add the endpoint base URL first.')
+      return
+    }
+    if (config.model.trim() === '') {
+      setTestMessage('Add the model name first.')
+      return
+    }
+    if (hasKey !== true && keyValue.trim() === '') {
+      setTestMessage('Add a key first.')
+      return
+    }
+    setTestMessage('Configuration is complete. The key is tested when a task runs; it cannot be read back here.')
   }
 
   return (
@@ -81,30 +105,51 @@ export function SettingsDialog({
       <div className="settings">
         <section className="settings__section" aria-labelledby="settings-model">
           <h3 id="settings-model" className="settings__title">
-            Model key
+            Model endpoint
           </h3>
           <p className="settings__text">
-            H1Bot uses your own model key and never sends it to the account server. Keys are stored in the system
-            credential store (Windows Credential Manager or macOS Keychain), never in task history or logs.
+            H1bot talks to one OpenAI-compatible endpoint that you choose. The key stays on this computer, in the
+            system credential store (Windows Credential Manager or macOS Keychain), never in task history or logs.
           </p>
 
-          <div className="field-row">
+          <div className="form">
             <label className="field">
-              <span className="field__label">Provider</span>
-              <select value={PROVIDER} disabled aria-label="Model provider">
-                <option value={PROVIDER}>{PROVIDER_LABEL}</option>
-              </select>
+              <span className="field__label">Base URL</span>
+              <input
+                type="text"
+                value={config.baseUrl}
+                onChange={(event) => setConfig((current) => ({ ...current, baseUrl: event.target.value }))}
+                placeholder="https://your-endpoint.example/v1"
+                spellCheck={false}
+                autoComplete="off"
+              />
             </label>
+            <div className="field-row">
+              <label className="field field--grow">
+                <span className="field__label">Model name</span>
+                <input
+                  type="text"
+                  value={config.model}
+                  onChange={(event) => setConfig((current) => ({ ...current, model: event.target.value }))}
+                  placeholder="The model this endpoint serves"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+              <button type="button" className="btn btn--ghost" onClick={saveEndpoint}>
+                Save endpoint
+              </button>
+            </div>
           </div>
 
           <div className="field-row">
             <label className="field field--grow">
-              <span className="field__label">{hasKey === true ? 'Replace model key' : 'Model key'}</span>
+              <span className="field__label">{hasKey === true ? 'Replace API key' : 'API key'}</span>
               <input
                 type="password"
                 value={keyValue}
                 onChange={(event) => setKeyValue(event.target.value)}
-                placeholder={hasKey === true ? 'A key is saved. Enter a new key to replace it.' : 'Paste your model key'}
+                placeholder={hasKey === true ? 'A key is saved. Enter a new key to replace it.' : 'Paste your API key'}
                 autoComplete="new-password"
                 spellCheck={false}
                 aria-describedby="key-state"
@@ -113,32 +158,22 @@ export function SettingsDialog({
             </label>
             <button
               type="button"
-              className="btn btn--white settings__inline-btn"
+              className="btn btn--primary settings__inline-btn"
               onClick={() => void saveKey()}
-              disabled={saving || keyValue.trim() === ''}
+              disabled={savingKey || keyValue.trim() === ''}
             >
-              {saving ? 'Saving...' : hasKey === true ? 'Replace key' : 'Save key'}
+              {savingKey ? 'Saving...' : hasKey === true ? 'Replace key' : 'Save key'}
             </button>
           </div>
 
           <p id="key-state" className="settings__status" role="status">
             {hasKey === true
-              ? 'A key is saved for this provider. It is not shown, and this app cannot read it back.'
+              ? 'A key is saved. It is not shown, and this app cannot read it back.'
               : 'No key is saved yet. Add one to run tasks.'}
           </p>
 
           <div className="settings__row">
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() =>
-                setTestMessage(
-                  hasKey === true || keyValue.trim() !== ''
-                    ? 'The key is stored. The connection is tested when a task runs.'
-                    : 'Add a key first. The connection is tested when a task runs.',
-                )
-              }
-            >
+            <button type="button" className="btn btn--ghost btn--sm" onClick={testConnection}>
               <Icon name="refresh" size={14} />
               Test connection
             </button>

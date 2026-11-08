@@ -92,7 +92,7 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
           <Logo size="md" />
           <h1 className="closed-card__title">{title} is closed</h1>
           <p className="closed-card__text">Your bots and task history stay on this computer.</p>
-          <button type="button" className="btn btn--white" onClick={reopen}>
+          <button type="button" className="btn btn--primary" onClick={reopen}>
             Reopen window
           </button>
         </div>
@@ -130,7 +130,7 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
       >
         <div className="window__content">{children(controls)}</div>
         {minimized ? (
-          <button type="button" className="window__restore btn btn--white" onClick={controls.restore}>
+          <button type="button" className="window__restore btn btn--primary" onClick={controls.restore}>
             <Icon name="maximize" size={16} />
             Restore window
           </button>

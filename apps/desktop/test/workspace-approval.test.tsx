@@ -48,13 +48,17 @@ describe('approval prompts (D14)', () => {
     expect(await screen.findByText('Rejected')).toBeInTheDocument()
   })
 
-  it('counts pending approvals in the top bar and jumps to the bot', async () => {
+  it('counts pending approvals on the bot row and in the thread header', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const badge = screen.getByRole('button', { name: '1 approval waiting' })
-    fireEvent.click(badge)
+    const bots = screen.getByRole('complementary', { name: 'Bots' })
+    expect(within(bots).getByLabelText('1 approval needed')).toBeInTheDocument()
 
-    expect(screen.getByRole('region', { name: 'Conversation with Ledger' })).toBeInTheDocument()
+    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
+    const chip = within(thread).getByRole('button', { name: '1 approval needed' })
+    fireEvent.click(chip)
+
+    expect(within(thread).getByRole('region', { name: 'Approval needed' })).toBeInTheDocument()
   })
 })

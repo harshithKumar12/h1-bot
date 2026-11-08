@@ -11,14 +11,13 @@ import type {
 import { DEFAULT_MODEL, modelLabel } from '../../data/types'
 import { useRuntimeTask } from '../../data/runtime-hooks'
 import { initialsOf, uid } from '../../lib/format'
-import { buildBanners, isLocked, lockedReason as lockedReasonFor, planChip, planLine } from '../../lib/plan'
+import { buildBanners, isLocked, lockedReason as lockedReasonFor, planLine } from '../../lib/plan'
 import { useGlobalShortcuts } from '../../lib/shortcuts'
 import { LINKS } from '../../config/links'
 import type { WindowControls } from '../window/WindowShell'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 import { ToastStack, type ToastItem } from '../ui/ToastStack'
-import { TopBar } from './TopBar'
 import { BotList } from './BotList'
 import { Thread } from './Thread'
 import { SidePanel } from './SidePanel'
@@ -99,7 +98,6 @@ export function Workspace({
     }
     return counts
   }, [threads])
-  const approvalCount = Object.values(pendingByBot).reduce((total, count) => total + count, 0)
 
   const pushToast = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
     setToasts((current) => [...current, { id: uid('toast'), message, tone }])
@@ -192,7 +190,7 @@ export function Workspace({
 
   const cycleRegions = (backwards: boolean): void => {
     if (overlay !== null) return
-    const regions = ['topbar', 'bots', 'thread', 'side']
+    const regions = ['bots', 'thread', 'side']
       .map((name) => document.querySelector<HTMLElement>(`[data-region="${name}"]`))
       .filter((element): element is HTMLElement => element !== null)
     if (regions.length === 0) return
@@ -514,135 +512,122 @@ export function Workspace({
     },
   ]
 
-  const openApprovals = (): void => {
-    const first = bots.find((bot) => (pendingByBot[bot.id] ?? 0) > 0)
-    if (first !== undefined) selectBot(first.id)
-  }
+  const selectedPending = selected === null ? 0 : (pendingByBot[selected.id] ?? 0)
 
   return (
     <div className="workspace">
-      <TopBar
+      <BotList
+        bots={bots}
+        selectedId={selectedId}
+        pendingByBot={pendingByBot}
+        account={deps.account}
+        planDetail={planLine(entitlement, now)}
+        botsUsed={bots.length}
+        botLimit={entitlement.botLimit}
+        pluginsCount={deps.plugins.length}
         online={connectivity.online}
-        modelConnected={hasKey}
-        planText={planChip(entitlement, now)}
-        planTitle={planLine(entitlement, now)}
-        approvalCount={approvalCount}
-        onOpenApprovals={openApprovals}
-        onOpenCommand={() => setOverlay({ kind: 'palette' })}
-        onOpenSettings={() => setOverlay({ kind: 'settings' })}
-        onGoHome={() => {
-          setOverlay(null)
-          if (selected === null && bots[0] !== undefined) setSelectedId(bots[0].id)
-          document.querySelector<HTMLElement>('[data-region="thread"]')?.focus()
-        }}
+        locked={locked}
+        lockedReason={lockedReason}
+        profileOpen={overlay?.kind === 'profile'}
+        menuBotId={overlay?.kind === 'menu' ? overlay.botId : null}
+        now={now}
         controls={windowControls}
+        onSelect={selectBot}
+        onNewBot={() => setOverlay({ kind: 'bot' })}
+        onOpenPlugins={() => setOverlay({ kind: 'plugins' })}
+        onToggleProfile={() =>
+          setOverlay((current) => (current?.kind === 'profile' ? null : { kind: 'profile' }))
+        }
+        onOpenMenu={(botId) =>
+          setOverlay((current) =>
+            current?.kind === 'menu' && current.botId === botId ? null : { kind: 'menu', botId },
+          )
+        }
+        onEditBot={(bot) => setOverlay({ kind: 'bot', bot })}
+        onDeleteBot={(bot) => setOverlay({ kind: 'delete', bot })}
+        onManagePlan={managePlan}
+        onManageComputers={manageComputers}
+        onSignOut={handleSignOut}
       />
 
-      <div className="workspace__panes">
-        <BotList
-          bots={bots}
-          selectedId={selectedId}
-          pendingByBot={pendingByBot}
-          account={deps.account}
-          planDetail={planLine(entitlement, now)}
-          botsUsed={bots.length}
-          botLimit={entitlement.botLimit}
-          pluginsCount={deps.plugins.length}
+      {selected === null ? (
+        <section className="pane thread thread--empty" aria-label="Workspace" tabIndex={-1} data-region="thread">
+          <div className="empty-state">
+            <h1 className="empty-state__title">Create your first bot</h1>
+            <p className="empty-state__text">
+              A bot holds one workspace folder and a permission level. Its tasks stay on this computer.
+            </p>
+            <ol className="empty-steps">
+              <li className="empty-step">
+                <span className="empty-step__number">1</span>
+                <div className="empty-step__body">
+                  <p className="empty-step__title">Connect a model</p>
+                  <p className="empty-step__text">Point H1bot at an OpenAI-compatible endpoint.</p>
+                </div>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'settings' })}>
+                  Open settings
+                </button>
+              </li>
+              <li className="empty-step">
+                <span className="empty-step__number">2</span>
+                <div className="empty-step__body">
+                  <p className="empty-step__title">Choose a workspace folder</p>
+                  <p className="empty-step__text">The bot stays inside this folder.</p>
+                </div>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'bot' })}>
+                  Create bot
+                </button>
+              </li>
+              <li className="empty-step">
+                <span className="empty-step__number">3</span>
+                <div className="empty-step__body">
+                  <p className="empty-step__title">Describe a goal</p>
+                  <p className="empty-step__text">Use the composer once the bot exists.</p>
+                </div>
+                <span className="empty-step__muted">Then</span>
+              </li>
+            </ol>
+            <button type="button" className="btn btn--primary" onClick={() => setOverlay({ kind: 'bot' })}>
+              <Icon name="plus" size={15} />
+              Create a bot
+            </button>
+          </div>
+        </section>
+      ) : (
+        <Thread
+          bot={selected}
+          items={threads[selected.id] ?? []}
+          task={task}
+          liveSteps={liveSteps[selected.id] ?? []}
+          pendingApprovals={selectedPending}
+          banners={banners}
           locked={locked}
           lockedReason={lockedReason}
-          profileOpen={overlay?.kind === 'profile'}
-          menuBotId={overlay?.kind === 'menu' ? overlay.botId : null}
-          now={now}
-          onSelect={selectBot}
-          onNewBot={() => setOverlay({ kind: 'bot' })}
-          onOpenPlugins={() => setOverlay({ kind: 'plugins' })}
-          onToggleProfile={() =>
-            setOverlay((current) => (current?.kind === 'profile' ? null : { kind: 'profile' }))
-          }
-          onOpenMenu={(botId) =>
-            setOverlay((current) =>
-              current?.kind === 'menu' && current.botId === botId ? null : { kind: 'menu', botId },
-            )
-          }
-          onEditBot={(bot) => setOverlay({ kind: 'bot', bot })}
-          onDeleteBot={(bot) => setOverlay({ kind: 'delete', bot })}
+          decidingId={decidingId}
+          onDecision={(row, outcome) => void decide(selected.id, row, outcome)}
+          onSend={sendFromComposer}
+          onEditBot={() => setOverlay({ kind: 'bot', bot: selected })}
+          onNewTask={openNewTask}
           onManagePlan={managePlan}
-          onManageComputers={manageComputers}
-          onSignOut={handleSignOut}
+          onOpenSettings={() => setOverlay({ kind: 'settings' })}
         />
+      )}
 
-        {selected === null ? (
-          <section className="pane thread thread--empty" aria-label="Workspace" tabIndex={-1} data-region="thread">
-            <div className="empty-state">
-              <h1 className="empty-state__title">Create your first bot</h1>
-              <p className="empty-state__text">
-                A bot holds a workspace folder, a permission level and your model key. Its tasks keep their state on
-                this computer.
-              </p>
-              <ol className="empty-steps">
-                <li className="empty-step">
-                  <span className="empty-step__number">1</span>
-                  <div className="empty-step__body">
-                    <p className="empty-step__title">Add your model key</p>
-                    <p className="empty-step__text">The key is stored in the system credential store.</p>
-                  </div>
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'settings' })}>
-                    Open settings
-                  </button>
-                </li>
-                <li className="empty-step">
-                  <span className="empty-step__number">2</span>
-                  <div className="empty-step__body">
-                    <p className="empty-step__title">Choose a workspace folder</p>
-                    <p className="empty-step__text">The bot stays inside this folder.</p>
-                  </div>
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'bot' })}>
-                    Create bot
-                  </button>
-                </li>
-                <li className="empty-step">
-                  <span className="empty-step__number">3</span>
-                  <div className="empty-step__body">
-                    <p className="empty-step__title">Describe a goal</p>
-                    <p className="empty-step__text">Use the composer once the bot exists.</p>
-                  </div>
-                  <span className="empty-step__muted">Then</span>
-                </li>
-              </ol>
-              <button type="button" className="btn btn--white" onClick={() => setOverlay({ kind: 'bot' })}>
-                <Icon name="plus" size={16} />
-                Create a bot
-              </button>
-            </div>
-          </section>
-        ) : (
-          <Thread
-            bot={selected}
-            items={threads[selected.id] ?? []}
-            task={task}
-            banners={banners}
-            locked={locked}
-            lockedReason={lockedReason}
-            decidingId={decidingId}
-            onDecision={(row, outcome) => void decide(selected.id, row, outcome)}
-            onSend={sendFromComposer}
-            onEditBot={() => setOverlay({ kind: 'bot', bot: selected })}
-            onNewTask={openNewTask}
-            onManagePlan={managePlan}
-            onOpenSettings={() => setOverlay({ kind: 'settings' })}
-          />
-        )}
-
-        <SidePanel
-          bot={selected}
-          task={task}
-          liveSteps={selected === null ? [] : (liveSteps[selected.id] ?? [])}
-          routines={selected === null ? [] : routines.filter((routine) => routine.botId === selected.id)}
-          entitlement={entitlement}
-          onToggleRoutine={toggleRoutine}
-          onManagePlan={managePlan}
-        />
-      </div>
+      <SidePanel
+        bot={selected}
+        task={task}
+        tools={
+          selected === null
+            ? []
+            : (threads[selected.id] ?? []).filter(
+                (item): item is Extract<ThreadItem, { kind: 'tool' }> => item.kind === 'tool',
+              )
+        }
+        routines={selected === null ? [] : routines.filter((routine) => routine.botId === selected.id)}
+        entitlement={entitlement}
+        onToggleRoutine={toggleRoutine}
+        onManagePlan={managePlan}
+      />
 
       {overlay?.kind === 'palette' ? (
         <CommandPalette

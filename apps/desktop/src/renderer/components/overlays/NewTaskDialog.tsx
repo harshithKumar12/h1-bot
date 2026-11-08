@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { PermissionLevel } from '@h1bot/contracts'
-import { PERMISSION_LABELS, modelLabel, type BotRecord } from '../../data/types'
+import { PERMISSION_LABELS, DEFAULT_MODEL, modelLabel, type BotRecord } from '../../data/types'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 
@@ -53,7 +53,7 @@ export function NewTaskDialog({
         }
       >
         <p className="form__text">Create a bot first. A bot holds the workspace, permissions and model for its tasks.</p>
-        <button type="button" className="btn btn--white btn--wide" onClick={onNewBot}>
+        <button type="button" className="btn btn--primary btn--wide" onClick={onNewBot}>
           <Icon name="plus" size={16} />
           Create a bot
         </button>
@@ -73,7 +73,7 @@ export function NewTaskDialog({
           </button>
           <button
             type="button"
-            className="btn btn--white"
+            className="btn btn--primary"
             disabled={!canStart}
             onClick={() => {
               if (bot === undefined) return
@@ -149,7 +149,7 @@ export function NewTaskDialog({
         </div>
 
         <p className="form__text">
-          <Icon name="key" size={14} /> {modelLabel(bot?.model ?? { provider: 'deepseek', model: 'deepseek-v4.1-flash' })}
+          <Icon name="key" size={14} /> {modelLabel(bot?.model ?? DEFAULT_MODEL)}
         </p>
       </div>
     </Dialog>

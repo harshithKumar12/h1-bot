@@ -115,10 +115,11 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
     clearTimers()
     setNotice(null)
     setSignInState('waiting_for_browser')
-    schedule(() => setSignInState('email_unverified'), 900)
-    schedule(() => setSignInState('pairing'), 1600)
-    schedule(() => setSignInState('success'), 2100)
-    schedule(() => setScreen('workspace'), 2600)
+    try {
+      deps.openExternal(LINKS.account)
+    } catch {
+      setSignInState('browser_failed')
+    }
   }
 
   const cancelSignIn = (): void => {

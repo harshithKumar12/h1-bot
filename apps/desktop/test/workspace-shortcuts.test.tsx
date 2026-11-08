@@ -67,17 +67,14 @@ describe('keyboard shortcuts (D6–D10)', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
   })
 
-  it('F6 and Shift+F6 move focus through the four regions', async () => {
+  it('F6 and Shift+F6 move focus through the three regions', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const topbar = document.querySelector<HTMLElement>('[data-region="topbar"]')
     const bots = screen.getByRole('complementary', { name: 'Bots' })
     const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
-    const side = screen.getByRole('complementary', { name: 'Live view and routines' })
+    const side = screen.getByRole('complementary', { name: 'Bot tools' })
 
-    press('F6')
-    expect(topbar).toHaveFocus()
     press('F6')
     expect(bots).toHaveFocus()
     press('F6')
@@ -85,7 +82,7 @@ describe('keyboard shortcuts (D6–D10)', () => {
     press('F6')
     expect(side).toHaveFocus()
     press('F6')
-    expect(topbar).toHaveFocus()
+    expect(bots).toHaveFocus()
 
     press('F6', { shiftKey: true })
     expect(side).toHaveFocus()
