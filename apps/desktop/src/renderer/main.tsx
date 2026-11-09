@@ -7,12 +7,17 @@ import { createDesktopDeps } from './data/mock-workspace'
 import type { DesktopDeps } from './data/types'
 import { readPreview } from './dev/preview'
 import { configureLinks } from './config/links'
+import { getNativeBridge } from './shell/native-window'
 import { createLiveDesktop, readInjectedServer } from '../bridge/live'
 
 /**
- * Prefer the real local server when the desktop shell exposes one (S9 writes
- * the URL + launch token before the renderer starts). Development previews and
- * any startup failure fall back to the mock workspace instead of a blank window.
+ * Prefer the real local server when the desktop shell exposes one (the shell
+ * starts it and injects the URL + launch token before the renderer runs).
+ *
+ * The mock workspace is a development aid only. A packaged build never falls
+ * back to it: the shell's preload marks the build (`__H1BOT_PACKAGED__`), and a
+ * startup failure is reported back to the shell, which replaces the window with
+ * its error page and a diagnostics export.
  */
 async function resolveDeps(preview: ReturnType<typeof readPreview>): Promise<DesktopDeps> {
   const target = readInjectedServer()
@@ -22,11 +27,25 @@ async function resolveDeps(preview: ReturnType<typeof readPreview>): Promise<Des
       const live = await createLiveDesktop({ target })
       configureLinks(live.links)
       return live.deps
-    } catch {
-      // The server may still be starting; the mock keeps the shell usable.
+    } catch (error) {
+      if (isPackaged()) {
+        getNativeBridge()?.startup?.failed(error instanceof Error ? error.message : String(error))
+        // Render nothing: the shell is already navigating to its error page.
+        return new Promise<DesktopDeps>(() => undefined)
+      }
+      // A dev server may still be starting; the mock keeps the shell usable.
     }
+  } else if (isPackaged() && !previewing) {
+    getNativeBridge()?.startup?.failed('The desktop shell did not provide a local server.')
+    return new Promise<DesktopDeps>(() => undefined)
   }
   return createDesktopDeps(preview.deps)
+}
+
+/** True only inside an installed build whose shell said so through the preload. */
+function isPackaged(): boolean {
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- the shell's contract name
+  return (globalThis as { __H1BOT_PACKAGED__?: unknown }).__H1BOT_PACKAGED__ === true
 }
 
 async function start(): Promise<void> {

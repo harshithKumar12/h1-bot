@@ -250,3 +250,194 @@ Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -match 'H1Bot'
 If the artifact hash changes, this document is stale: rebuild, re-hash, and
 replace the table in §1.1. A rebuild also changes the hash by design, so a
 mismatch is only a signing problem if `Get-AuthenticodeSignature` changes too.
+---
+
+# L4 release notes: packaged local runtime
+
+This is the L4 addendum to `apps/desktop/RELEASE.md` (the S9 packaging runbook).
+It covers what changed to make the packaged app start its own local runtime
+server, and how that build was produced and verified. Acceptance results and
+screenshots are in `docs/release/ACCEPTANCE.md`.
+
+## What changed
+
+The S9 shell created the window and loaded packaged files but never started the
+agent engine. L4 adds:
+
+- `packages/runtime-server/src/desktop-entry.ts` — sidecar entry point that
+  starts the loopback server and prints one `{"type":"ready",…}` line (or
+  `{"type":"failed",…}`).
+- `apps/desktop/src/shell/runtime-server.ts` — supervisor: spawn, ready
+  handshake, descriptor read, adopt-existing, restart with backoff, polite
+  shutdown and kill, stale-descriptor recovery, log redaction, curated
+  environment.
+- `apps/desktop/scripts/build-runtime.mjs` — builds the shipped runtime tree.
+- `apps/desktop/scripts/build-config.mjs` — emits `dist/shell/build-config.json`
+  with the control-plane and website URLs at build time.
+- `packages/runtime-server/src/server.ts` — serves the built UI on `/` next to
+  the API.
+- `apps/desktop/src/shell/main.mjs` — starts the supervisor, loads the UI from
+  the server, restates `Origin` for local-server requests, shows
+  `startup-error.html` when the server cannot start.
+- `apps/desktop/src/shell/preload.cjs` — injects `__H1BOT_LOCAL_SERVER__` and
+  `__H1BOT_PACKAGED__` synchronously and exposes the `startup.*` bridge.
+
+Renderer changes are limited to the packaged-vs-mock gate in
+`apps/desktop/src/renderer/main.tsx` and the matching type in
+`native-window.ts`; the UI itself is untouched.
+
+## Why the runtime is a child process
+
+The vendored harness needs **Bun** (it imports `bun-pty`, Bun-only APIs and a
+file-relative SDK URL). Electron's main process is **Node**. Running the harness
+in-process is therefore not an option, so the shell spawns
+`resources/runtime/h1bot-runtime.exe running server.js`.
+
+It is also not a single `bun build --compile` binary. The harness adapter loads
+the vendored SDK with:
+
+```ts
+import(new URL('../sdk/src/index.ts', import.meta.url))
+```
+
+A compiled Bun binary reports `file:///B:/~BUN/root/…` and cannot see files
+beside itself, so that import resolves into a non-existent virtual path. The
+build instead ships the Bun runtime plus real files, which keeps the documented
+import-by-URL seam intact.
+
+Cost of the child process: ~142 MB of runtime on disk, one extra process in the
+tree, and an explicit shutdown protocol instead of a function call. The benefit
+is that the harness runs under the runtime it was written for, and a crashed
+engine can be restarted without losing the window.
+
+## Packaged layout
+
+`build/runtime/` is produced by `bun run build:runtime` and copied by
+electron-builder to `<install>/resources/runtime`:
+
+```
+h1bot-runtime.exe            # the Bun binary, renamed
+packages/
+  harness-adapter/src/core/server.js   # runtime server bundle
+  opencode-core/packages/sdk/src/
+    index.ts                   # shim: export * from "./bundle.js"
+    bundle.js                  # bundled vendored SDK
+    *.wasm
+node_modules/
+  ws/
+  bun-pty/
+  @opencode/pty-win32-x64/
+  @h1bot/pty/
+manifest.json                  # version, builtAt, platform, arch, entry, bun
+```
+
+The SDK is bundled with `bun build --external bun-pty`, then `index.js` is
+renamed to `bundle.js`, its `import"ws";` is rewritten to
+`import * as ws2 from "ws";`, and an `index.ts` shim is written so the adapter's
+URL-relative specifier still resolves. The external packages are copied with
+`dereference: true` because the vendored isolated install links them by symlink
+and Windows packaging cannot ship links without extra rights.
+
+The renderer ships **twice**: inside `app.asar` for the window, and as
+`extraResources` `dist/renderer → renderer` because the spawned sidecar cannot
+read the asar. At run time the shell derives the UI directory from
+`process.resourcesPath` (outside the asar) and passes it to the sidecar as
+`H1BOT_RENDERER_DIR`.
+
+`extraResources` lists `build/runtime/node_modules` explicitly: electron-builder's
+default filters drop a directory with that name, which silently removes `ws` and
+the PTY packages.
+
+## Same-origin UI
+
+The built UI is served by the sidecar on `http://127.0.0.1:<port>/`, not loaded
+from `file://`. The local API guard refuses cross-origin browser calls, CORS
+preflights and opaque origins, so the window and the API must share an origin.
+Static files need no launch token (a browser will not put one on `<script>` or
+`<link>` requests); every `/api` route still requires it.
+
+Chromium omits `Origin` on same-origin `GET`/`HEAD` requests, while the guard
+requires an `Origin` whenever `Sec-Fetch-Site` is present. The guard's rule is
+intentional and covered by `packages/safety/test/local-api-guard.test.ts`, so the
+shell restates the origin at the network layer for local-server URLs only
+(`session.defaultSession.webRequest.onBeforeSendHeaders`). Requests to any other
+host pass through unchanged.
+
+## Build
+
+```powershell
+cd apps/desktop
+bun run package:win
+```
+
+This runs, in order: `build` (shell tsc → `build-config` → renderer tsc → vite),
+`build:runtime`, then electron-builder for the NSIS x64 installer. Output:
+`apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe`.
+
+### Local `electronDist` workaround
+
+On this machine electron-builder's Electron download repeatedly failed
+(`ECONNRESET`, then `504 Gateway Time-out`), even though the Electron package was
+already installed in `apps/desktop/node_modules/electron/dist`. Packaging was run
+against a cleaned local copy instead:
+
+```powershell
+# a copy of node_modules/electron/dist with resources/default_app.asar removed
+bunx electron-builder --win --x64 --publish never `
+  --config electron-builder.config.ts `
+  --config.electronDist=D:/Temp/opencode/electron-dist
+```
+
+`default_app.asar` must be removed from the copy, or electron-builder ships it in
+`resources/` next to the real app. The CI path
+(`.github/workflows/release-desktop.yml`) downloads Electron normally and does
+not need this workaround.
+
+## Shutdown and process lifecycle
+
+- The sidecar prints exactly one `ready` line on stdout, then diagnostics on
+  stderr. The launch token is only in the `0600` descriptor
+  (`%APPDATA%\@h1bot\desktop-app\local-server.json`); log lines are redacted
+  against it.
+- On quit the shell writes `shutdown\n` to the child's stdin and closes the pipe,
+  then kills it if it does not exit. Closing the pipe also stops the child if the
+  shell dies without saying goodbye (Windows has no usable SIGTERM for child
+  processes).
+- An unexpected exit is restarted with backoff; recovery stops and the shell
+  shows the error screen when the attempts are exhausted.
+- A descriptor left by a dead pid is detected (`process.kill(pid, 0)`) and
+  removed before spawn, so a new launch cannot adopt a server that is not there.
+  This was observed during acceptance: `[h1bot] removed a stale descriptor from
+  pid …`.
+
+### Windows PowerShell stdin note
+
+The desktop credential store shells out to `powershell -Command -` with the whole
+script on stdin. Windows PowerShell 5.1 drops a large single write: the helper
+exits `0` with empty stdout and every secret read fails with `secret_store_failed`.
+`desktop-runner.ts` writes the same script one line at a time, which is
+byte-identical for the script and makes the store work. The fallback for
+non-PowerShell commands remains `nodeCommandRunner`. This is recorded upstream in
+`docs/CONTRACT-REQUESTS.md`.
+
+## Version and signing
+
+- Version stays `0.0.0` until the release owner bumps
+  `apps/desktop/package.json`; the update comparison is a no-op at `0.0.0`.
+- This local build is **unsigned** (no `WINDOWS_CERTIFICATE` in the
+  environment). The acceptance run used `dev`, where update signature
+  verification is off by design. Beta/prod builds require a real certificate;
+  see `apps/desktop/RELEASE.md`.
+- `H1BOT_CHANNEL` defaults to `dev`, so a local artifact is named
+  `H1BOT Dev` and cannot masquerade as a production build.
+
+## Known limitations
+
+- Steps 4–6 of the journey (sign in, pair, create bot / run task) were not
+  exercised: the control plane is unconfigured and the renderer's sign-in is a
+  staged animation rather than a real control-plane round trip. See
+  `ACCEPTANCE.md`.
+- macOS packaging, notarization and the `h1bot://` round trip remain
+  unimplemented-verified exactly as described in `apps/desktop/RELEASE.md`.
+- The runtime bundle is 141.6 MB and the installer is 162.4 MB; most of that is
+  the Bun binary plus the vendored SDK.

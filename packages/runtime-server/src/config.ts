@@ -29,6 +29,12 @@ export interface ServerConfig {
   readonly accountId: string | null
   /** Public website used for every external link the UI opens. */
   readonly websiteUrl: string
+  /**
+   * Built renderer directory served on `/` so the desktop UI shares this
+   * server's origin (the guard refuses cross-origin calls and CORS preflights).
+   * Null when no UI is bundled, e.g. when the server runs headless.
+   */
+  readonly rendererDir: string | null
   readonly allowedOrigins: readonly string[]
   readonly allowFileOrigin: boolean
   readonly entitlementTtlMs: number
@@ -110,6 +116,7 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     controlPlaneToken: readString(env.H1BOT_CONTROL_PLANE_TOKEN),
     accountId: readString(env.H1BOT_ACCOUNT_ID),
     websiteUrl: website.replace(/\/$/, ''),
+    rendererDir: readString(env.H1BOT_RENDERER_DIR),
     allowedOrigins,
     allowFileOrigin: readBoolean(env.H1BOT_ALLOW_FILE_ORIGIN, true),
     entitlementTtlMs: readInt(env.H1BOT_ENTITLEMENT_TTL_MS, 60_000, 1_000),

@@ -120,6 +120,8 @@ export interface TestServerOptions {
   readonly dataDir?: string
   /** When clear is true (default), `close()` removes the scratch dir/db. */
   readonly keepDataDir?: boolean
+  /** Built UI directory to serve on `/`, when a test exercises the desktop route. */
+  readonly rendererDir?: string
 }
 
 export function testEntitlement(overrides: Partial<Entitlement> = {}, now = Date.now()): Entitlement {
@@ -171,6 +173,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     H1BOT_LOCAL_PORT: '0',
     H1BOT_LOCAL_HOST: '127.0.0.1',
     H1BOT_AUTO_RESUME: 'false',
+    ...(options.rendererDir === undefined ? {} : { H1BOT_RENDERER_DIR: options.rendererDir }),
   })
   const entitlement = options.entitlement === null ? null : testEntitlement(options.entitlement ?? {}, now)
   if (entitlement !== null) writeEntitlementCache(config.entitlementCachePath, entitlement, now)

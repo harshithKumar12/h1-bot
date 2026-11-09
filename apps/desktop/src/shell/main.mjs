@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { channelConfig, resolveChannel, updatesAllowed } from '../../dist/shell/channels.js'
@@ -6,19 +7,29 @@ import { findDeepLink, parseDeepLink } from '../../dist/shell/deep-link.js'
 import { createUpdater, safeUpdateDetail } from '../../dist/shell/updater.js'
 import { createWindowMotion } from '../../dist/shell/window-motion.js'
 import { IPC } from '../../dist/shell/ipc.js'
+import { readBuildConfig, PACKAGED_ORIGINS } from '../../dist/shell/build-config.js'
+import { RuntimeServer, RuntimeServerError } from '../../dist/shell/runtime-server.js'
 
 /**
- * The desktop shell (S9): window, native open/close motion, deep-link hand-off
- * and the update channel. The renderer is S3's and only talks to the shell
- * through the `window.h1bot` preload bridge. No secret is read or logged here.
+ * The desktop shell (S9): window, native open/close motion, deep-link hand-off,
+ * the update channel, and the local runtime server.
+ *
+ * The server is a child process (`resources/runtime/h1bot-runtime.exe`) started
+ * before the window so the renderer always has a target. Its launch token goes
+ * to the renderer through the preload bridge only; it is never logged, never
+ * put in a URL and never passed on a command line.
  */
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const appRoot = path.resolve(dirname, '..', '..')
+const shellDir = path.join(appRoot, 'dist', 'shell')
 const channel = resolveChannel(process.env.H1BOT_CHANNEL)
 const config = channelConfig(channel, process.env)
+const buildConfig = readBuildConfig(shellDir)
 const DEV_SERVER_URL = process.env.H1BOT_DEV_SERVER_URL ?? 'http://localhost:5273'
 const EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:'])
+/** Development only: the runtime server is built by `bun run build:runtime`. */
+const DEV_RUNTIME_ROOT = path.resolve(appRoot, 'build', 'runtime')
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null
@@ -32,8 +43,33 @@ let pendingDeepLinks = []
 let motion = null
 /** @type {ReturnType<typeof createUpdater> | null} */
 let updater = null
+/** @type {RuntimeServer | null} */
+let runtime = null
+/** Loopback URL + launch token while the server runs. Never logged. */
+let serverTarget = null
+/** Why startup failed, when it did; drives the error screen. */
+let startupFailure = null
 
 const reducedMotion = () => nativeTheme.shouldUseReducedMotion === true
+
+function dataDir() {
+  return app.getPath('userData')
+}
+
+function runtimeRoot() {
+  if (app.isPackaged) return path.join(process.resourcesPath, 'runtime')
+  return DEV_RUNTIME_ROOT
+}
+
+/**
+ * The built renderer the local server serves on `/`. It ships beside the asar
+ * (`resources/renderer`), not inside it: the sidecar is a separate process and
+ * cannot read an asar archive.
+ */
+function rendererRoot() {
+  if (app.isPackaged) return path.join(process.resourcesPath, 'renderer')
+  return path.join(appRoot, 'dist', 'renderer')
+}
 
 function registerProtocol() {
   if (process.defaultApp && process.argv.length >= 2) {
@@ -48,6 +84,9 @@ function isAppUrl(target) {
   try {
     const url = new URL(target)
     if (url.protocol === 'file:') return path.normalize(fileURLToPath(url)).startsWith(appRoot)
+    // The packaged UI is served by the loopback server itself (same origin as
+    // the API), so in-app navigation must not be pushed to the browser.
+    if (app.isPackaged && serverTarget !== null && url.origin === new URL(serverTarget.url).origin) return true
     if (!app.isPackaged && url.origin === new URL(DEV_SERVER_URL).origin) return true
   } catch {
     return false
@@ -129,6 +168,36 @@ async function dismissWindow() {
   }
 }
 
+/**
+ * Start the local runtime server. A packaged build refuses to fall back to
+ * anything: the window only opens once the loopback server answers, and a
+ * failure shows the startup-error screen with a diagnostics export.
+ */
+async function startRuntime() {
+  const instance = new RuntimeServer({
+    runtimeRoot: runtimeRoot(),
+    dataDir: dataDir(),
+    version: app.getVersion(),
+    packaged: app.isPackaged,
+    controlPlaneUrl: buildConfig.controlPlaneUrl,
+    websiteUrl: buildConfig.websiteUrl,
+    rendererDir: rendererRoot(),
+    allowedOrigins: app.isPackaged ? PACKAGED_ORIGINS : [new URL(DEV_SERVER_URL).origin, ...PACKAGED_ORIGINS],
+    logger: (line) => console.warn(`[h1bot] ${line}`),
+    onRestart: (target) => {
+      serverTarget = target
+      send(IPC.localServer, target)
+    },
+    onFatal: (error) => {
+      startupFailure = error
+    },
+  })
+  runtime = instance
+  serverTarget = await instance.start()
+  startupFailure = null
+  return serverTarget
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -203,10 +272,55 @@ function createWindow() {
   win.on('enter-full-screen', () => send(IPC.windowMaximized, true))
   win.on('leave-full-screen', () => send(IPC.windowMaximized, win.isMaximized()))
 
-  if (app.isPackaged) void win.loadFile(path.join(appRoot, 'dist', 'renderer', 'index.html'))
-  else void win.loadURL(DEV_SERVER_URL)
+  if (startupFailure !== null || (app.isPackaged && serverTarget === null)) {
+    void win.loadFile(path.join(dirname, 'startup-error.html'))
+  } else if (app.isPackaged) {
+    // Serve the UI from the local server so the window and the API share an
+    // origin: the guard refuses cross-origin calls and CORS preflights.
+    void win.loadURL(`${serverTarget.url}/`)
+  } else {
+    void win.loadURL(DEV_SERVER_URL)
+  }
 
   if (!app.isPackaged && process.env.H1BOT_DEVTOOLS === '1') win.webContents.openDevTools({ mode: 'detach' })
+}
+
+/**
+ * The diagnostics bundle the error screen saves. Built from the shell only:
+ * the failed start log, versions, and paths. It never contains a launch token,
+ * because the supervisor redacts every line it records.
+ */
+function diagnosticsBundle() {
+  const manifestPath = path.join(runtimeRoot(), 'manifest.json')
+  let manifest = null
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  } catch {
+    manifest = null
+  }
+  return {
+    generatedAt: new Date().toISOString(),
+    app: { version: app.getVersion(), channel, packaged: app.isPackaged },
+    platform: { os: process.platform, arch: process.arch, versions: process.versions },
+    build: buildConfig,
+    runtime: {
+      root: runtimeRoot(),
+      manifest,
+      installed: statSafe(path.join(runtimeRoot(), 'manifest.json')),
+      serverPid: runtime?.pid ?? null,
+      restartAttempts: runtime?.attempts ?? 0,
+    },
+    failure: startupFailure === null ? null : { name: startupFailure.name, message: startupFailure.message },
+    log: runtime?.log ?? '',
+  }
+}
+
+function statSafe(target) {
+  try {
+    return statSync(target).isFile()
+  } catch {
+    return false
+  }
 }
 
 function registerIpc() {
@@ -225,9 +339,50 @@ function registerIpc() {
     send(IPC.windowMaximized, mainWindow.isMaximized())
   })
   ipcMain.handle(IPC.reducedMotion, () => reducedMotion())
-  ipcMain.handle(IPC.appInfo, () => ({ version: app.getVersion(), channel }))
+  ipcMain.handle(IPC.appInfo, () => ({ version: app.getVersion(), channel, packaged: app.isPackaged }))
+  ipcMain.on(IPC.appFlags, (event) => {
+    event.returnValue = { packaged: app.isPackaged, channel }
+  })
   ipcMain.handle(IPC.updateCheck, async () => updater?.checkNow() ?? { state: 'none' })
   ipcMain.on(IPC.updateInstall, () => updater?.install())
+  // Synchronous on purpose: the preload reads it before the first page script,
+  // so `__H1BOT_LOCAL_SERVER__` exists before the renderer bundle runs.
+  ipcMain.on(IPC.localServer, (event) => {
+    event.returnValue = serverTarget === null ? null : { url: serverTarget.url, token: serverTarget.token }
+  })
+  ipcMain.handle(IPC.startupLog, () => runtime?.log ?? '')
+  // Packaged builds never fall back to mock data: when the renderer cannot
+  // reach the local server, the window is replaced by the error page.
+  ipcMain.on(IPC.startupFailed, (_event, message) => {
+    startupFailure = new RuntimeServerError(
+      typeof message === 'string' && message !== '' ? message : 'The local server is not reachable.',
+      runtime?.log ?? '',
+    )
+    if (mainWindow !== null && !mainWindow.isDestroyed()) {
+      void mainWindow.loadFile(path.join(dirname, 'startup-error.html'))
+    }
+  })
+  ipcMain.on(IPC.appRelaunch, () => {
+    isQuitting = true
+    app.relaunch()
+    app.exit(0)
+  })
+  ipcMain.handle(IPC.diagnosticsExport, async () => {
+    const bundle = JSON.stringify(diagnosticsBundle(), null, 2)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const defaultPath = path.join(app.getPath('downloads'), `h1bot-diagnostics-${stamp}.json`)
+    const picked = await dialog.showSaveDialog(
+      mainWindow === null ? { defaultPath } : { window: mainWindow, defaultPath },
+    )
+    if (picked.canceled || picked.filePath === undefined) return { saved: false }
+    try {
+      mkdirSync(path.dirname(picked.filePath), { recursive: true })
+      writeFileSync(picked.filePath, bundle, 'utf8')
+      return { saved: true, path: picked.filePath }
+    } catch (error) {
+      return { saved: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
 }
 
 async function startUpdater() {
@@ -258,6 +413,20 @@ function hardenSession() {
   session.defaultSession.setPermissionCheckHandler(
     (_contents, permission) => permission === 'clipboard-sanitized-write',
   )
+
+  // Chromium omits `Origin` on same-origin GET/HEAD requests, but the local API
+  // guard requires every browser request to declare one (it is what proves the
+  // request came from the app's own page). Restate the UI document's origin for
+  // requests aimed at the local server; nothing else is touched, and requests to
+  // any other host pass through unchanged.
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
+    const requestHeaders = { ...details.requestHeaders }
+    if (serverTarget !== null && details.url.startsWith(`${serverTarget.url}/`)) {
+      const hasOrigin = Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'origin')
+      if (!hasOrigin) requestHeaders.Origin = new URL(serverTarget.url).origin
+    }
+    callback({ requestHeaders })
+  })
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -283,6 +452,9 @@ if (!gotLock) {
   app.on('before-quit', () => {
     isQuitting = true
     allowWindowClose = true
+    // Stop the sidecar with the app: no orphan keeps the loopback port or the
+    // instance lock (a killed app leaves a stale lock the next launch reclaims).
+    void runtime?.stop()
   })
 
   app.on('window-all-closed', () => {
@@ -294,15 +466,28 @@ if (!gotLock) {
     else void motion?.reveal()
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     if (process.platform === 'win32') app.setAppUserModelId(config.appId)
     registerProtocol()
     hardenSession()
     registerIpc()
+
+    try {
+      await startRuntime()
+    } catch (error) {
+      startupFailure = error instanceof RuntimeServerError ? error : new RuntimeServerError(String(error), runtime?.log ?? '')
+      console.error('[h1bot] the local server could not start')
+    }
+
     createWindow()
     void startUpdater()
 
     const link = findDeepLink(process.argv)
     if (link !== null) deliverDeepLink(link)
+  })
+
+  // A crash in the main process must not leave the sidecar behind.
+  app.on('will-quit', () => {
+    void runtime?.stop()
   })
 }

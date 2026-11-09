@@ -315,3 +315,192 @@ Ship only when, for both OSes:
   `Valid`; `codesign` shows a Developer ID Authority and a notarization ticket
   with `stapler validate`);
 - and `docs/qa/RELEASE-CANDIDATE.md` has been updated with this run.
+---
+
+# Desktop release acceptance (L4)
+
+This document records what was actually executed against a packaged Windows
+installer on 2026-11-09, what passed, and what could not be verified because it
+depends on a live control plane. Evidence lives in `docs/release/evidence/`.
+
+Status: **partially accepted**. The installer boots the bundled local runtime
+and renders the real UI; the sign-in / pairing / bot / task half of the journey
+is blocked, so `K6` and `Q8` stay unticked in `CHECKLIST.md`.
+
+## What was built
+
+| Field | Value |
+|---|---|
+| Artifact | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Size | 170,340,610 bytes (162.4 MB) |
+| SHA-256 | `9D87614B9F6AF7174CCBE92CB848519D8F1B8DDC9C44EE040ED11CEC31A50A8C` |
+| Product / file version | H1BOT Dev / `0.0.0` (unsigned local build) |
+| Channel | `dev` (`H1BOT_CHANNEL` unset) |
+| Electron | 44.9.1 |
+| Bundled runtime | Bun 1.4.4, `h1bot-runtime.exe`, bundle 141.6 MB |
+| Runtime manifest | `version: 0.0.0`, `builtAt: 2026-11-09T05:17:39.902Z`, entry `packages/harness-adapter/src/core/server.js` |
+| Build-time URLs | `https://api.h1bot.app`, `https://h1bot.app` (`dist/shell/build-config.json`) |
+
+Packaged layout under `<install>/resources`:
+
+```
+app-update.yml
+app.asar                 # shell + renderer + startup-error.html
+elevate.exe
+renderer/                # index.html + assets, served by the sidecar
+runtime/                 # h1bot-runtime.exe, node_modules/, manifest.json
+```
+
+`default_app.asar` is absent, confirming the artifact was not built from a
+contaminated Electron distribution.
+
+## Environment
+
+| Field | Value |
+|---|---|
+| OS | Windows 10.0.26300, x64 |
+| Host | `LAPTOP-BPHDFPIV` |
+| Install directory | `D:\Temp\h1bot-accept` |
+| Data directory | `%APPDATA%\@h1bot\desktop-app` (`h1bot.db`, `local-server.json`) |
+| Install mode | NSIS `/S /D=D:\Temp\h1bot-accept` (per-user, silent) |
+
+## Journey
+
+The acceptance journey is: install and launch → local server comes up → failure
+handling → sign in → pair this computer → create a bot and run a task.
+
+| # | Step | Result | Evidence |
+|---|---|---|---|
+| 1 | Install the `.exe` and launch it. The window opens with the real renderer, not a blank page or sample data. | **PASS** | `evidence/step-01-first-launch.png` |
+| 2 | The bundled local server starts as a child process, reports `ready`, writes the descriptor, serves the UI and answers the token-gated API. | **PASS** | server-level table below |
+| 3 | With `resources/runtime` removed, launch shows the startup-error screen and never falls back to mock data. | **PASS** | `evidence/step-02-runtime-missing.png` |
+| 4 | Sign in through the browser (account + trial). | **BLOCKED** | see blockers |
+| 5 | Pair this computer with a one-time code. | **BLOCKED** | see blockers |
+| 6 | Create a bot, give it a task, and watch a todo-driven run. | **BLOCKED** | see blockers |
+
+### Step 1 — first launch
+
+The installed app opened a `H1Bot` window (not the error page). The renderer is
+the production bundle served by the sidecar on `http://127.0.0.1:<port>/`; it
+shows the sign-in landing screen:
+
+- headline "Sign in to keep your agents working";
+- the 10-day free-trial badge;
+- the note that sign-in opens the browser and pairs this computer.
+
+This proves the whole local pipeline in a packaged build: shell → spawn →
+`ready` handshake → descriptor → renderer fetch → authenticated
+`GET /api/bootstrap` → UI. A mock-only build could not produce this screen while
+also answering `/api/health` with a real pid and token.
+
+### Step 2 — local server and API
+
+The descriptor at `%APPDATA%\@h1bot\desktop-app\local-server.json` contained a
+real `url`, `port`, `token` and `pid`. Checks were made from PowerShell against
+that live server:
+
+| Check | Result |
+|---|---|
+| `GET /` | `200`, `text/html; charset=utf-8`, 505 bytes |
+| `GET /api/health` with `Authorization: Bearer <token>` | `200`; `ok: true`, live pid/port/uptime, lock held |
+| `GET /api/health` without a token | `401` |
+| `GET /api/bootstrap` with token + `Origin` + fetch metadata | `200` |
+| `GET /api/bootstrap` with token but no browser headers | `200` |
+| `GET /api/config` with token | `200` |
+| Bootstrap links | `https://h1bot.app`, `https://h1bot.app/pricing`, `/download`, `/account`, `/account/computers`, `/device` |
+| Bootstrap account | empty profile, `plan.accountId: null` (not signed in) |
+
+The UI route serves `index.html` on the document path, hashed assets with
+`text/javascript`, the SPA shell for extension-less client routes, `404` for a
+missing asset, and never serves a file outside the renderer directory. Six tests
+in `packages/runtime-server/test/ui.test.ts` cover that route.
+
+Process state during the pass: one `H1BOT Dev` group and one
+`h1bot-runtime` child alive; the child is a separate process, as designed.
+
+### Step 3 — failure path
+
+`resources/runtime` was renamed to `runtime.hidden` and the app relaunched:
+
+- window title: `H1BOT could not start`;
+- main-process stderr: `[h1bot] the local server could not start`;
+- the window showed `startup-error.html` with the heading "The local server did
+  not start", the line "the app never falls back to sample data", the redacted
+  supervisor log, and the "Try again" / "Save diagnostics…" actions.
+
+Renaming the directory back and relaunching produced a normal window and a new
+live server on a new port, so the failure is recoverable and not sticky.
+
+The error page's log line contained only `removed a stale descriptor from pid …`
+or `local server ready on port …`; no token or API key was present.
+
+## Defects found and fixed during acceptance
+
+1. **Renderer on `file://` was refused by the local API.** The guard rejects
+   opaque origins and CORS preflights, so a `file://` window could not call the
+   API at all. Fixed by serving the built UI from the sidecar on `/`, so the
+   document and the API share one origin (`packages/runtime-server/src/server.ts`,
+   `rendererDir` in `config.ts`).
+2. **Chromium omits `Origin` on same-origin GET/HEAD.** Even with a shared
+   origin, `GET /api/bootstrap` returned `403 invalid_origin` because the guard
+   requires an `Origin` header whenever `sec-fetch-site` is present. The guard's
+   rule is intentional and covered by
+   `packages/safety/test/local-api-guard.test.ts:177`, so the shell restates the
+   origin instead (`session.defaultSession.webRequest.onBeforeSendHeaders` in
+   `main.mjs`, local-server URLs only).
+3. **`extraResources` dropped `runtime/node_modules`.** electron-builder's
+   default filters exclude that directory name, so `ws` and the PTY packages
+   were missing and the sidecar could not start. Fixed by listing
+   `build/runtime/node_modules` explicitly in `electron-builder.config.ts`.
+4. **`default_app.asar` leaked into the build.** Packaging from a raw
+   `node_modules/electron/dist` copied Electron's default app alongside the app.
+   Fixed by packaging from a cleaned copy with `default_app.asar` removed; the
+   shipped `resources` list above is from the clean build.
+5. **The spawned sidecar cannot read the asar.** The renderer therefore ships
+   twice: inside `app.asar` for the window and as `extraResources/renderer` for
+   the child process.
+
+## Blockers (why steps 4–6 and K6/Q8 are open)
+
+- `apps/api` is not configured for this environment:
+  `POST /api/pairing-code` returns `control_plane_unconfigured`, and bootstrap
+  reports `accountId: null`. There is no account, entitlement or device to sign
+  in or pair against, and no model key to run a task with.
+- The desktop sign-in path in this build is a staged animation
+  (`apps/desktop/src/renderer/App.tsx:114`, state advances on timers to
+  `workspace`), not a round trip through the control plane. Completing steps 4–6
+  honestly therefore needs product work in the renderer, not only a live API.
+  That file is owned by another session and was not changed beyond the
+  packaged-vs-mock gate.
+
+Consequently `K6` (packaged installer boots the real local runtime) and `Q8`
+(real six-step journey) stay unticked until the control plane is configured and
+the renderer's sign-in is wired to it.
+
+## Reproduction
+
+```powershell
+cd apps/desktop
+bun run package:win          # or electron-builder with --config.electronDist=<clean electron dist>
+.\dist\installers\h1bot-0.0.0-windows-x64.exe /S /D=D:\Temp\h1bot-accept
+& "D:\Temp\h1bot-accept\H1BOT Dev.exe"
+```
+
+Then read the descriptor and probe the server:
+
+```powershell
+$d = Get-Content "$env:APPDATA\@h1bot\desktop-app\local-server.json" -Raw | ConvertFrom-Json
+Invoke-WebRequest "$($d.url)/" -UseBasicParsing                                  # 200 text/html
+Invoke-WebRequest "$($d.url)/api/health" -Headers @{ Authorization = "Bearer $($d.token)" } -UseBasicParsing
+Invoke-WebRequest "$($d.url)/api/health" -UseBasicParsing                        # 401
+```
+
+Failure path: rename `<install>\resources\runtime` to `runtime.hidden`, relaunch,
+confirm the error screen, then rename it back.
+
+## Evidence index
+
+| File | Shows |
+|---|---|
+| `evidence/step-01-first-launch.png` | Installed app on first launch, real sign-in screen, `H1Bot` title |
+| `evidence/step-02-runtime-missing.png` | Startup-error screen after the runtime directory is removed (no mock fallback) |

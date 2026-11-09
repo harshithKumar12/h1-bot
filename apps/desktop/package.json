@@ -14,17 +14,19 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:app": "bun run build:shell && electron src/shell/main.mjs",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.shell.json && vite build",
-    "build:shell": "tsc -p tsconfig.shell.json",
+    "dev:app": "bun run build:shell && bun run build:runtime && electron src/shell/main.mjs",
+    "build": "tsc -p tsconfig.shell.json && bun run build:config && tsc -p tsconfig.json && vite build",
+    "build:shell": "tsc -p tsconfig.shell.json && bun run build:config",
+    "build:config": "bun scripts/build-config.mjs",
+    "build:runtime": "bun scripts/build-runtime.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint src test scripts",
     "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1",
-    "package": "bun run build && bunx electron-builder --publish never --config electron-builder.config.ts",
-    "package:win": "bun run build && bunx electron-builder --win --x64 --publish never --config electron-builder.config.ts",
-    "package:mac": "bun run build && bunx electron-builder --mac --universal --publish never --config electron-builder.config.ts"
+    "package": "bun run build && bun run build:runtime && bunx electron-builder --publish never --config electron-builder.config.ts",
+    "package:win": "bun run build && bun run build:runtime && bunx electron-builder --win --x64 --publish never --config electron-builder.config.ts",
+    "package:mac": "bun run build && bun run build:runtime && bunx electron-builder --mac --universal --publish never --config electron-builder.config.ts"
   },
   "h1bot": {
     "owner": "S3 (shell by S9)",

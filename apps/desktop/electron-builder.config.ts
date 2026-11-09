@@ -33,16 +33,47 @@ const installer: Configuration = {
     buildResources: 'resources',
   },
 
-  // The renderer bundle, the compiled shell modules and the two handwritten
-  // shell entrypoints. Production dependencies (electron-updater) are added by
-  // electron-builder automatically; dev dependencies are never packaged.
+  // The renderer bundle, the compiled shell modules, the two handwritten shell
+  // entrypoints and the startup-error page. Production dependencies
+  // (electron-updater) are added by electron-builder automatically; dev
+  // dependencies are never packaged.
   files: [
     'dist/renderer/**/*',
     'dist/shell/**/*',
     'src/shell/main.mjs',
     'src/shell/preload.cjs',
+    'src/shell/startup-error.html',
     'package.json',
     '!**/*.map',
+  ],
+  /**
+   * The local runtime server (S9): the Bun runtime plus the bundled server, the
+   * vendored SDK and the native PTY packages, built by `scripts/build-runtime.mjs`.
+   * It lands outside the asar because the runtime must load files through its
+   * own resolver beside itself; `<install>/resources/runtime` at run time.
+   *
+   * `node_modules` is listed explicitly: electron-builder's default filters drop
+   * that directory name from `extraResources`, and the external packages (the
+   * PTY native library pair and `ws`) must ship as real files next to it.
+   */
+  extraResources: [
+    {
+      from: 'build/runtime',
+      to: 'runtime',
+      filter: ['**/*', '!**/*.map'],
+    },
+    {
+      from: 'build/runtime/node_modules',
+      to: 'runtime/node_modules',
+      filter: ['**/*'],
+    },
+    // The sidecar serves the built UI on `/`; a spawned process cannot read the
+    // asar, so the same files also ship as real files beside it.
+    {
+      from: 'dist/renderer',
+      to: 'renderer',
+      filter: ['**/*', '!**/*.map'],
+    },
   ],
   extraMetadata: {
     main: 'src/shell/main.mjs',

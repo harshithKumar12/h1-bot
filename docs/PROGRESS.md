@@ -16,6 +16,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 | L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
 | L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
+| L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 
 ## Notes per session
 ### S0
@@ -793,6 +794,48 @@ Each session edits only its own row and its own notes block. Status: not started
   and the end-to-end re-verification of W5/W7/D13/G1/G2 are committed. S10 owns
   its own row, so it is left for that session to move.
 
+### L4
+- Shipping a real installer on `l4-release`: the packaged app now starts its own
+  local runtime server and renders the production UI only when that server is
+  reachable. Built `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe`
+  (162.4 MB, unsigned `dev` build), installed it to `D:\Temp\h1bot-accept`, and
+  recorded the run in `docs/release/ACCEPTANCE.md` with screenshots in
+  `docs/release/evidence/`.
+- The runtime is a **child process**, not in-process: the vendored harness needs
+  Bun while Electron's main process is Node. It is shipped as a renamed Bun
+  binary plus `server.js`, the SDK bundle and the external packages, not as a
+  `bun build --compile` binary, because the adapter loads the SDK by
+  `new URL(…, import.meta.url)` and a compiled binary cannot see files beside
+  itself. `docs/release/RELEASE.md` records the decision and its cost.
+- Supervisor (`apps/desktop/src/shell/runtime-server.ts`): curated environment,
+  one-line `ready` handshake, descriptor read/adopt, stale-descriptor recovery,
+  restart with backoff, `shutdown\n` then kill, log redaction. The shell keeps the
+  window closed until `ready` and shows `startup-error.html` on failure.
+- The UI is served by the sidecar on `/` (not `file://`): the local API guard
+  refuses cross-origin calls, CORS preflights and opaque origins, so document and
+  API share an origin. Chromium omits `Origin` on same-origin GET, so the shell
+  restates it at the network layer for local-server URLs only; the guard and its
+  test are unchanged. Six UI-serving tests added in
+  `packages/runtime-server/test/ui.test.ts`.
+- Build-time URLs come from `dist/shell/build-config.json`
+  (`https://api.h1bot.app`, `https://h1bot.app`), never a hardcoded localhost.
+  Packaging ships the renderer both in the asar and as `extraResources`, because
+  the spawned process cannot read the asar, and lists `runtime/node_modules`
+  explicitly because electron-builder's filters drop it.
+- Verified: the installed app opens a `H1Bot` window; `/` returns `200 text/html`;
+  `/api/health` is `200` with the descriptor token and `401` without; bootstrap
+  reports production links and an unauthenticated account. Removing
+  `resources/runtime` shows "The local server did not start" and no mock data;
+  restoring it returns to a working window. Desktop 160 tests / 20 files and
+  runtime-server 74 tests pass; both tsc projects, oxlint, root lint, typecheck,
+  test and build pass.
+- Not verified: steps 4–6 (sign in, pair, create bot / run task). `apps/api`
+  returns `control_plane_unconfigured` and the renderer's sign-in advances on
+  timers rather than through the control plane, so a real signed-in journey needs
+  product work outside this package. K6 and Q8 are added to `CHECKLIST.md` and
+  stay unticked. Local packaging needed a cleaned `--config.electronDist` copy
+  because electron-builder's Electron download kept failing
+  (`ECONNRESET`/`504`); `default_app.asar` must be removed from that copy.
 ### S10
 
 **Release-candidate work, 2026-11-07 (branch `s10-qa`).**
