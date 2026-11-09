@@ -19,6 +19,8 @@ node_modules/
 !.env.example
 *.pem
 *.key
+*.pfx
+*.p12
 
 # OS / editor
 .DS_Store

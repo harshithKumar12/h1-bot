@@ -11,7 +11,15 @@ import type {
 import { DEFAULT_MODEL, modelLabel } from '../../data/types'
 import { useRuntimeTask } from '../../data/runtime-hooks'
 import { initialsOf, uid } from '../../lib/format'
-import { buildBanners, isLocked, lockedReason as lockedReasonFor, planLine } from '../../lib/plan'
+import {
+  buildBanners,
+  effectiveBotLimit,
+  isLocked,
+  lockedReason as lockedReasonFor,
+  planLine,
+  readOnlyBotIds,
+  readOnlyReason as readOnlyReasonFor,
+} from '../../lib/plan'
 import { useGlobalShortcuts } from '../../lib/shortcuts'
 import { LINKS } from '../../config/links'
 import { Dialog } from '../ui/Dialog'
@@ -113,7 +121,10 @@ export function Workspace({
   const task = useRuntimeTask(deps.runtime, selected?.taskId)
   const locked = isLocked(entitlement, now)
   const lockedReason = lockedReasonFor(entitlement, now)
-  const banners = buildBanners(entitlement, connectivity, now)
+  const readOnlyIds = readOnlyBotIds(bots, entitlement, now)
+  const selectedReadOnly = selected !== null && readOnlyIds.has(selected.id)
+  const readOnlyReason = readOnlyReasonFor()
+  const banners = buildBanners(entitlement, connectivity, now, bots)
 
   const pendingByBot = useMemo(() => {
     const counts: Record<string, number> = {}
@@ -123,24 +134,6 @@ export function Workspace({
     }
     return counts
   }, [threads])
-
-  /**
-   * Bots past the plan's limit stay readable but lose their composer. An ended
-   * plan makes every bot read-only (design-desktop §7).
-   */
-  const readOnlyIds = useMemo(() => {
-    const ids = new Set<string>()
-    if (locked) {
-      for (const bot of bots) ids.add(bot.id)
-      return ids
-    }
-    // oxlint-disable-next-line unicorn/no-array-sort -- sorts a copy, the bots state keeps its order
-    const byActivity = [...bots].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
-    byActivity.forEach((bot, index) => {
-      if (index >= entitlement.botLimit) ids.add(bot.id)
-    })
-    return ids
-  }, [bots, entitlement.botLimit, locked])
 
   const selectedTools = useMemo(() => {
     if (selected === null) return []
@@ -377,6 +370,10 @@ export function Workspace({
       pushToast(lockedReason ?? 'New tasks are locked.', 'error')
       return false
     }
+    if (selectedReadOnly) {
+      pushToast(readOnlyReason, 'error')
+      return false
+    }
     return dispatchGoal(selected, input.text, input.attachments, input.permissionLevel)
   }
 
@@ -385,6 +382,10 @@ export function Workspace({
     if (bot === undefined) return false
     if (locked) {
       pushToast(lockedReason ?? 'New tasks are locked.', 'error')
+      return false
+    }
+    if (readOnlyIds.has(bot.id)) {
+      pushToast(readOnlyReason, 'error')
       return false
     }
     const started = await dispatchGoal(bot, draft.goal, [], draft.permissionLevel)
@@ -604,7 +605,6 @@ export function Workspace({
   ]
 
   const selectedPending = selected === null ? 0 : (pendingByBot[selected.id] ?? 0)
-  const selectedReadOnly = selected === null ? false : readOnlyIds.has(selected.id)
   const hasToolActivity = selectedTools.length > 0
 
   return (
@@ -619,7 +619,7 @@ export function Workspace({
         account={deps.account}
         planDetail={planLine(entitlement, now)}
         botsUsed={bots.length}
-        botLimit={entitlement.botLimit}
+        botLimit={effectiveBotLimit(entitlement, now)}
         pluginsCount={deps.plugins.length}
         online={connectivity.online}
         locked={locked}
@@ -791,6 +791,7 @@ export function Workspace({
           defaultBotId={selectedId}
           locked={locked}
           lockedReason={lockedReason}
+          readOnlyBotIds={readOnlyIds}
           onStart={startTaskFromDialog}
           onNewBot={() => setOverlay({ kind: 'bot' })}
           onManagePlan={managePlan}
@@ -803,7 +804,7 @@ export function Workspace({
           mode={overlay.bot === undefined ? 'create' : 'edit'}
           bot={overlay.bot}
           botsUsed={bots.length}
-          botLimit={entitlement.botLimit}
+          botLimit={effectiveBotLimit(entitlement, now)}
           defaultPermission={defaultPermission}
           locked={locked}
           lockedReason={lockedReason}

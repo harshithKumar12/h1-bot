@@ -100,7 +100,7 @@ export function BotDialog({
           </div>
         ) : null}
 
-        {atLimit ? (
+        {!locked && atLimit ? (
           <div className="form__notice">
             <Icon name="alert" size={16} />
             <div>

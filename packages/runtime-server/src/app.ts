@@ -19,6 +19,7 @@ import {
 } from '@h1bot/safety'
 import { ApprovalBroker } from './approvals.js'
 import { AutomationService } from './automation.js'
+import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient } from './control-plane.js'
 import {
@@ -121,6 +122,26 @@ function listen(server: Server, port: number, host: string): Promise<AddressInfo
   })
 }
 
+/**
+ * Teach the server redactor every stored value. A store failure is not fatal:
+ * a missing credential must never stop the local server from starting.
+ */
+async function registerStoredSecrets(secrets: SecretsPort, redactor: Redactor): Promise<void> {
+  let names: readonly string[]
+  try {
+    names = await secrets.list()
+  } catch {
+    return
+  }
+  for (const name of names) {
+    try {
+      redactor.registerSecret(name, await secrets.get(name))
+    } catch {
+      // Skip an unreadable entry; the rest still redact.
+    }
+  }
+}
+
 export async function startLocalServer(
   options: StartLocalServerOptions = {},
 ): Promise<LocalServerHandle> {
@@ -161,11 +182,15 @@ export async function startLocalServer(
       devSecrets = secrets
     }
     // Redact before the harness or any route can see a value. The durable
-    // runtime registers the same values through SecretsPort.list().
+    // runtime registers its own copy through SecretsPort.list(); the server
+    // needs the values too because it may read durable rows that predate a
+    // restart and because it logs request failures.
     if (devSecrets !== null) {
       for (const item of devSecrets.redactionValues()) {
         redactor.registerSecret(item.name, item.value)
       }
+    } else {
+      await registerStoredSecrets(secrets, redactor)
     }
     const permission =
       options.permission ??
@@ -228,6 +253,7 @@ export async function startLocalServer(
     })
     const hub = new RuntimeEventHub(activeRuntime)
     hub.watchAll(await activeRuntime.listTasks())
+    const automationStore = new SqliteAutomationStore(activeRuntime.database, now)
     const automationService = new AutomationService({
       runtime: activeRuntime,
       permission,
@@ -237,6 +263,7 @@ export async function startLocalServer(
       now,
       logger,
       tickMs: config.automationTickMs,
+      persistence: automationStore,
     })
     automation = automationService
 

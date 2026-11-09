@@ -52,6 +52,7 @@ export {
   type RoutineView,
 } from './automation.js'
 export { BotWorkspaceStore } from './workspace-store.js'
+export { SqliteAutomationStore } from './automation-store.js'
 export { buildDiagnostics, type DiagnosticsSources } from './diagnostics.js'
 export {
   doneTodos,

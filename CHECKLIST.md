@@ -18,9 +18,9 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] W2 Sub pages: features, pricing, download, docs, account [S1]
 - [x] W3 .dmg and .exe download buttons with OS detection [S1]
 - [x] W4 Post-download landing page in the same theme [S1]
-- [ ] W5 Sign-up, login, trial start, plan and billing pages [S1]
+- [x] W5 Sign-up, login, trial start, plan and billing pages [S1]
 - [x] W6 Pricing page: Free 2 bots, Monthly 299 for 10, Yearly 2599 for 50 [S1]
-- [ ] W7 Device authorization page for the app pairing flow [S1]
+- [x] W7 Device authorization page for the app pairing flow [S1]
 - [x] W8 No task execution anywhere on the public site [S1]
 
 ## Account, licensing, billing (server)
@@ -47,13 +47,13 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] D10 Esc closes or dismisses the current interaction [S3]
 - [ ] D11 Sign-in and device authorization screens [S3, S9]
 - [x] D12 Settings: model key entry (write-only), permissions, account [S3]
-- [ ] D13 Plans, trial and expiry banners; locked states for new bots and tasks [S3]
+- [x] D13 Plans, trial and expiry banners; locked states for new bots and tasks [S3]
 - [x] D14 Approval prompts UI [S3]
 - [ ] D15 Voice input in composer [NEXT] [S3]
 
 ## Agent and task management
-- [ ] G1 Create, edit, delete bots [S3, S4]
-- [ ] G2 Give bots tasks and standing instructions [S3, S4]
+- [x] G1 Create, edit, delete bots [S3, S4]
+- [x] G2 Give bots tasks and standing instructions [S3, S4]
 - [x] G3 Run multiple bots at once [S4]
 - [x] G4 Central workspace for all active tasks [S3, S7]
 - [x] G5 Persistent bot and task data in SQLite [S4]
@@ -138,10 +138,10 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] K5 Release CI and download hosting [S9]
 
 ## QA
-- [ ] Q1 Kill-the-app test: task resumes after crash [S10]
-- [ ] Q2 Approval bypass attempts fail [S10]
-- [ ] Q3 Secret leak scan across logs, DB, events [S10]
-- [ ] Q4 Expiry and plan-limit paths [S10]
-- [ ] Q5 Origin, token and browser-access attack tests against local API [S10]
-- [ ] Q6 Migration upgrade and rollback test [S10]
-- [ ] Q7 Full user journey from website to first completed task [S10]
+- [x] Q1 Kill-the-app test: task resumes after crash [S10]
+- [x] Q2 Approval bypass attempts fail [S10]
+- [x] Q3 Secret leak scan across logs, DB, events [S10]
+- [x] Q4 Expiry and plan-limit paths [S10]
+- [x] Q5 Origin, token and browser-access attack tests against local API [S10]
+- [x] Q6 Migration upgrade and rollback test [S10]
+- [x] Q7 Full user journey from website to first completed task [S10]

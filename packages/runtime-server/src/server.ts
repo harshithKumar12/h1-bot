@@ -10,7 +10,7 @@ import {
   type LocalApiGuard,
 } from '@h1bot/safety'
 import type { SecretsPort } from '@h1bot/contracts'
-import type { AutomationEvent, RunnerSpec, WorkflowInput } from '@h1bot/automation'
+import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
@@ -333,6 +333,31 @@ export function createRequestHandler(
     return (await options.runtime.listBots()).map((bot) => toBotView(bot, tasks, workspaceDirFor(bot.id)))
   }
 
+  /**
+   * DECISIONS (1): after the trial ends the account falls back to Free. If more
+   * bots exist than the plan allows, the oldest `botLimit` stay writable and the
+   * rest are read-only; nothing is deleted and every task stays readable.
+   */
+  const botIsWritable = async (botId: string): Promise<boolean> => {
+    const snapshot = await options.entitlement.snapshot()
+    const entitlement = snapshot.entitlement
+    if (entitlement === null) return true
+    const bots = await options.runtime.listBots()
+    if (bots.length <= entitlement.botLimit) return true
+    const writable = new Set(bots.slice(0, Math.max(0, entitlement.botLimit)).map((bot) => bot.id))
+    return writable.has(botId)
+  }
+
+  const requireWritableBot = async (botId: string): Promise<void> => {
+    if (await botIsWritable(botId)) return
+    const snapshot = await options.entitlement.snapshot()
+    const limit = snapshot.entitlement?.botLimit ?? 0
+    throw planBlocked(
+      'bot_read_only',
+      `Your plan allows ${limit} bots. This bot is read-only; its history is still available.`,
+    )
+  }
+
   const accountView = async () => {
     const plan = await options.entitlement.snapshot()
     return toAccountView(plan.account, plan.devices)
@@ -576,6 +601,7 @@ export function createRequestHandler(
       if (goal === null) throw badRequest('invalid_goal', 'A task needs a goal.')
       const bot = await options.runtime.getBot(botId)
       if (bot === null) throw notFound('unknown_bot', 'That bot does not exist.')
+      await requireWritableBot(botId)
       const check = await options.entitlement.checkStartTask()
       if (!check.allowed) throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan has ended.')
       const permissionLevel = body.permissionLevel === undefined ? null : parsePermission(body.permissionLevel)
@@ -707,6 +733,7 @@ export function createRequestHandler(
       const existing = await options.runtime.getTask(taskId)
       if (existing === null) throw notFound('unknown_task', 'That task does not exist.')
       if (action === 'start' || action === 'resume') {
+        await requireWritableBot(existing.botId)
         const check = await options.entitlement.checkStartTask()
         if (!check.allowed) throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan has ended.')
         sendJson(res, 200, toTaskSummary(await startTask(taskId)))
@@ -818,6 +845,10 @@ export function createRequestHandler(
       validateSecretKey(key)
       validateSecretValue(value)
       await options.secrets.set(key, value)
+      // The value can appear in the very next event, approval or error, so the
+      // server and the runtime must know it without a restart.
+      redactor.registerSecret(key, value)
+      options.runtime.rememberSecret(key, value)
       sendJson(res, 200, { saved: true, key })
       return
     }
@@ -959,6 +990,19 @@ export function createRequestHandler(
       automationAccount()
       const category = str(query.get('category'))
       sendJson(res, 200, options.automation.listTemplates(category ?? undefined))
+      return
+    }
+    if (route.length === 2 && route[0] === 'automation' && route[1] === 'templates' && method === 'POST') {
+      const accountId = automationAccount()
+      const body = await readJson(req)
+      sendJson(res, 201, await options.automation.registerTemplate(accountId, body as unknown as TaskTemplate))
+      return
+    }
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'templates' && method === 'DELETE') {
+      const accountId = automationAccount()
+      const templateId = route[2] as string
+      await options.automation.removeTemplate(accountId, templateId)
+      sendJson(res, 200, { deleted: true, templateId })
       return
     }
     if (route.length === 2 && route[0] === 'automation' && route[1] === 'tick' && method === 'POST') {

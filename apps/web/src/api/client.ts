@@ -11,6 +11,7 @@ import type {
   LoginRequest,
   PairRequest,
   PairingCode,
+  PortalSession,
   SignupRequest,
 } from './generated/types'
 import { TRIAL_DAYS } from '../content/plans.generated'
@@ -51,6 +52,8 @@ export interface WebApi {
   revokeDevice(deviceId: string): Promise<void>
   getEntitlement(): Promise<Entitlement>
   createCheckoutSession(body: CheckoutRequest): Promise<CheckoutSession>
+  /** Opens the provider's hosted page for changing plan or cancelling. */
+  createPortalSession(): Promise<PortalSession>
   getDownloads(): Promise<Downloads>
 }
 
@@ -123,6 +126,7 @@ export function createHttpApi(options: HttpApiOptions): WebApi {
     getEntitlement: () => request<Entitlement>('getEntitlement'),
     createCheckoutSession: (body) =>
       request<CheckoutSession>('postBillingCheckoutSessions', { body }),
+    createPortalSession: () => request<PortalSession>('postBillingPortalSessions'),
     getDownloads: () => request<Downloads>('getDownloads'),
   }
 }
@@ -351,6 +355,16 @@ export function createMockApi(options: MockApiOptions = {}): WebApi {
       // The stand-in mints a place to send the browser; it never charges anyone.
       return {
         url: `https://billing.h1bot.local/checkout/${body.plan}-${nextCheckout++}`,
+        expiresAt: now() + CHECKOUT_TTL_MS,
+      }
+    },
+
+    async createPortalSession() {
+      const { accountId } = requireAccount()
+      // The portal is where a plan is changed or cancelled. Same stand-in rule:
+      // the URL is minted, nothing is charged or changed here.
+      return {
+        url: `https://billing.h1bot.local/portal/${accountId}-${nextCheckout++}`,
         expiresAt: now() + CHECKOUT_TTL_MS,
       }
     },

@@ -81,6 +81,8 @@ export interface BotRecord {
   readonly permissionLevel: PermissionLevel
   readonly model: ModelRef
   readonly standingInstructions: string
+  /** Creation time when known; the local server lists bots oldest-first. */
+  readonly createdAt?: number
   /** Durable task backing this bot's current run, when there is one. */
   readonly taskId?: string
 }

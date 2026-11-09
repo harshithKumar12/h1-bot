@@ -48,11 +48,20 @@ export function readPreview(search: string, now: number): Preview | null {
   if (value === 'trial') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('trial', now) } }
   }
-  if (value === 'trial-ended' || value === 'expired') {
+  if (value === 'trial-ended') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('trial-ended', now) } }
   }
   if (value === 'free') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('free', now) } }
+  }
+  if (value === 'limited' || value === 'free-over-limit') {
+    return {
+      screen: 'workspace',
+      deps: { now, entitlement: previewEntitlement('free-over-limit', now) },
+    }
+  }
+  if (value === 'expired') {
+    return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('expired', now) } }
   }
   if (value === 'offline') {
     return {

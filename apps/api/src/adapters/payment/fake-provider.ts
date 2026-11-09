@@ -108,7 +108,7 @@ export class FakePaymentProvider implements PaymentProviderPort {
     return actual.length === expected.length && timingSafeEqual(actual, expected)
   }
 
-  parseEvent(rawBody: string): ProviderEvent {
+  parseEvent(rawBody: string, _headers?: Readonly<Record<string, string>>): ProviderEvent {
     let parsed: unknown
     try {
       parsed = JSON.parse(rawBody)

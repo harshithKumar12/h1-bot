@@ -12,7 +12,9 @@ Each session edits only its own row and its own notes block. Status: not started
 | S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
-| S10 | QA, security review, release candidate | 3 | s10-qa | not started | | |
+| S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-07 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; see notes for blockers (packaged shell uses mock data, no Razorpay adapter, USD hardcoded) |
+| L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
+| L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
 
 ## Notes per session
 ### S0
@@ -667,6 +669,60 @@ Each session edits only its own row and its own notes block. Status: not started
     memory and reset on restart, there is no durable audit event
     (`RuntimePort.appendEvent` is still a contract request), and there is no UI/API
     for reviewing delegations.
+### L2
+- **Automation persistence (adds to S7b/S8's in-memory definitions).** A synchronous
+  `AutomationPersistence` interface lands in `packages/automation/src/persistence.ts`;
+  `WorkflowRegistry`, `TriggerRegistry` and `TemplateRegistry` accept a `persistence`
+  option and write through on register/remove/`markScheduleFired` (corrupt rows are
+  skipped rather than dropping the whole load), and `hydrate()` replays saved rows.
+  Built-in templates are not persisted (`persistEnabled` flag). The SQLite adapter is
+  `packages/runtime-server/src/automation-store.ts` (`SqliteAutomationStore`), reading
+  `DurableRuntime.database` (new public getter) so the S8 core never reaches into SQL.
+  The table is created by forward-only migration `0004_automation_templates` in
+  `packages/runtime/src/migrations.ts`; shipped `0003` is untouched. Because
+  `packages/contracts` is frozen, `automation_templates` is not yet in `SQLITE_TABLES`
+  — a contract request was filed (workaround = the local `0004`, using the contract
+  name with no alias), and `verify()` ignores the extra table until then.
+- **Template CRUD over HTTP.** `POST/DELETE /api/automation/templates` register and
+  remove user templates; `GET` lists built-ins plus user templates, `?category=`
+  filters. A removed template returns `template_not_found`. Templates survive a
+  restart, verified by a test that closes and reopens the same DB file.
+- **Runtime events now forward into event triggers, with loop protection (L2 closes
+  the S7b caveat).** `DurableRuntime.subscribeAll()` registers a whole-server
+  subscriber; `flushEvents` dispatches per-handler in try/catch. The server-side
+  `AutomationService` owns a serialized `forwarding` queue
+  (`subscribeRuntimeEvents`, type-guarded against `subscribeAll`) so a burst of
+  events cannot interleave trigger fires. `AutomationManager` only lets its **own**
+  tasks trigger more work: `createTask` records every run (runWorkflow, run_task,
+  runAgent, delegate) in an `ownedTasks` set, and `handleEvent` checks both that set
+  and the durable idempotency-key prefix (`workflow:`/`agent:`/`delegation:`) on every
+  candidate event, dropping the events a workflow run itself emits. The test starts an
+  interactive task, waits for `automation.trigger.fired`, sleeps past a would-be
+  retrigger, and asserts exactly one firing and exactly one workflow task.
+- **Razorpay payment adapter (INR).** `apps/api/src/adapters/payment/razorpay-provider.ts`
+  implements `PaymentProviderPort`. `parseEvent` gained a `headers` parameter (fake
+  provider and billing service pass them through) so the adapter can verify
+  `x-razorpay-signature` (HMAC-SHA256 hex of the raw body) and dedupe on
+  `x-razorpay-event-id`. Checkout uses `POST /v1/subscriptions` -> `short_url`, plan
+  ids from env (`H1BOT_RAZORPAY_*`, only parsed when `H1BOT_PAYMENT_PROVIDER=razorpay`;
+  default stays `fake`), and `subscription.charged` maps to `subscription.renewed`.
+  `createPortalSession` returns `H1BOT_RAZORPAY_PORTAL_URL` when set, otherwise throws
+  honestly (Razorpay has no hosted billing portal). Keys come from env only and are
+  never logged or committed. 20 new tests (signature/header verify, event mapping,
+  plan-from-id with notes fallback, checkout shape, portal configured/missing, config
+  parsing, registry wiring).
+- **Lapsed trial → Free with read-only local bots.** In `apps/api/src/domain/entitlement.ts`,
+  `toEntitlement` maps `status === 'trial'` with `trialEndsAt <= now` to `plan: 'free'`,
+  `status: 'active'`, trial/period end nulled, limits from `PLAN_CATALOG.free`.
+  `packages/runtime-server` marks bots beyond `botLimit` read-only (oldest `botLimit`
+  writable by `created_at ASC`) and returns `403 bot_read_only` on
+  `POST /api/tasks` and `tasks/:id/start|resume`; history stays readable. Paid-plan
+  lapse keeps its `expired` semantics. Tests cover the fallback (plan free/active,
+  botLimit 2, dates null) and the read-only gating (3 seeded bots, oldest 2 writable).
+- **Docs:** `docs/DECISIONS.md` records three decisions (trial→Free, Razorpay INR,
+  portal-URL-or-throw). Contract requests appended for the `automation_templates`
+  table name. See the relevant notes under S7/S7b/S8 for the pre-existing automation
+  behavior this adds to.
 ### S9
 - K1–K5 implemented on `s9-release`: Electron shell (`src/shell/main.mjs`,
   `preload.cjs`) plus typed, unit-tested modules for deep links, native window
@@ -706,7 +762,138 @@ Each session edits only its own row and its own notes block. Status: not started
   `H1BOT_DOWNLOAD_SSH_KEY` and `H1BOT_DOWNLOAD_HOST` exist; otherwise the
   installers and manifest still land on the GitHub release. No contract changes
   were needed.
+### L1
+- Scope: W5/W7/D11/D13/G1/G2 re-verified against the real code, DECISIONS
+  (1) trial/lapse → Free 2 bots with read-only extras, a cancel/change plan
+  page that opens the provider portal, and screenshots of every page/state.
+  No contract changes; edits stay in `apps/web`, `apps/desktop` and `docs`.
+- **DECISIONS (1)** — `apps/desktop/src/renderer/lib/plan.ts` derives the
+  effective status from the entitlement (active Free with a past `trialEndsAt`
+  is not locked), computes `effectiveBotLimit` (Free 2 when the plan is
+  locked/ended), keeps the earliest-created bots usable, marks the rest
+  read-only, and emits `trial-ended`/`free-limit` banners. The workspace blocks
+  sends/starts, `BotList` shows the lock and "N bots · M allowed", and
+  `NewTaskDialog` disables read-only bots with an upgrade notice. History is
+  never hidden.
+- **DECISIONS (2)** — currency and provider are not hardcoded:
+  `apps/web/src/config/billing.ts` exposes `VITE_CURRENCY` (neutral placeholder
+  when unset), prices come from the plan catalog/API, and checkout/portal URLs
+  come from the provider (`H1BOT_CHECKOUT_BASE_URL` for the fake provider).
+- **DECISIONS (3)** — hosting is recorded as undecided with a recommended
+  minimal deployment; nothing in the code assumes a host.
+- **Cancel/change plan** — `POST /billing/portal-sessions` is exposed by the web
+  client (http + mock), `ChangePlanPage` is routed at `/billing/change-plan`,
+  and the billing page links to it; the provider portal URL is never built in
+  the browser.
+- **Verification** — `bun docs/qa/verify-l1.ts` boots the real `apps/api`
+  `createApi` (MemoryStore + FakePaymentProvider) on a real socket, drives it
+  with the website's `createHttpApi`, boots the real `packages/runtime-server`
+  + durable runtime on a temp directory/`:memory:` and drives bots/tasks
+  through its loopback HTTP API, then applies the real desktop plan rules to
+  the real entitlement. Result: **48/48 checks passed**; report in
+  `docs/qa/verification.md`. W5/W7/D13/G1/G2 are ticked.
+- **D11 stays partial/unticked** — the desktop minted a real pairing code
+  through the loopback server and the website authorised the desktop with it,
+  and the desktop reported the paired computer. The packaged
+  `h1bot://pair?code=…` browser → signed-installer hand-off still needs signed
+  installers (S9 limitation), so it is not claimed as end-to-end here.
+- **Known follow-up (outside L1 ownership)** — G2 passes (the bot's standing
+  instructions reach the run), but `packages/runtime-server` copies bot
+  instructions onto the task and `packages/runtime` joins bot + task
+  instructions, so the model receives them twice. That is S4/S7 code; noted in
+  `docs/qa/verification.md` for the owners.
+- **Screenshots** — captured with Playwright by
+  `bun run --filter @h1bot/web qa:screens` into `docs/qa/screens` (24 website +
+  21 desktop states, all non-blank). Website:
+  `web-home.png`, `web-home-mobile.png`, `web-product.png`,
+  `web-how-it-works.png`, `web-pricing.png`, `web-download.png`,
+  `web-downloaded.png`, `web-docs.png`, `web-signin.png`,
+  `web-signin-error.png`, `web-signup.png`, `web-signup-error.png`,
+  `web-account-signed-out.png`, `web-account-trial.png`,
+  `web-billing-signed-out.png`, `web-billing-trial.png`,
+  `web-change-plan.png`, `web-change-plan-portal.png`,
+  `web-change-plan-signed-out.png`, `web-device-signed-out.png`,
+  `web-device-code-minted.png`, `web-device-code-supplied.png`,
+  `web-device-code-signed-out.png`, `web-not-found.png`.
+  Desktop: `desktop-signin-idle.png`, `desktop-signin-pairing.png`,
+  `desktop-signin-waiting_for_browser.png`, `desktop-signin-success.png`,
+  `desktop-signin-offline.png`, `desktop-signin-timed_out.png`,
+  `desktop-signin-browser_failed.png`, `desktop-signin-device_limit.png`,
+  `desktop-signin-email_unverified.png`, `desktop-signin-trial_unavailable.png`,
+  `desktop-empty.png`, `desktop-workspace.png`, `desktop-trial.png`,
+  `desktop-limited.png`, `desktop-free.png`, `desktop-trial-ended.png`,
+  `desktop-expired.png`, `desktop-lease-expired.png`, `desktop-offline.png`,
+  `desktop-device.png`, `desktop-approval.png`.
+- **Tests/build** — web 96 tests, desktop 153 tests, typecheck/lint/build clean;
+  root `bun run lint`, `typecheck`, `test` and `build` ran before the commit.
+  The pricing and docs copy no longer claims US dollars and now states the Free
+  fallback (the currency note appears only when `VITE_CURRENCY` is unset).
+- **S10 gate** — the L1 gate S10 was waiting on is satisfied: the screenshots
+  and the end-to-end re-verification of W5/W7/D13/G1/G2 are committed. S10 owns
+  its own row, so it is left for that session to move.
+
 ### S10
+
+**Release-candidate work, 2026-11-07 (branch `s10-qa`).**
+
+1. **Windows installer signing — measured, and it is unsigned.** `docs/release/RELEASE.md`
+   records `Get-AuthenticodeSignature` on
+   `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` (current build:
+   121,542,126 bytes, SHA-256
+   `DE53CEAA45A6805B33318E0C0FAF3BE65EB57C6672CDB143DAB48BEAFC015B26`;
+   electron-builder 26.15.7, channel `dev`): `Status NotSigned`, `SignatureType None`,
+   empty `SignerCertificate` and `TimeStamperCertificate`. The inner `H1BOT Dev.exe`
+   is likewise unsigned, and `dev.yml` declares no `publisherName` or signature. It is
+   **unsigned, not self-signed**. The doc lists the three paths to a real certificate
+   (PFX file, cloud HSM, Azure Trusted Signing), the electron-builder variables each
+   needs, the verification commands, and a CI gate that refuses unsigned beta/prod
+   builds. Nothing was shipped signed: a throwaway self-signed `CN=H1Bot Dev`
+   certificate was created during QA to try the signing path, the build run afterwards
+   was still `NotSigned`, and both the certificate and its `.pfx` export were deleted.
+
+2. **macOS `.dmg` CI plus a manual acceptance checklist.** `.github/workflows/qa-release.yml`
+   builds a universal `.dmg` on `macos-14`; it signs and notarizes only when Apple
+   credentials are present and otherwise says so in the summary. The `require_signed`
+   input turns a missing certificate into a failure, `hdiutil verify` checks the image,
+   and `codesign`/`spctl` output plus the artifact are uploaded. `docs/release/ACCEPTANCE.md`
+   is the human pass: install, launch, sign in, `h1bot://` pairing (with negative cases),
+   run a task, kill and resume, update check, uninstall, and a result log.
+
+3. **macOS keychain adapter reviewed and fixed; the smoke test now runs on a Mac.**
+   `packages/safety/src/secrets/macos.ts` had the same class of bug as the Windows
+   adapter: values were interpolated into a multi-line `security -i` script and quoted
+   ad hoc, so a hostile pasted value could break out of its line. It now validates
+   `serviceName` against the shared safe charset, emits exactly one unquoted
+   charset-restricted `security -i` command, and reads the item back after writing to
+   catch a silent `-i` failure. `qa/keychain-smoke.ts` creates a throwaway macOS
+   keychain (restored and deleted afterwards), round-trips a hostile value, checks the
+   raw encoded storage form, and rejects a hostile service name; the Windows path is
+   unchanged. Verification: `packages/safety` 251 pass / 812 expects, typecheck and lint
+   clean; `bun x tsc -p qa/tsconfig.json` and `bun x oxlint qa` clean;
+   `bun qa/keychain-smoke.ts` on Windows 15/15 PASS.
+
+4. **Deployment for one VPS + Docker Compose.** Decisions are recorded in
+   `docs/DECISIONS.md` (INR + Razorpay; one VPS, Caddy auto-TLS, Bun API container,
+   Postgres 17 container with a volume). `deploy/` contains the compose file, both
+   Dockerfiles with build-context dockerignores, the two Caddyfiles, `backup.sh`,
+   `.env.example` and a README with the full env-var table (including
+   `H1BOT_PAIRING_SECRET` and the payment keys, no real values). Verified against a real
+   Docker daemon: both images build, `postgres` and `api` come up healthy, migrations
+   `001`–`003` apply, and Caddy routes `/` → web (200 text/html), `/api/*` → API with the
+   prefix stripped (200 JSON), assets 200, and non-`/api` API paths 404. Not verified:
+   real Let's Encrypt issuance (no public DNS here) and restore against a
+   production-sized dump.
+
+**Open blockers, none of them ticked:**
+
+- The packaged shell (`apps/desktop/src/shell/main.mjs`) never starts the runtime server
+  nor sets `__H1BOT_LOCAL_SERVER__`, so a packaged build falls back to mock data. Every
+  end-to-end item in `ACCEPTANCE.md` is blocked by this (§0 of that file).
+- `H1BOT_PAYMENT_PROVIDER=razorpay` throws at boot: `apps/api/src/adapters/payment/index.ts`
+  only implements `fake`. The env example therefore defaults to `fake` and marks
+  `RAZORPAY_*` as *not read yet* until the adapter (S2-owned) lands.
+- `apps/web` hardcodes `USD`: INR needs `apps/web/scripts/generate-pricing.ts` and
+  `apps/web/src/content/plans.ts` switched to `INR`/`en-IN`.
 
 ## Merge log
 
@@ -724,3 +911,69 @@ Merged in order, each rebased onto `main` first and gated on root lint (`--deny-
 - Skipped because already merged: #1, #2, #3, #7, #9 (`s9-release`). No open PR outside the requested list at the start (`gh pr list` showed only #10 and #11).
 - Post-merge on `main` (`ec50a34`): `bun run check` exit 0 (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 247, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0; `bun install` in `packages/opencode-core` exit 0; `bun run smoke:real` PASS in 40.3 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
 - No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges; only `.env.example` and `secrets` source modules.
+
+### Merge captain — 2026-11-07
+
+Fresh clone of `origin` into `D:\h1bot-merge`. Only #12 was still open; #10, #1, #3, #2, #7, #9 (`s9-release`) and #11 were already merged. No open PR outside the requested list.
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #12 | `s10-qa` | `3e8c5e9` | PASS |
+
+- #12 needed two passes: the first merge (`bddec2e`, head `1e1493e`) was followed by a doc-only fix on the PR (`8d15cb7`, correcting the Windows installer claim to unsigned), rebased as `0e3221d` and merged in `3e8c5e9`; GitHub now reports #12 MERGED.
+- Per-PR gates: root lint (`--deny-warnings`), typecheck, test and build all exit 0; `bun test qa` also passes on the branch (45 tests across 8 files, 451 expect() calls).
+- Post-merge on `main` (`3e8c5e9`): `bun run check` exit 0 in 88.0 s (lint, typecheck, web 87, runtime-server 68, api 110 + 1 skip, desktop 145, runtime 51, automation 269, safety 248, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 22.6 s; `bun run smoke:real` PASS (reclaimed, resumable, resumed step, done, report.md, logs clean) in 51.4 s.
+- No tracked `.env`, `.sqlite`, `.db` or `.pem` files before or after the merges.
+
+### Merge captain — 2026-11-07 (leftovers)
+
+Second round in `D:\h1bot-merge`, starting at `f6af891`. Three open PRs, merged in the requested order (L2 → L3 → L1), each rebased onto `main` first and gated on root lint (`--deny-warnings`), typecheck, tests and build:
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #14 | `l2-leftovers` | `a34953d` | PASS |
+| #13 | `s10-qa` | `57ced88` | PASS |
+| #15 | `l1-leftovers` | `21e541d` | PASS |
+
+- #14 rebased cleanly; adds migration `0004_automation_templates` (`main` had 0001–0003, so no number collision). `api` 120 tests; lint, typecheck, test and build all exit 0.
+- #13 conflicted in `docs/DECISIONS.md` (both sides added the file): resolved by concatenating L2's ADRs and S10's decisions, keeping both. The `docs/PROGRESS.md` conflict kept the merged S10 row and L2's row and added L1's. No new migration.
+- #15 conflicted in `docs/DECISIONS.md` and `docs/PROGRESS.md`: kept the two ADR sets and appended L1's desktop Free-fallback rule plus its Wave 1 decision log (L1's answers to questions 2 and 3 were written before the ADRs and are superseded by them). The table keeps the S10 and L2 rows and adds L1's.
+- `packages/contracts` was not changed by any of the three merges; no lockfile conflicts (`bun install` reported "no changes" each round).
+- Post-merge on `main` (`21e541d`): `bun run check` exit 0 in 191.5 s (lint, typecheck, web 96, api 119 + 1 skip, runtime-server 72, desktop 153, runtime 51, automation 269, safety 251, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 25.9 s; `bun test qa` 45 tests across 8 files exit 0 in 20.7 s; `bun run smoke:real` PASS in 48.7 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before or after the merges — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules.
+
+### S10 QA notes
+
+**Bug found and fixed:** `packages/safety/src/secrets/windows.ts` silently failed every credential
+operation on a real Windows machine. The PowerShell script fed to `powershell -Command -` used a
+multi-line here-string (`@"..."@`) which `-Command -` (stdin mode) parses line by line, silently
+discarding everything after `"@`. This means every `set`, `get`, `delete` and `list` call returned
+empty stdout and threw `secret_store_failed`. The fix: send the script via `-EncodedCommand`
+(base64 UTF-16LE) and keep the request JSON on stdin. The smoke test now passes all 13 checks.
+
+**QA layout:** `qa/` (not a workspace member, `bun test qa/...`), `qa/docs/RELEASE-CANDIDATE.md`,
+`docs/qa/`. Two-mode harness: Mode R (real `DurableRuntime` + injected `StepRunner`) for Q1/Q2/Q3/Q7;
+Mode S (direct `SafeExecutor`/`ApprovalGate`/`PermissionEngine`) for Q2 executor tests.
+
+**Q7:** The scripted harness `stream()` was not called in Q7's custom `StepRunner`, so the
+`agent.message` event never reached the durable event log. Fixed by calling `harnessPort.stream()`
+with a `forward` callback before `context.callTool()` and `harnessPort.stop()` after.
+
+**Tests run:**
+- `bun x oxlint qa` — exit 0 (Q1–Q7, checklist-audit, support files)
+- `bun x tsc -p qa/tsconfig.json` — exit 0
+- `bun test qa` — 32 pass, 0 fail, 451 expect() calls
+- `bun test packages/safety` — 248 pass, 0 fail, 800 expect() calls
+- `bun qa/keychain-smoke.ts` — 13 pass, 0 fail (real Windows Credential Manager, `h1bot/secrets/` namespace)
+- Windows installer: `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` — 121 MB, NSIS,
+  **unsigned** (no code-signing certificate on this host), `.blockmap` present. Build command:
+  `bun run --cwd apps/desktop package:win`. `Get-AuthenticodeSignature` reports `NotSigned`;
+  `CSC_LINK`/`CSC_KEY_PASSWORD` were unset, so electron-builder's signing step had no certificate.
+
+**Q5:** Origin check notes — `Origin: null` is refused by the local API guard; `file://` origin is
+allowed by default (`H1BOT_ALLOW_FILE_ORIGIN` defaults true) because the packaged desktop renderer
+loads from disk; `h1bot://app` is always in `allowedOrigins`.
+
+**Q6:** Runtime "rollback" = restore the pre-migration backup (SQLite `VACUUM INTO`); apps/api has
+no rollback by design (forward-only). The test covers per-migration transaction rollback on failure
+plus refusal of tampered/reordered/future/damaged migrations.

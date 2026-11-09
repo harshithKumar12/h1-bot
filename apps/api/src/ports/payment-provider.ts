@@ -62,8 +62,12 @@ export interface PaymentProviderPort {
   /** Adapter name; must match the `provider` field on incoming events. */
   readonly name: string
   verifySignature(input: SignatureInput): boolean
-  /** Parses a verified raw body. Throws `InvalidProviderEventError` on bad input. */
-  parseEvent(rawBody: string): ProviderEvent
+  /**
+   * Parses a verified raw body. Throws `InvalidProviderEventError` on bad input.
+   * Headers are passed through so providers that carry their event id (or
+   * signature variant) in a header can honour it.
+   */
+  parseEvent(rawBody: string, headers?: Readonly<Record<string, string>>): ProviderEvent
   /**
    * Mints a hosted checkout URL for `input.plan`.
    *

@@ -53,7 +53,7 @@ describe('composer (D3)', () => {
     expect(within(thread).queryByText('notes.txt')).not.toBeInTheDocument()
   })
 
-  it('replaces the composer with the read-only notice when the plan has ended', async () => {
+  it('keeps the composer disabled for an allowed bot and the read-only notice for a locked bot', async () => {
     const now = 1_700_000_000_000
     const deps = await makeDeps({
       entitlement: previewEntitlement('trial-ended', now),
@@ -61,11 +61,22 @@ describe('composer (D3)', () => {
     renderWorkspace(deps)
 
     const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
+    const input = within(thread).getByRole('textbox', { name: 'Message Build bot' })
 
-    expect(within(thread).queryByRole('textbox', { name: 'Message Build bot' })).not.toBeInTheDocument()
-    expect(within(thread).getByText('This bot is read-only on your current plan')).toBeInTheDocument()
-    expect(within(thread).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Build bot\./ })).toHaveAccessibleName(
+    expect(input).toBeDisabled()
+    expect(within(thread).getByRole('button', { name: 'Send' })).toBeDisabled()
+    expect(within(thread).getByRole('button', { name: 'Attach files' })).toBeDisabled()
+    expect(
+      within(thread).getByText(/Your trial ended\. H1Bot falls back to Free/, { selector: '.composer__hint' }),
+    ).toBeInTheDocument()
+
+    // Bots past the Free allowance lose the composer entirely (design-desktop §7).
+    fireEvent.click(screen.getByRole('button', { name: /^Report bot\./ }))
+    const readOnlyThread = screen.getByRole('region', { name: 'Conversation with Report bot' })
+    expect(within(readOnlyThread).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(within(readOnlyThread).getByText('This bot is read-only on your current plan')).toBeInTheDocument()
+    expect(within(readOnlyThread).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Report bot\./ })).toHaveAccessibleName(
       /Read-only on your current plan/,
     )
   })

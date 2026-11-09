@@ -1,0 +1,154 @@
+name: QA release — macOS DMG
+
+# K2 packaging job for acceptance testing. It builds the real universal .dmg on a
+# macOS runner and uploads it with the update metadata.
+#
+# Signing is conditional:
+#   * MACOS_CERTIFICATE + MACOS_CERTIFICATE_PASSWORD present -> electron-builder
+#     signs with a Developer ID (the same variables release-desktop.yml uses);
+#   * absent -> the build is UNSIGNED on purpose (CSC_IDENTITY_AUTO_DISCOVERY is
+#     turned off so a stray keychain identity on the runner cannot half-sign it),
+#     and notarization is skipped.
+#
+# An unsigned DMG is for internal acceptance only. Set `require_signed` to fail
+# the job when the credentials are missing. This workflow never publishes.
+#
+# The manual script that consumes this artifact is docs/release/ACCEPTANCE.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Build channel (dev builds do not enforce update signatures)
+        type: choice
+        options: [dev, beta, prod]
+        default: dev
+      require_signed:
+        description: Fail instead of building unsigned when Apple credentials are missing
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/contracts/**'
+      - 'packages/design-tokens/**'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/qa-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-dmg:
+    name: macOS universal .dmg
+    runs-on: macos-14
+    env:
+      H1BOT_CHANNEL: ${{ inputs.channel || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install workspace
+        run: bun install --frozen-lockfile
+
+      - name: Detect signing credentials
+        id: creds
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$MACOS_CERTIFICATE" ] && [ -n "$MACOS_CERTIFICATE_PASSWORD" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No MACOS_CERTIFICATE/MACOS_CERTIFICATE_PASSWORD: building an unsigned DMG."
+          fi
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Apple notarization credentials: skipping notarization."
+          fi
+
+      - name: Enforce require_signed
+        if: inputs.require_signed && steps.creds.outputs.signed != 'true'
+        run: |
+          echo "::error::require_signed was set, but MACOS_CERTIFICATE/MACOS_CERTIFICATE_PASSWORD are missing."
+          exit 1
+
+      - name: Build the universal DMG
+        working-directory: apps/desktop
+        env:
+          CSC_LINK: ${{ steps.creds.outputs.signed == 'true' && secrets.MACOS_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ steps.creds.outputs.signed == 'true' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.creds.outputs.signed == 'true' && 'true' || 'false' }}
+          APPLE_ID: ${{ steps.creds.outputs.notarize == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.creds.outputs.notarize == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.creds.outputs.notarize == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          # This job is the acceptance build, never a notarization gate.
+          H1BOT_REQUIRE_NOTARIZE: '0'
+          H1BOT_SKIP_NOTARIZE: ${{ steps.creds.outputs.notarize == 'true' && '0' || '1' }}
+        run: bun run package:mac
+
+      - name: Verify the artifacts and report the signature state
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          DMG=$(ls dist/installers/*.dmg | head -n 1)
+          echo "dmg: $DMG ($(du -h "$DMG" | cut -f1))"
+          hdiutil verify "$DMG"
+
+          APP=$(find dist/installers -maxdepth 3 -name '*.app' -print -quit)
+          if [ -z "$APP" ]; then
+            echo "::error::electron-builder did not leave an .app bundle next to the DMG"
+            exit 1
+          fi
+          echo "app: $APP"
+          echo "signed: ${{ steps.creds.outputs.signed }}"
+
+          if codesign -dvv "$APP" 2>&1 | grep -q 'Authority='; then
+            codesign -dvv "$APP" 2>&1 | grep -E 'Identifier|Authority|Timestamp' || true
+            echo "codesign: Developer ID signature present"
+          else
+            echo "codesign: unsigned (expected when signing credentials are absent)"
+          fi
+
+          if spctl -a -vv --type execute "$APP"; then
+            echo "Gatekeeper: accepted"
+          else
+            echo "Gatekeeper: rejected (expected for an unsigned acceptance build)"
+          fi
+
+          {
+            echo "### macOS DMG"
+            echo ""
+            echo "- channel: \`${{ inputs.channel || 'dev' }}\`"
+            echo "- signed: \`${{ steps.creds.outputs.signed }}\`"
+            echo "- notarized: \`${{ steps.creds.outputs.notarize }}\`"
+            echo "- artifact: \`$(basename "$DMG")\`"
+            echo ""
+            echo "Run the manual checklist in \`docs/release/ACCEPTANCE.md\` against this artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the DMG and update metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: h1bot-macos-dmg
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            apps/desktop/dist/installers/*.dmg
+            apps/desktop/dist/installers/*.zip
+            apps/desktop/dist/installers/*.blockmap
+            apps/desktop/dist/installers/*.yml

@@ -15,6 +15,7 @@ export interface Props {
   readonly defaultBotId: string | null
   readonly locked: boolean
   readonly lockedReason: string | null
+  readonly readOnlyBotIds: ReadonlySet<string>
   readonly onStart: (draft: TaskDraft) => Promise<boolean>
   readonly onNewBot: () => void
   readonly onManagePlan: () => void
@@ -26,19 +27,25 @@ export function NewTaskDialog({
   defaultBotId,
   locked,
   lockedReason,
+  readOnlyBotIds,
   onStart,
   onNewBot,
   onManagePlan,
   onClose,
 }: Props) {
-  const initial = bots.find((bot) => bot.id === defaultBotId) ?? bots[0]
+  const usable = bots.filter((entry) => !readOnlyBotIds.has(entry.id))
+  const initial =
+    bots.find((entry) => entry.id === defaultBotId && !readOnlyBotIds.has(entry.id)) ??
+    usable[0] ??
+    bots[0]
   const [botId, setBotId] = useState(initial?.id ?? '')
   const [goal, setGoal] = useState('')
   const [permission, setPermission] = useState<PermissionLevel>(initial?.permissionLevel ?? 'workspace_write')
   const [busy, setBusy] = useState(false)
 
   const bot = bots.find((entry) => entry.id === botId) ?? initial
-  const canStart = !locked && !busy && goal.trim() !== '' && bot !== undefined
+  const botReadOnly = bot !== undefined && readOnlyBotIds.has(bot.id)
+  const canStart = !locked && !botReadOnly && !busy && goal.trim() !== '' && bot !== undefined
 
   if (bots.length === 0) {
     return (
@@ -101,6 +108,21 @@ export function NewTaskDialog({
           </div>
         ) : null}
 
+        {!locked && botReadOnly ? (
+          <div className="form__notice form__notice--danger">
+            <Icon name="lock" size={16} />
+            <div>
+              <p>
+                This bot is read-only on the Free allowance. Pick a bot inside the allowance, or
+                manage the plan to make it active again.
+              </p>
+              <button type="button" className="link-btn" onClick={onManagePlan}>
+                Manage plan
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <label className="field">
           <span className="field__label">Bot</span>
           <select
@@ -112,8 +134,9 @@ export function NewTaskDialog({
             }}
           >
             {bots.map((entry) => (
-              <option key={entry.id} value={entry.id}>
+              <option key={entry.id} value={entry.id} disabled={readOnlyBotIds.has(entry.id)}>
                 {entry.name}
+                {readOnlyBotIds.has(entry.id) ? ' (read-only)' : ''}
               </option>
             ))}
           </select>

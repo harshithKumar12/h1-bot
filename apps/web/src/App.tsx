@@ -12,6 +12,7 @@ import { SignInPage } from './pages/SignInPage'
 import { SignUpPage } from './pages/SignUpPage'
 import { AccountPage } from './pages/AccountPage'
 import { BillingPage } from './pages/BillingPage'
+import { ChangePlanPage } from './pages/ChangePlanPage'
 import { DevicePage } from './pages/DevicePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
@@ -39,6 +40,8 @@ function renderRoute(route: Route) {
       return <AccountPage />
     case 'billing':
       return <BillingPage />
+    case 'change-plan':
+      return <ChangePlanPage />
     case 'device':
       return <DevicePage {...(route.params.code ? { code: route.params.code } : {})} />
     case 'not-found':

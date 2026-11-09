@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { SECRET_KEYS, type Entitlement, type PermissionLevel, type SecretsPort } from '@h1bot/contracts'
 import type { AccountRecord } from '../../data/types'
 import { PERMISSION_LABELS } from '../../data/types'
-import { planLine } from '../../lib/plan'
+import { effectiveBotLimit, planLine } from '../../lib/plan'
 import { readModelConfig, writeModelConfig } from '../../lib/model-config'
 import { readAppInfo, type AppInfo } from '../../shell/native-window'
 import { Dialog } from '../ui/Dialog'
@@ -251,7 +251,7 @@ export function SettingsDialog({
             <div>
               <dt>Bots</dt>
               <dd>
-                {botsUsed} of {entitlement.botLimit} bots used
+                {botsUsed} of {effectiveBotLimit(entitlement, now)} bots used
               </dd>
             </div>
             <div>

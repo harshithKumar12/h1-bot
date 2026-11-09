@@ -34,6 +34,7 @@ import {
 } from './execution.js'
 import { IntegrationRegistry } from './integrations.js'
 import { McpClient, McpServerRegistry, McpToolHost, hostedToolsFor } from './mcp.js'
+import type { AutomationPersistence } from './persistence.js'
 import { TemplateRegistry } from './templates.js'
 import { InMemoryMemoryStore, LearnedWorkflowStore, MemoryService } from './memory.js'
 import { AlwaysOnScheduler, dueScheduleSlot } from './scheduler.js'
@@ -104,6 +105,8 @@ export interface AutomationManagerOptions {
   readonly delegationPolicy?: Partial<DelegationPolicy>
   readonly templates?: readonly TaskTemplate[]
   readonly integrations?: readonly IntegrationDefinition[]
+  /** Write-through store; when present, definitions survive a process restart. */
+  readonly persistence?: AutomationPersistence
 }
 
 export interface TriggerRunOutcome {
@@ -162,6 +165,8 @@ export class AutomationManager {
   private readonly engine = new WorkflowEngine()
   private readonly delegationCounter = new DelegationCounter()
   private readonly externalSources = new Map<string, ExternalTriggerSource>()
+  /** Tasks this manager created; their events must never re-enter `handleEvent`. */
+  private readonly ownedTasks = new Set<string>()
 
   constructor(options: AutomationManagerOptions) {
     this.runtime = options.runtime
@@ -172,11 +177,20 @@ export class AutomationManager {
     this.gate = new AutomationGate(options.entitlement, this.clock)
     this.delegationPolicy = resolveDelegationPolicy(options.delegationPolicy)
 
-    this.workflows = new WorkflowRegistry({ now: this.clock })
-    this.triggers = new TriggerRegistry({ now: this.clock })
+    this.workflows = new WorkflowRegistry({ now: this.clock, ...(options.persistence === undefined ? {} : { persistence: options.persistence }) })
+    this.triggers = new TriggerRegistry({ now: this.clock, ...(options.persistence === undefined ? {} : { persistence: options.persistence }) })
     this.agents = new AgentRegistry({ now: this.clock })
-    this.templates = new TemplateRegistry(options.templates ?? [])
+    this.templates = new TemplateRegistry(
+      options.templates ?? [],
+      options.persistence === undefined ? {} : { persistence: options.persistence },
+    )
     this.integrations = new IntegrationRegistry(options.integrations ?? [])
+
+    if (options.persistence !== undefined) {
+      this.workflows.hydrate(options.persistence.loadWorkflows())
+      this.triggers.hydrate(options.persistence.loadTriggers())
+      this.templates.hydrate(options.persistence.loadTemplates())
+    }
 
     const ledger = options.ledger ?? new InMemoryTriggerLedger()
     this.ledger = ledger
@@ -248,6 +262,7 @@ export class AutomationManager {
       model: definition.runner.model,
       idempotencyKey: `workflow:${definition.id}:${runKey}`,
     })
+    this.ownedTasks.add(task.id)
 
     if (task.state !== 'queued') {
       const status = task.state === 'done' ? 'done' : task.state === 'failed' ? 'failed' : 'stopped'
@@ -372,6 +387,7 @@ export class AutomationManager {
           ...(instructions === '' ? {} : { instructions }),
           idempotencyKey: `workflow:${definition.id}:${runKey}:task:${taskCounter}`,
         })
+        this.ownedTasks.add(child.id)
         observed.push({ actionType: 'run_task', ok: true, input: { goal } })
         return child.id
       },
@@ -552,6 +568,10 @@ export class AutomationManager {
   }
 
   async handleEvent(event: EventEnvelope): Promise<readonly TriggerRunOutcome[]> {
+    // Loop protection: a run's own task events must never retrigger a run.
+    // The in-memory set covers the current process; the idempotency-key prefix
+    // covers tasks created before a restart.
+    if (await this.isOwnedTask(event.taskId)) return []
     const outcomes: TriggerRunOutcome[] = []
     for (const trigger of this.triggers.list()) {
       if (trigger.kind !== 'event' || !trigger.enabled) continue
@@ -733,6 +753,7 @@ export class AutomationManager {
         ? {}
         : { idempotencyKey: `agent:${agent.id}:${options.idempotencyKey}` }),
     })
+    this.ownedTasks.add(task.id)
     await this.runtime.checkpoint(task.id, {
       label: `agent:${agent.id}:plan`,
       state: { goal: plan.goal, todos: plan.todos, tools: plan.tools },
@@ -823,6 +844,7 @@ export class AutomationManager {
       ...(request.parentTaskId === undefined ? {} : { parentId: request.parentTaskId }),
       idempotencyKey: `delegation:${digest}`,
     })
+    this.ownedTasks.add(child.id)
     this.delegationCounter.increment(parent.id, request.parentTaskId)
     this.emitEvent('automation.delegation.created', {
       accountId: parent.accountId,
@@ -925,6 +947,14 @@ export class AutomationManager {
     return this.templates.list(category)
   }
 
+  registerTemplate(template: TaskTemplate): TaskTemplate {
+    return this.templates.register(template)
+  }
+
+  removeTemplate(id: string): boolean {
+    return this.templates.remove(id)
+  }
+
   renderTemplate(id: string, values: Readonly<Record<string, string>> = {}): RenderedTemplate {
     return this.templates.render(id, values)
   }
@@ -1012,6 +1042,13 @@ export class AutomationManager {
 
   private async claimDelivery(key: string): Promise<boolean> {
     return this.ledger.claim(key)
+  }
+
+  private async isOwnedTask(taskId: string): Promise<boolean> {
+    if (this.ownedTasks.has(taskId)) return true
+    const task = await this.runtime.getTask(taskId)
+    const key = (task as { readonly idempotencyKey?: unknown } | null)?.idempotencyKey
+    return typeof key === 'string' && /^(?:workflow|agent|delegation):/.test(key)
   }
 
   private readonly ledger: TriggerLedger

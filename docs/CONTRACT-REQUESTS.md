@@ -241,7 +241,24 @@ from this backlog to make room for it.
   countdown; the desktop never claims pairing succeeded on its own.
 - **Breaking?** No. Additive read operation or event; S2/S7 own it.
 
-
-
 ---
+
+## Add `automation_templates` to `SQLITE_TABLES`
+
+- **Requested by:** L2
+- **Date:** 2026-11-07
+- **Contract:** `SQLITE_TABLES` in `packages/contracts/src/db/table-names.ts`
+- **Change:** add `automation_templates` to the list.
+- **Why:** S8's X8 reusable task templates were only in memory, so a user-defined
+  template disappeared on restart while workflows and triggers survived. S7b
+  persists them beside the other automation definitions; `DurableRuntime.verify()`
+  only requires the tables it knows, so the extra table is inert until the contract
+  lists it.
+- **Current workaround:** the table is created by the local forward-only migration
+  `packages/runtime/src/migrations.ts` (`0004_automation_templates`, appended, never
+  editing shipped `0003`), using the contract name `automation_templates` with no
+  temporary alias. `SqliteAutomationStore` in `packages/runtime-server` reads and
+  writes it through the synchronous runtime handle.
+- **Breaking?** No. Additive table name; only the S4 schema prefix is affected.
+- **Status:** open — filed by L2 with the `0004` migration in place.
 

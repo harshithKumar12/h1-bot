@@ -172,7 +172,6 @@ export function BotList(props: Props) {
                     <Icon name="more" size={15} />
                   </button>
                 </div>
-
                 {props.menuBotId === bot.id ? (
                   <div className="menu row-menu" role="menu" aria-label={`${bot.name} actions`} data-keep-overlay="true">
                     <button type="button" role="menuitem" className="menu__item" onClick={() => props.onEditBot(bot)}>
@@ -225,7 +224,7 @@ export function BotList(props: Props) {
               </div>
               <p className="profile-pop__line">{props.planDetail}</p>
               <p className="profile-pop__line">
-                {props.botsUsed} of {props.botLimit} bots used
+                {props.botsUsed} {props.botsUsed === 1 ? 'bot' : 'bots'} · {props.botLimit} allowed
               </p>
               <p className="profile-pop__line">
                 {props.account.computers <= 1

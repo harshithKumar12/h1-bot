@@ -66,6 +66,7 @@ function seedBots(now: number): BotRecord[] {
       status: 'needs_you',
       lastActivity: 'Wants to run npm install',
       lastActivityAt: now - 4 * MINUTE,
+      createdAt: now - 120 * DAY,
       unread: 1,
       workspaceDir: BUILD_DIR,
       permissionLevel: 'workspace_write',
@@ -80,6 +81,7 @@ function seedBots(now: number): BotRecord[] {
       status: 'running',
       lastActivity: 'Checking the pricing page',
       lastActivityAt: now - 2 * MINUTE,
+      createdAt: now - 90 * DAY,
       unread: 0,
       workspaceDir: RESEARCH_DIR,
       permissionLevel: 'read_only',
@@ -94,6 +96,7 @@ function seedBots(now: number): BotRecord[] {
       status: 'paused',
       lastActivity: 'Paused after 12 steps',
       lastActivityAt: now - 1 * HOUR,
+      createdAt: now - 60 * DAY,
       unread: 0,
       workspaceDir: REPORT_DIR,
       permissionLevel: 'workspace_write',
@@ -108,6 +111,7 @@ function seedBots(now: number): BotRecord[] {
       status: 'idle',
       lastActivity: 'Finished the weekly report',
       lastActivityAt: now - 1 * DAY,
+      createdAt: now - 30 * DAY,
       unread: 0,
       workspaceDir: NOTES_DIR,
       permissionLevel: 'read_only',
@@ -429,7 +433,7 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
 
 /** Trial, expiry and offline variants used by `?preview=` and by component tests. */
 export function previewEntitlement(
-  variant: 'trial' | 'trial-ended' | 'free' | 'monthly',
+  variant: 'trial' | 'trial-ended' | 'free' | 'free-over-limit' | 'expired' | 'monthly',
   now: number,
 ): Partial<Entitlement> {
   switch (variant) {
@@ -462,6 +466,26 @@ export function previewEntitlement(
         trialEndsAt: now - DAY,
         periodEndsAt: null,
         features: { automation: false, integrations: false },
+      }
+    case 'free-over-limit':
+      return {
+        plan: 'free',
+        status: 'active',
+        botLimit: 2,
+        botsUsed: 4,
+        trialEndsAt: now - DAY,
+        periodEndsAt: null,
+        features: { automation: false, integrations: false },
+      }
+    case 'expired':
+      return {
+        plan: 'monthly',
+        status: 'expired',
+        botLimit: 10,
+        botsUsed: 4,
+        trialEndsAt: now - 40 * DAY,
+        periodEndsAt: now - DAY,
+        features: { automation: true, integrations: true },
       }
     case 'monthly':
       return defaultEntitlement(now)
