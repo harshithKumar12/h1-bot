@@ -327,7 +327,9 @@ Status: **partially accepted — installable and verified, full journey blocked*
 
 The installer boots the bundled local runtime and renders the real UI. Sign-in
 / pairing / bot / task are blocked by the control plane not being reachable from
-this machine. Steps K1–K6 are verified; Q8 stays unticked.
+this machine. K1–K8 are verified at the levels noted below (K2 macOS is
+implementation + tests only, K7 design inspection, K8 without a signed-in user);
+Q8 stays unticked.
 
 ---
 
