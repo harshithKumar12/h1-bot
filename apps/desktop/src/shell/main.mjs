@@ -9,10 +9,9 @@ import { createWindowMotion } from '../../dist/shell/window-motion.js'
 import { IPC } from '../../dist/shell/ipc.js'
 import { readBuildConfig, PACKAGED_ORIGINS } from '../../dist/shell/build-config.js'
 import {
+  nativeWindowControls,
   readTitleBarTheme,
-  titleBarInfo,
-  usesNativeTitleBarOverlay,
-  windowsTitleBarCss,
+  windowControlsCss,
 } from '../../dist/shell/window-chrome.js'
 import { RuntimeServer, RuntimeServerError } from '../../dist/shell/runtime-server.js'
 
@@ -33,8 +32,8 @@ const channel = resolveChannel(process.env.H1BOT_CHANNEL)
 const config = channelConfig(channel, process.env)
 const buildConfig = readBuildConfig(shellDir)
 const titleBarTheme = readTitleBarTheme(shellDir)
-const titleBar = titleBarInfo(process.platform, titleBarTheme)
-const nativeOverlay = usesNativeTitleBarOverlay(process.platform)
+/** Windows overlay, macOS inset traffic lights, or a fully page-owned frame. */
+const windowControls = nativeWindowControls(process.platform, titleBarTheme)
 const DEV_SERVER_URL = process.env.H1BOT_DEV_SERVER_URL ?? 'http://localhost:5273'
 const EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:'])
 /** Development only: the runtime server is built by `bun run build:runtime`. */
@@ -220,10 +219,11 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    // Windows keeps the native caption buttons over a hidden title bar; the
-    // renderer's fake dots are hidden by the injected CSS below. macOS keeps
-    // its frameless window and traffic-light dots; Linux stays frameless too.
-    ...(nativeOverlay
+    // Windows keeps the native caption buttons over a hidden, transparent
+    // overlay; macOS keeps its native traffic lights via `hiddenInset`; the
+    // renderer's fake dots are hidden by the injected CSS below. Linux keeps
+    // the frameless window and its own in-page controls.
+    ...(windowControls.overlay
       ? {
           titleBarStyle: 'hidden',
           titleBarOverlay: {
@@ -232,8 +232,10 @@ function createWindow() {
             height: titleBarTheme.height,
           },
         }
-      : { frame: false }),
-    backgroundColor: titleBarTheme.color,
+      : windowControls.inset
+        ? { titleBarStyle: 'hiddenInset' }
+        : { frame: false }),
+    backgroundColor: titleBarTheme.backgroundColor,
     title: config.productName,
     // Installed builds take the taskbar icon from the executable (electron-builder
     // `win.icon`); dev uses the generated PNG when the icon script has run.
@@ -273,10 +275,10 @@ function createWindow() {
   })
 
   win.webContents.on('dom-ready', () => {
-    if (!nativeOverlay) return
+    if (windowControls.height === 0) return
     // The window is still hidden until `ready-to-show`, so this lands before
     // the first paint and the fake dots never flash.
-    void win.webContents.insertCSS(windowsTitleBarCss(titleBarTheme))
+    void win.webContents.insertCSS(windowControlsCss(titleBarTheme))
   })
 
   win.webContents.on('did-finish-load', () => {
@@ -391,7 +393,9 @@ function registerIpc() {
       packaged: app.isPackaged,
       channel,
       platform: process.platform,
-      titleBar,
+      nativeWindowControls: windowControls,
+      // Backwards-compatible shape for the previous preload payload.
+      titleBar: { overlay: windowControls.overlay, height: windowControls.height },
     }
   })
   ipcMain.handle(IPC.updateCheck, async () => updater?.checkNow() ?? { state: 'none' })

@@ -20,15 +20,17 @@ bun run dev:app        # Electron against the Vite dev server on :5273
 `electron-builder` never publishes by itself here (`--publish never`); the release
 workflow uploads and mirrors the artifacts.
 
-The build uses the square icon at `resources/icon.png`. `bun run icons` now
-generates the full set from the single brand source `assets/brand/app-icon.png`:
+The build uses the square icon at `resources/icon.png`. `bun run icons` generates
+the full set from the single brand source `assets/brand/app-icon.png`:
 `resources/icon.png` (1024 px), `resources/icon.ico` (16–256 px, 7 entries),
 `resources/icon.icns` (16–1024 px PNG entries), `resources/taskbar.png` (256 px)
 and `resources/tray.png` / `tray@2x.png` (32/64 px). The script exits non-zero
 and writes nothing if `assets/brand/app-icon.png` is missing, so the checked-in
-PNG placeholder stays in place until the real source exists. When the generated
-`.ico`/`.icns` are present, `electron-builder.config.ts` uses them for the
-Windows and macOS targets; otherwise it falls back to `resources/icon.png`.
+PNG placeholder stays in place in that case. When the generated `.ico`/`.icns` are
+present, `electron-builder.config.ts` uses them for the Windows and macOS targets;
+otherwise it falls back to `resources/icon.png`. The current source file is the
+brand mark (white circle with "h1bot.") composited on the `#2E0A0E` maroon square,
+1024×1024.
 
 macOS packaging must run on macOS.
 
@@ -56,23 +58,32 @@ token. It is a filesystem path, never a user-visible name.
 decides whether update signatures are enforced: `verifyUpdateCodeSignature` is on
 for beta/prod and off for dev, which is unsigned on purpose.
 
-## Windows window chrome
+## Native window chrome
 
-Windows uses `titleBarStyle: 'hidden'` with a native `titleBarOverlay` instead of
-the frameless window and the fake mac-style dots. The overlay height (40 px) and
-colors come from the design tokens: `scripts/build-config.mjs` writes
-`dist/shell/theme.json` from `@h1bot/design-tokens`, and the main process passes
-`maroon900` as the overlay background and `white` as the symbol color. macOS and
-Linux keep the frameless window and the macOS traffic lights; the fake dots are
-hidden only when the native overlay is active.
+Windows uses `titleBarStyle: 'hidden'` with a native `titleBarOverlay` instead
+of the frameless window and the fake mac-style dots. The overlay is
+**transparent** (`color: 'rgba(0, 0, 0, 0)'`) with **white** symbols
+(`symbolColor: '#FCFFFF'`) and height 40; the values come from
+`dist/shell/theme.json`, which `scripts/build-config.mjs` writes from
+`@h1bot/design-tokens`, together with the opaque `windowBackground`
+(`#2E0A0E`) used as the `BrowserWindow` `backgroundColor`. The page paints the
+strip in `--maroon-900`, so the OS symbols sit on the app background rather than
+an OS-painted bar.
 
-The preload exposes `h1bot.platform`, `h1bot.titleBar` (`overlay`, `height`) and
-the synchronous globals `__H1BOT_PLATFORM__` / `__H1BOT_TITLEBAR__`. On Windows
-the shell injects a stylesheet that reserves the overlay height at the top of
-`.stage`, hides `.traffic`, and paints `#h1bot-titlebar-drag`; the preload adds
-that drag strip so the window can still be moved from the top edge. The open and
-close animations remain the shell's native window motion
-(`src/shell/window-motion.ts`), unchanged by the overlay.
+macOS uses `titleBarStyle: 'hiddenInset'`, so the OS draws the traffic lights
+over the page; the same injected stylesheet applies (fake dots hidden, 40 px
+reserved). Linux keeps the frameless window with the in-page controls.
+
+The preload exposes `h1bot.platform`, `h1bot.nativeWindowControls`
+(`{overlay, inset, height}`), the legacy `h1bot.titleBar` (`overlay`, `height`)
+alias, and the synchronous globals `__H1BOT_PLATFORM__` /
+`__H1BOT_NATIVE_WINDOW_CONTROLS__` / `__H1BOT_TITLEBAR__`. On Windows and macOS
+the shell injects a stylesheet that reserves the strip height at the top of
+`.stage`, hides `.traffic`, and styles `#h1bot-titlebar-drag`; the preload adds
+that transparent drag strip so the window can still be moved from the top edge
+without covering the native controls. The open and close animations remain the
+shell's native window motion (`src/shell/window-motion.ts`), unchanged by the
+overlay.
 
 ## Windows installer (K1)
 
@@ -228,10 +239,11 @@ following are implemented and unit-tested but were not executed end-to-end here:
 - The real `h1bot://` registration round trip from a browser on either OS;
 - A live update check against `updates.h1bot.app` (there is no 0.0.0 feed);
 - The Linux/Windows `second-instance` and macOS `open-url` delivery paths;
-- Generating the shipped `.ico`/`.icns`/tray/taskbar icons from
-  `assets/brand/app-icon.png`, which does not exist yet. The generator was
-  smoke-tested from the brand logo and the missing-source failure path was
-  exercised; the packaged build used the checked-in PNG placeholder.
+- macOS native traffic lights (`titleBarStyle: 'hiddenInset'`): implemented and
+  unit-tested, but not runnable on this Windows host.
+
+The generated `.ico`/`.icns`/tray/taskbar icons **were** produced for this build
+from `assets/brand/app-icon.png`; see `docs/release/ACCEPTANCE.md`.
 
 The manual smoke test is: install the artifact, sign in, pair through the
 website, follow the `h1bot://pair?code=…` link back, open and close the window

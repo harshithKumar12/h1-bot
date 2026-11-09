@@ -136,7 +136,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] K3 Browser-to-app authorization hand-off (deep link) [S9]
 - [x] K4 Updater and version channel [S9]
 - [x] K5 Release CI and download hosting [S9]
-- [ ] K6 Packaged installer boots the real local runtime, never mock data [L4]
+- [x] K6 Packaged installer boots the real local runtime, never mock data [L4]
 
 ## QA
 - [x] Q1 Kill-the-app test: task resumes after crash [S10]

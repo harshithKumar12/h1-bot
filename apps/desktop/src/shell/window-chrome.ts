@@ -6,28 +6,37 @@ import path from 'node:path'
  *
  * Windows uses a hidden title bar plus the native window-controls overlay, so
  * the fake mac-style dots must be removed and the app content has to leave the
- * overlay height free at the top. macOS keeps its traffic lights and the
- * existing frameless window, so none of this applies there.
+ * overlay height free at the top. macOS uses `hiddenInset`: the OS draws the
+ * traffic lights over the page, so the same fake dots are hidden and the same
+ * strip is reserved. Linux keeps the frameless window with its own controls.
  *
- * The overlay colors come from `dist/shell/theme.json`, which the build writes
- * from `@h1bot/design-tokens`. The fallbacks below only cover a missing or
- * malformed file; they are the same token values, not a second palette.
+ * The overlay is transparent and its symbols are white (the design token for
+ * text on the maroon window background). Colors come from
+ * `dist/shell/theme.json`, which the build writes from `@h1bot/design-tokens`;
+ * the fallbacks below are the same token values, not a second palette.
  */
 
 export const DEFAULT_TITLEBAR_HEIGHT = 40
-const DEFAULT_TITLEBAR_COLOR = '#2E0A0E' // colors.maroon900
-const DEFAULT_TITLEBAR_SYMBOL = '#FCFFFF' // colors.white
+const DEFAULT_OVERLAY_COLOR = 'rgba(0, 0, 0, 0)'
+const DEFAULT_SYMBOL_COLOR = '#FCFFFF' // colors.white
+const DEFAULT_BACKGROUND_COLOR = '#2E0A0E' // colors.maroon900
 
 export interface TitleBarTheme {
+  /** Height of the native control strip, in CSS pixels. */
   readonly height: number
+  /** Transparent overlay color: the page paints the strip, not the OS. */
   readonly color: string
   readonly symbolColor: string
+  /** Opaque window background, used before the page paints. */
+  readonly backgroundColor: string
 }
 
-export interface TitleBarInfo {
-  /** True when the OS draws the caption buttons over the page (Windows). */
+export interface NativeWindowControls {
+  /** True when the OS draws a window-controls overlay over the page (Windows). */
   readonly overlay: boolean
-  /** Height the page must keep clear at the top; 0 without an overlay. */
+  /** True when the OS draws traffic lights over the page (macOS). */
+  readonly inset: boolean
+  /** Height the page must keep clear at the top; 0 when the page owns the frame. */
   readonly height: number
 }
 
@@ -35,6 +44,7 @@ export function readTitleBarTheme(dir: string): TitleBarTheme {
   try {
     const raw = JSON.parse(readFileSync(path.join(dir, 'theme.json'), 'utf8')) as {
       titleBarOverlay?: { height?: unknown; color?: unknown; symbolColor?: unknown }
+      windowBackground?: unknown
     }
     const overlay = raw.titleBarOverlay
     if (overlay === undefined || overlay === null) return fallback()
@@ -44,8 +54,10 @@ export function readTitleBarTheme(dir: string): TitleBarTheme {
         : DEFAULT_TITLEBAR_HEIGHT
     return {
       height,
-      color: typeof overlay.color === 'string' ? overlay.color : DEFAULT_TITLEBAR_COLOR,
-      symbolColor: typeof overlay.symbolColor === 'string' ? overlay.symbolColor : DEFAULT_TITLEBAR_SYMBOL,
+      color: typeof overlay.color === 'string' ? overlay.color : DEFAULT_OVERLAY_COLOR,
+      symbolColor: typeof overlay.symbolColor === 'string' ? overlay.symbolColor : DEFAULT_SYMBOL_COLOR,
+      backgroundColor:
+        typeof raw.windowBackground === 'string' ? raw.windowBackground : DEFAULT_BACKGROUND_COLOR,
     }
   } catch {
     return fallback()
@@ -55,34 +67,34 @@ export function readTitleBarTheme(dir: string): TitleBarTheme {
 function fallback(): TitleBarTheme {
   return {
     height: DEFAULT_TITLEBAR_HEIGHT,
-    color: DEFAULT_TITLEBAR_COLOR,
-    symbolColor: DEFAULT_TITLEBAR_SYMBOL,
+    color: DEFAULT_OVERLAY_COLOR,
+    symbolColor: DEFAULT_SYMBOL_COLOR,
+    backgroundColor: DEFAULT_BACKGROUND_COLOR,
   }
 }
 
-export function usesNativeTitleBarOverlay(platform: NodeJS.Platform): boolean {
-  return platform === 'win32'
-}
-
-/** The bridge payload; the renderer can reserve space without a CSS patch. */
-export function titleBarInfo(platform: NodeJS.Platform, theme: TitleBarTheme): TitleBarInfo {
-  const overlay = usesNativeTitleBarOverlay(platform)
-  return { overlay, height: overlay ? theme.height : 0 }
+export function nativeWindowControls(
+  platform: NodeJS.Platform,
+  theme: TitleBarTheme,
+): NativeWindowControls {
+  if (platform === 'win32') return { overlay: true, inset: false, height: theme.height }
+  if (platform === 'darwin') return { overlay: false, inset: true, height: theme.height }
+  return { overlay: false, inset: false, height: 0 }
 }
 
 /**
- * Applied to the packaged UI on Windows:
- * - remove the fake red/yellow/green dots (the OS draws real caption buttons);
- * - push the app window below the overlay and paint that strip with the same
- *   color, so the native buttons look like part of the chrome;
- * - keep the strip draggable via `#h1bot-titlebar-drag`, which the preload adds.
+ * Applied when the OS draws the window controls (Windows overlay, macOS inset):
+ * - remove the fake red/yellow/green dots, which would duplicate the real ones;
+ * - keep the top `height` px clear for the OS controls;
+ * - add a drag strip (`#h1bot-titlebar-drag`, added by the preload) so the
+ *   window can still be moved by the exposed strip. It is transparent: the
+ *   window body paints the strip, and the overlay itself is transparent.
  */
-export function windowsTitleBarCss(theme: TitleBarTheme): string {
+export function windowControlsCss(theme: TitleBarTheme): string {
   const height = `${theme.height}px`
   return `
 :root {
   --h1bot-titlebar-height: ${height};
-  --h1bot-titlebar-color: ${theme.color};
 }
 .stage,
 .stage--maximized {
@@ -95,7 +107,7 @@ export function windowsTitleBarCss(theme: TitleBarTheme): string {
   position: fixed;
   inset: 0 0 auto 0;
   height: var(--h1bot-titlebar-height);
-  background: var(--h1bot-titlebar-color);
+  background: transparent;
   -webkit-app-region: drag;
   z-index: 2147483646;
 }

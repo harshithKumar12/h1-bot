@@ -38,9 +38,9 @@ if (server !== null) {
 
 /**
  * Build flags the renderer needs before its first module: whether this is a
- * packaged install, the OS, and whether the OS draws caption buttons over the
- * page. Read synchronously so a renderer can reserve the overlay height and set
- * its own drag region without waiting for an async call.
+ * packaged install, the OS, and how much space the native window controls take.
+ * Read synchronously so a renderer can reserve the strip and set its own drag
+ * region without waiting for an async call.
  */
 const flags = (() => {
   try {
@@ -53,17 +53,24 @@ const flags = (() => {
 })()
 const packaged = flags?.packaged === true
 const platform = typeof flags?.platform === 'string' ? flags.platform : 'unknown'
-const titleBar = {
-  overlay: flags?.titleBar?.overlay === true,
-  height: typeof flags?.titleBar?.height === 'number' ? flags.titleBar.height : 0,
+const nativeWindowControls = {
+  // Windows: the OS draws minimise/maximise/close in a transparent overlay.
+  overlay: flags?.nativeWindowControls?.overlay === true,
+  // macOS: the OS draws the traffic lights over the page (`hiddenInset`).
+  inset: flags?.nativeWindowControls?.inset === true,
+  // Height of the strip the page must keep clear; 0 when the page owns it.
+  height:
+    typeof flags?.nativeWindowControls?.height === 'number' ? flags.nativeWindowControls.height : 0,
 }
+const titleBar = { overlay: nativeWindowControls.overlay, height: nativeWindowControls.height }
 contextBridge.exposeInMainWorld('__H1BOT_PACKAGED__', packaged)
 contextBridge.exposeInMainWorld('__H1BOT_PLATFORM__', platform)
+contextBridge.exposeInMainWorld('__H1BOT_NATIVE_WINDOW_CONTROLS__', nativeWindowControls)
 contextBridge.exposeInMainWorld('__H1BOT_TITLEBAR__', titleBar)
 
-// Windows native caption buttons live in the overlay the main process enabled.
-// The injected stylesheet clears the top `height` px; this strip is what the
-// user can actually drag the window by. It is inert DOM (no listeners).
+// Native window controls live in the strip the main process reserved. The
+// injected stylesheet clears the top `height` px; this strip is what the user
+// can actually drag the window by. It is inert DOM (no listeners).
 function addDragStrip() {
   if (document.body === null || document.getElementById('h1bot-titlebar-drag') !== null) return
   const strip = document.createElement('div')
@@ -72,7 +79,7 @@ function addDragStrip() {
   document.body.appendChild(strip)
 }
 
-if (titleBar.overlay) {
+if (nativeWindowControls.height > 0) {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', addDragStrip, { once: true })
   } else {
@@ -82,6 +89,7 @@ if (titleBar.overlay) {
 
 contextBridge.exposeInMainWorld('h1bot', {
   platform,
+  nativeWindowControls,
   titleBar,
   version: () => ipcRenderer.invoke('h1bot:app:info'),
   window: {

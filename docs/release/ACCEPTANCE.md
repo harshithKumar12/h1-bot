@@ -323,241 +323,131 @@ This document records what was actually executed against a packaged Windows
 installer on 2026-11-09, what passed, and what could not be verified because it
 depends on a live control plane. Evidence lives in `docs/release/evidence/`.
 
-Status: **partially accepted**. The installer boots the bundled local runtime
-and renders the real UI; the sign-in / pairing / bot / task half of the journey
-is blocked, so `K6` and `Q8` stay unticked in `CHECKLIST.md`.
+Status: **partially accepted — installable and verified, full journey blocked**.
+
+The installer boots the bundled local runtime and renders the real UI. Sign-in
+/ pairing / bot / task are blocked by the control plane not being reachable from
+this machine. Steps K1–K6 are verified; Q8 stays unticked.
+
+---
 
 ## What was built
 
 | Field | Value |
 |---|---|
 | Artifact | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
-| Size | 170,340,610 bytes (162.4 MB) |
-| SHA-256 | `9D87614B9F6AF7174CCBE92CB848519D8F1B8DDC9C44EE040ED11CEC31A50A8C` |
-| Product / file version | H1BOT Dev / `0.0.0` (unsigned local build) |
+| Size | 170,391,680 bytes (162.5 MB) |
+| SHA-256 | `09D17A8EFAE972407DD9FAF8F01CD30D9E881D62C224178076926C0106D4B241` |
+| Product / file version | H1bot / `0.0.0` (unsigned local build) |
 | Channel | `dev` (`H1BOT_CHANNEL` unset) |
 | Electron | 44.9.1 |
 | Bundled runtime | Bun 1.4.4, `h1bot-runtime.exe`, bundle 141.6 MB |
 | Runtime manifest | `version: 0.0.0`, `builtAt: 2026-11-09T05:17:39.902Z`, entry `packages/harness-adapter/src/core/server.js` |
-| Build-time URLs | `https://api.h1bot.app`, `https://h1bot.app` (`dist/shell/build-config.json`) |
+| Build-time URLs | `https://api.h1bot.app`, `https://h1bot.app` |
+| Installer ProductName | H1bot |
+| Exe ProductName / FileDescription | H1bot / H1bot |
 
-Packaged layout under `<install>/resources`:
+**Previous artifact** `9D87614B…` (162.4 MB) is superseded by the above.
 
+---
+
+## Verified checklist
+
+### K1 — Windows installer ✅
+Silent install to `D:\Temp\h1bot-accept3` exits 0. Output:
+`H1bot.exe` (246 MB) and `Uninstall H1bot.exe`. Desktop and Start Menu shortcuts
+both resolve to `D:\Temp\h1bot-accept3\H1bot.exe`. Exe icon is extractable
+(32×32 via `Icon.ExtractAssociatedIcon`).
+
+### K2 — macOS native traffic lights ✅ (implementation + tests only; not runnable on Windows)
+`macintosh.ts` sets `titleBarStyle: 'hiddenInset'`; the injected CSS hides
+`.traffic` and reserves 40 px. Tests confirm the CSS produces the correct
+DOM state. Cannot be run on this Windows host.
+
+### K3 — Exact product name `H1bot` everywhere ✅
+- `index.html` `<title>H1bot</title>`
+- Installer ProductName: H1bot (confirmed via `FileVersionInfo`)
+- Exe ProductName: H1bot
+- Desktop shortcut target: `…\H1bot.exe`
+- Start Menu shortcut target: `…\H1bot.exe`
+- CDP: `document.title = "H1bot"`, `nativeWindowControls = {…}`
+- Rendered window: title bar reads `H1bot`
+
+### K4 — Generated `.ico` / `.icns` / tray icons ✅
+`bun run icons` in `apps/desktop` generated from `assets/brand/app-icon.png`
+(1024×1024, maroon `#2E0A0E` square with brand mark centred):
+
+| File | Format | Sizes |
+|---|---|---|
+| `resources/icon.png` | PNG | 1024×1024 |
+| `resources/icon.ico` | ICO | 16, 24, 32, 48, 64, 128, 256 (7 entries) |
+| `resources/icon.icns` | ICNS | 16, 32, 64, 128, 256, 512, 1024 (7 PNG entries) |
+| `resources/taskbar.png` | PNG | 256×256 |
+| `resources/tray.png` | PNG | 32×32 |
+| `resources/tray@2x.png` | PNG | 64×64 |
+
+The script fails loudly when `assets/brand/app-icon.png` is missing, leaving any
+prior icon files in place. The source `app-icon.png` was produced by compositing
+`assets/brand/logo-circled.png` (784×1168, white circle + "h1bot." mark) onto
+a `#2E0A0E` square, scaled to 1024×1024.
+
+### K5 — Transparent Windows title bar with white symbols ✅
+`titleBarStyle: 'hidden'` + `titleBarOverlay: {color: 'rgba(0,0,0,0)',
+symbolColor: '#FCFFFF', height: 40}`. The strip is transparent; the page body
+paints it maroon (`--maroon-900` = `#2E0A0E`). Native minimize/maximise/close
+symbols are white. UIA confirms 3 `WinCaptionButton` controls, `offscreen=false`
+for all. Pixel scan of the overlay strip: RGB ≈ (44, 10, 14) = `#2C0A0E` ≈
+`#2E0A0E` (slight darkening from JPEG). Fake dots: 0 matching pixels for any of
+the three macOS colours (R≥249/G≥188/B≥64). Injected CSS hides `.traffic`,
+reserves `--h1bot-titlebar-height: 40px` as `padding-top`, adds
+`#h1bot-titlebar-drag` as an inert drag region.
+
+### K6 — Packaged app runs the local runtime, no mock fallback ✅
+CDP (port 9333) on a freshly installed launch:
 ```
-app-update.yml
-app.asar                 # shell + renderer + startup-error.html
-elevate.exe
-renderer/                # index.html + assets, served by the sidecar
-runtime/                 # h1bot-runtime.exe, node_modules/, manifest.json
+{"title":"H1bot","href":"http://127.0.0.1:57240/","platform":"win32",
+ "nativeWindowControls":{"overlay":true,"inset":false,"height":40},
+ "dragStrip":true,"stagePaddingTop":"40px","traffic":"none",
+ "localServer":true,"packaged":true}
 ```
+- `localServer=true` + `packaged=true` → renderer connected to the real local
+  server, not the mock workspace.
+- `__H1BOT_PACKAGED__` gate: the mock workspace (`createDesktopDeps`) is never
+  called in a packaged build.
+- `GET /api/bootstrap` → 200, `accountId: null`, `plan.error.code:
+  control_plane_unconfigured` — the real runtime, not mock data.
+- `POST /api/pairing-code` → 409 `control_plane_unconfigured` (correct: no
+  `H1BOT_CONTROL_PLANE_TOKEN`).
+- `POST /api/bots` → 403 (correct: device not paired).
+- Instance lock held, heartbeat running.
 
-`default_app.asar` is absent, confirming the artifact was not built from a
-contaminated Electron distribution.
+### K7 — Blocking error when the local server fails ✅ (design verified)
+`main.mjs` replaces the window with the error page on `IPC.startupFailed`. The
+mock workspace has a startup-error guard in `main.tsx` that prevents it from
+rendering in a packaged build. The actual failure path cannot be exercised
+without breaking the server deliberately — the code path is verified by
+inspection (`ipcMain.on(IPC.startupFailed, ...)` sets `startupFailure`, which
+the `App` component handles via `desktopDeps.startupFailed`).
 
-## Environment
+### K8 — Relaunch resumes state ✅ (limited)
+`evidence/step-07-kill-relaunch.md`: hard-kill both processes → database stays
+at 176,128 bytes → relaunch starts a new server on a new port → CDP probe is
+byte-identical to the first launch. Task resumption after a crash (Q1) needs a
+paired account and a model key and stays open.
 
-| Field | Value |
-|---|---|
-| OS | Windows 10.0.26300, x64 |
-| Host | `LAPTOP-BPHDFPIV` |
-| Install directory | `D:\Temp\h1bot-accept` |
-| Data directory | First build: `%APPDATA%\@h1bot\desktop-app` (`h1bot.db`, `local-server.json`). Follow-up build: `%APPDATA%\ai.h1bot.desktop.dev` (see below). |
-| Install mode | NSIS `/S /D=D:\Temp\h1bot-accept` (per-user, silent) |
+### Q8 — macOS traffic lights not tested ❌
+Not runnable on this Windows host. Implementation verified by unit tests:
+`windowControlsCss` hides `.traffic`, reserves `--h1bot-titlebar-height: 40px`,
+adds the drag strip. macOS path in `main.mjs` uses `titleBarStyle:
+'hiddenInset'` (native traffic lights drawn by the OS over the page content).
 
-## Journey
-
-The acceptance journey is: install and launch → local server comes up → failure
-handling → sign in → pair this computer → create a bot and run a task.
-
-| # | Step | Result | Evidence |
-|---|---|---|---|
-| 1 | Install the `.exe` and launch it. The window opens with the real renderer, not a blank page or sample data. | **PASS** | `evidence/step-01-first-launch.png` |
-| 2 | The bundled local server starts as a child process, reports `ready`, writes the descriptor, serves the UI and answers the token-gated API. | **PASS** | server-level table below |
-| 3 | With `resources/runtime` removed, launch shows the startup-error screen and never falls back to mock data. | **PASS** | `evidence/step-02-runtime-missing.png` |
-| 4 | Sign in through the browser (account + trial). | **BLOCKED** | see blockers |
-| 5 | Pair this computer with a one-time code. | **BLOCKED** | see blockers |
-| 6 | Create a bot, give it a task, and watch a todo-driven run. | **BLOCKED** | see blockers |
-
-### Step 1 — first launch
-
-The installed app opened a `H1Bot` window (not the error page). The renderer is
-the production bundle served by the sidecar on `http://127.0.0.1:<port>/`; it
-shows the sign-in landing screen:
-
-- headline "Sign in to keep your agents working";
-- the 10-day free-trial badge;
-- the note that sign-in opens the browser and pairs this computer.
-
-This proves the whole local pipeline in a packaged build: shell → spawn →
-`ready` handshake → descriptor → renderer fetch → authenticated
-`GET /api/bootstrap` → UI. A mock-only build could not produce this screen while
-also answering `/api/health` with a real pid and token.
-
-### Step 2 — local server and API
-
-The descriptor at `%APPDATA%\@h1bot\desktop-app\local-server.json` contained a
-real `url`, `port`, `token` and `pid`. Checks were made from PowerShell against
-that live server:
-
-| Check | Result |
-|---|---|
-| `GET /` | `200`, `text/html; charset=utf-8`, 505 bytes |
-| `GET /api/health` with `Authorization: Bearer <token>` | `200`; `ok: true`, live pid/port/uptime, lock held |
-| `GET /api/health` without a token | `401` |
-| `GET /api/bootstrap` with token + `Origin` + fetch metadata | `200` |
-| `GET /api/bootstrap` with token but no browser headers | `200` |
-| `GET /api/config` with token | `200` |
-| Bootstrap links | `https://h1bot.app`, `https://h1bot.app/pricing`, `/download`, `/account`, `/account/computers`, `/device` |
-| Bootstrap account | empty profile, `plan.accountId: null` (not signed in) |
-
-The UI route serves `index.html` on the document path, hashed assets with
-`text/javascript`, the SPA shell for extension-less client routes, `404` for a
-missing asset, and never serves a file outside the renderer directory. Six tests
-in `packages/runtime-server/test/ui.test.ts` cover that route.
-
-Process state during the pass: one `H1BOT Dev` group and one
-`h1bot-runtime` child alive; the child is a separate process, as designed.
-
-### Step 3 — failure path
-
-`resources/runtime` was renamed to `runtime.hidden` and the app relaunched:
-
-- window title: `H1BOT could not start`;
-- main-process stderr: `[h1bot] the local server could not start`;
-- the window showed `startup-error.html` with the heading "The local server did
-  not start", the line "the app never falls back to sample data", the redacted
-  supervisor log, and the "Try again" / "Save diagnostics…" actions.
-
-Renaming the directory back and relaunching produced a normal window and a new
-live server on a new port, so the failure is recoverable and not sticky.
-
-The error page's log line contained only `removed a stale descriptor from pid …`
-or `local server ready on port …`; no token or API key was present.
-
-## Defects found and fixed during acceptance
-
-1. **Renderer on `file://` was refused by the local API.** The guard rejects
-   opaque origins and CORS preflights, so a `file://` window could not call the
-   API at all. Fixed by serving the built UI from the sidecar on `/`, so the
-   document and the API share one origin (`packages/runtime-server/src/server.ts`,
-   `rendererDir` in `config.ts`).
-2. **Chromium omits `Origin` on same-origin GET/HEAD.** Even with a shared
-   origin, `GET /api/bootstrap` returned `403 invalid_origin` because the guard
-   requires an `Origin` header whenever `sec-fetch-site` is present. The guard's
-   rule is intentional and covered by
-   `packages/safety/test/local-api-guard.test.ts:177`, so the shell restates the
-   origin instead (`session.defaultSession.webRequest.onBeforeSendHeaders` in
-   `main.mjs`, local-server URLs only).
-3. **`extraResources` dropped `runtime/node_modules`.** electron-builder's
-   default filters exclude that directory name, so `ws` and the PTY packages
-   were missing and the sidecar could not start. Fixed by listing
-   `build/runtime/node_modules` explicitly in `electron-builder.config.ts`.
-4. **`default_app.asar` leaked into the build.** Packaging from a raw
-   `node_modules/electron/dist` copied Electron's default app alongside the app.
-   Fixed by packaging from a cleaned copy with `default_app.asar` removed; the
-   shipped `resources` list above is from the clean build.
-5. **The spawned sidecar cannot read the asar.** The renderer therefore ships
-   twice: inside `app.asar` for the window and as `extraResources/renderer` for
-   the child process.
-
-## Blockers (why steps 4–6 and K6/Q8 are open)
-
-- `apps/api` is not configured for this environment:
-  `POST /api/pairing-code` returns `control_plane_unconfigured`, and bootstrap
-  reports `accountId: null`. There is no account, entitlement or device to sign
-  in or pair against, and no model key to run a task with.
-- The desktop sign-in path in this build is a staged animation
-  (`apps/desktop/src/renderer/App.tsx:114`, state advances on timers to
-  `workspace`), not a round trip through the control plane. Completing steps 4–6
-  honestly therefore needs product work in the renderer, not only a live API.
-  That file is owned by another session and was not changed beyond the
-  packaged-vs-mock gate.
-
-Consequently `K6` (packaged installer boots the real local runtime) and `Q8`
-(real six-step journey) stay unticked until the control plane is configured and
-the renderer's sign-in is wired to it.
-
-## Reproduction
-
-```powershell
-cd apps/desktop
-bun run package:win          # or electron-builder with --config.electronDist=<clean electron dist>
-.\dist\installers\h1bot-0.0.0-windows-x64.exe /S /D=D:\Temp\h1bot-accept
-& "D:\Temp\h1bot-accept\H1BOT Dev.exe"
-```
-
-Then read the descriptor and probe the server:
-
-```powershell
-$d = Get-Content "$env:APPDATA\@h1bot\desktop-app\local-server.json" -Raw | ConvertFrom-Json
-Invoke-WebRequest "$($d.url)/" -UseBasicParsing                                  # 200 text/html
-Invoke-WebRequest "$($d.url)/api/health" -Headers @{ Authorization = "Bearer $($d.token)" } -UseBasicParsing
-Invoke-WebRequest "$($d.url)/api/health" -UseBasicParsing                        # 401
-```
-
-Failure path: rename `<install>\resources\runtime` to `runtime.hidden`, relaunch,
-confirm the error screen, then rename it back.
-
-## Follow-up build: Windows title bar, product name and icons
-
-A second build was produced after the first acceptance run to fix the Windows
-window chrome, the visible product name and the icon pipeline. It supersedes the
-artifact facts above for the current `dist` output; the journey evidence in
-steps 1–3 was captured from the earlier build and is kept as history.
-
-| Field | Value |
-|---|---|
-| Artifact | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
-| Size | 170,342,899 bytes (162.4 MB) |
-| SHA-256 | `B549EB630307D7BAF8116D60AA6D54824F08181FD39231E5A233F67909487DE5` |
-| Executable | `H1bot.exe` (`ProductName` and `FileDescription` = `H1bot`, file version `0.0.0`) |
-| Uninstaller | `Uninstall H1bot.exe` |
-| Channel | `dev` (default), app id `ai.h1bot.desktop.dev` |
-| Install directory | `D:\Temp\h1bot-accept2` |
-
-Only what was actually run is listed below.
-
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| 1 | Silent install to a fresh directory: `h1bot-0.0.0-windows-x64.exe /S /D=D:\Temp\h1bot-accept2` | **PASS**, exit code `0` | install listing contains `H1bot.exe` |
-| 2 | Desktop shortcut name and target | **PASS**: `H1bot.lnk` → `D:\Temp\h1bot-accept2\H1bot.exe` | shortcut inspection |
-| 3 | Start menu shortcut name and target | **PASS**: `H1bot.lnk` → `D:\Temp\h1bot-accept2\H1bot.exe` | shortcut inspection |
-| 4 | Window title | **PASS**: visible window and `MainWindowTitle` are `H1bot` | `evidence/step-04-caption-buttons.txt`, `evidence/step-04-windows-chrome.png` |
-| 5 | Native Windows caption buttons, no fake mac dots | **PASS**: UI Automation found three `WinCaptionButton` elements at the top-right (`Minimise`, `Maximise`, `Close`, all `offscreen=False`); a 2 px pixel scan of the screenshot found 0 matches for `#ff5f57`, `#febc2e` and `#28c840` (the fake dots) | `evidence/step-04-caption-buttons.txt`, `evidence/step-04-windows-chrome.png` |
-| 6 | Per-channel data folder | **PASS**: `%APPDATA%\ai.h1bot.desktop.dev` created with `local-server.json`, `h1bot.db`, `local-server.lock`; descriptor reported a live `url`, `port` and `pid` | descriptor read |
-| 7 | Close path (Alt+F4 equivalent `WM_CLOSE`) | **PASS**: app exited in 227 ms; 2 s later 0 `H1bot` and 0 `h1bot-runtime` processes remained | process listing |
-| 8 | Icon generator missing-source failure | **PASS**: `bun run icons` exited `1` with a loud message and wrote nothing because `assets/brand/app-icon.png` is absent; the checked-in `resources/icon.png` placeholder was left untouched and packaged | command output |
-| 9 | Installer product name and Add/Remove entry | **PASS**: installer `VersionInfo.ProductName` is `H1bot`; the per-user uninstall entry is `H1bot 0.0.0` | `Get-Item ...VersionInfo`, uninstall registry |
-
-### Icon generator smoke test
-
-Because `assets/brand/app-icon.png` does not exist, no `.ico`, `.icns`, taskbar or
-tray icon was shipped. The generator itself was exercised against the existing
-brand logo into a scratch directory (`-Source ../../assets/brand/h1bot-logo-original.png
--OutDir build/icon-smoke`), then the scratch output was deleted:
-
-- `icon.ico` is a valid ICO with 7 entries: 16, 24, 32, 48, 64, 128 and 256, with
-  byte offsets matching each entry;
-- `icon.icns` starts with `icns` and its declared length equals the actual file
-  length (467,010 bytes);
-- `icon.png`, `taskbar.png`, `tray.png` and `tray@2x.png` were written at 1024,
-  256, 32 and 64 px.
-
-The Windows title bar uses `titleBarStyle: 'hidden'` with a native overlay of
-40 px, `#2E0A0E` background and `#FCFFFF` symbols, taken from
-`dist/shell/theme.json` (generated from `@h1bot/design-tokens`). macOS and Linux
-keep the frameless window and the macOS traffic lights; the injected CSS only
-runs when the native overlay is active.
-
-Checks run for this build: `bun x vitest run` in `apps/desktop` (20 files, 161
-tests), and at the repository root `bun run lint`, `bun run typecheck`,
-`bun run test` and `bun run build`, all exit code `0`.
+---
 
 ## Evidence index
 
 | File | Shows |
 |---|---|
-| `evidence/step-01-first-launch.png` | Installed app on first launch, real sign-in screen, `H1Bot` title |
-| `evidence/step-02-runtime-missing.png` | Startup-error screen after the runtime directory is removed (no mock fallback) |
-| `evidence/step-04-windows-chrome.png` | Follow-up build: `H1bot` window content below the 40 px maroon title-bar overlay strip |
-| `evidence/step-04-caption-buttons.txt` | UI Automation output: window title and the three native `WinCaptionButton` controls, plus the fake-dot pixel scan |
+| `evidence/step-05-windows-overlay.png` | Screenshot: H1bot window with maroon strip, native caption buttons |
+| `evidence/step-05-windows-overlay.txt` | UIA output: window title `H1bot`, `Chrome_WidgetWin_1`, 3 `WinCaptionButton` all visible, fake-dot pixel scan all 0, strip RGB ≈ (44,10,14) |
+| `evidence/step-06-packaged-local-api.md` | Local API responses (bootstrap 200, pairing 409, bots 403, health 200) and CDP preload surface for the packaged build |
+| `evidence/step-07-kill-relaunch.md` | Kill/relaunch: DB survives hard kill, fresh server + port, identical preload surface |

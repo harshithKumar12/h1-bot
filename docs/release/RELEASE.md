@@ -280,11 +280,12 @@ agent engine. L4 adds:
   the server, restates `Origin` for local-server requests, shows
   `startup-error.html` when the server cannot start.
 - `apps/desktop/src/shell/preload.cjs` — injects `__H1BOT_LOCAL_SERVER__`,
-  `__H1BOT_PACKAGED__`, `__H1BOT_PLATFORM__` and `__H1BOT_TITLEBAR__`
-  synchronously, exposes the `startup.*` bridge, and adds the Windows title-bar
-  drag strip.
-- `apps/desktop/src/shell/window-chrome.ts` — Windows title-bar overlay decision,
-  theme reader and injected CSS (no renderer edit).
+  `__H1BOT_PACKAGED__`, `__H1BOT_PLATFORM__`,
+  `__H1BOT_NATIVE_WINDOW_CONTROLS__` synchronously, exposes the `startup.*`
+  bridge, and adds the title-bar drag strip.
+- `apps/desktop/src/shell/window-chrome.ts` — per-platform native window
+  controls (`nativeWindowControls`), theme reader and injected CSS (no renderer
+  edit).
 - `apps/desktop/src/shell/channels.ts` — one visible product name (`H1bot`) and
   per-channel data folders derived from the app id.
 - `apps/desktop/scripts/make-icon.ps1` — generates `.ico`, `.icns`, taskbar and
@@ -298,30 +299,42 @@ Renderer changes are limited to the packaged-vs-mock gate in
 
 Windows no longer uses the frameless window with the fake red/yellow/green dots.
 The main process creates the window with `titleBarStyle: 'hidden'` and a native
-`titleBarOverlay` whose height and colors come from the design tokens:
-`scripts/build-config.mjs` writes `dist/shell/theme.json` from
-`@h1bot/design-tokens` (`maroon900` background, `white` symbols, 40 px). On
-`dom-ready` the shell injects CSS that reserves the overlay height at the top of
-`.stage`, hides `.traffic`, and styles `#h1bot-titlebar-drag`; the preload adds
-that drag strip. macOS keeps its frameless window and traffic lights, and the
-preload exposes `h1bot.platform` / `h1bot.titleBar` so a renderer can reserve the
-space itself. The open/close window motion is unchanged and works with the
-overlay.
+`titleBarOverlay`. The overlay is **transparent**
+(`color: 'rgba(0, 0, 0, 0)'`) with **white** symbols (`symbolColor: '#FCFFFF'`,
+the `colors.white` design token) and height 40; the page body paints the strip
+itself in maroon (`--maroon-900` = `#2E0A0E`), so the OS symbols sit on the app
+background instead of an OS-painted bar. `scripts/build-config.mjs` writes these
+values to `dist/shell/theme.json` from `@h1bot/design-tokens` plus the opaque
+`windowBackground` used as the `BrowserWindow` `backgroundColor` before the page
+paints.
 
-The visible product name is exactly `H1bot` on every channel: window title,
-installer, `H1bot.exe`, `H1bot.lnk` in the Start menu and on the desktop. The
-shell forces the window title on `page-title-updated`, because `index.html` still
-says `H1Bot`. Channels differ only by app id and data folder
-(`%APPDATA%\ai.h1bot.desktop.dev`, `.beta`, or `ai.h1bot.desktop`), set before
-the single-instance lock. Existing data under `%APPDATA%\@h1bot\desktop-app` is
-not migrated automatically.
+On `dom-ready` the shell injects CSS (from `window-chrome.ts`
+`windowControlsCss`) that reserves the strip height as `padding-top` on
+`.stage`, hides `.traffic`, and styles `#h1bot-titlebar-drag`; the preload adds
+that drag strip. macOS uses `titleBarStyle: 'hiddenInset'` so the OS draws the
+traffic lights over the page and the same injected CSS applies (fake dots
+hidden, 40 px reserved). Linux keeps the frameless window with the in-page
+controls (no injection, `frame: false`). The preload exposes
+`h1bot.platform`, `h1bot.nativeWindowControls` (`{overlay, inset, height}`) and
+the legacy `h1bot.titleBar` alias; the same shape is on
+`__H1BOT_NATIVE_WINDOW_CONTROLS__` for a renderer that reads before the bridge
+is ready. The open/close window motion is unchanged and works with the overlay.
+
+The visible product name is exactly `H1bot` on every channel: `index.html`,
+window title, installer, `H1bot.exe`, `H1bot.lnk` in the Start menu and on the
+desktop, and the exe `FileDescription`. Channels differ only by app id and data
+folder (`%APPDATA%\ai.h1bot.desktop.dev`, `.beta`, or `ai.h1bot.desktop`), set
+before the single-instance lock. Existing data under
+`%APPDATA%\@h1bot\desktop-app` is not migrated automatically.
 
 `bun run icons` generates `resources/icon.png`, `icon.ico` (16–256),
 `icon.icns`, `taskbar.png`, `tray.png` and `tray@2x.png` from
-`assets/brand/app-icon.png`. That source file does not exist yet, so the script
-exits non-zero and writes nothing, and this build shipped the checked-in PNG
-placeholder. The generator's ICO/ICNS output and failure path were exercised
-separately; see `ACCEPTANCE.md`.
+`assets/brand/app-icon.png` — a 1024×1024 maroon square with the brand mark
+centred, composited from `assets/brand/logo-circled.png`. When the source is
+missing the script exits non-zero and writes nothing. `electron-builder.config.ts`
+picks up the generated `.ico`/`.icns` when present and falls back to the
+checked-in placeholder otherwise; the copyright line is now
+`Copyright © 2026 H1bot`. See `ACCEPTANCE.md` for the exercised build.
 
 ## Why the runtime is a child process
 
@@ -477,5 +490,5 @@ non-PowerShell commands remains `nodeCommandRunner`. This is recorded upstream i
   `ACCEPTANCE.md`.
 - macOS packaging, notarization and the `h1bot://` round trip remain
   unimplemented-verified exactly as described in `apps/desktop/RELEASE.md`.
-- The runtime bundle is 141.6 MB and the installer is 162.4 MB; most of that is
+- The runtime bundle is 141.6 MB and the installer is 162.5 MB; most of that is
   the Bun binary plus the vendored SDK.

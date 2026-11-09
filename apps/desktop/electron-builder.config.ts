@@ -34,7 +34,7 @@ const macIcon = existsSync(resource('icon.icns')) ? 'resources/icon.icns' : icon
 const installer: Configuration = {
   appId: config.appId,
   productName: config.productName,
-  copyright: `Copyright © ${new Date().getFullYear()} H1BOT`,
+  copyright: `Copyright © ${new Date().getFullYear()} H1bot`,
 
   // `h1bot-0.0.0-win-x64.exe` / `h1bot-0.0.0-mac-universal.dmg`: the website's
   // /downloads endpoint points at these exact names (see apps/desktop/RELEASE.md).

@@ -52,13 +52,18 @@ mkdirSync(path.dirname(outFile), { recursive: true })
 writeFileSync(outFile, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
 // Window chrome colors come from the design tokens, not a literal in the shell.
 // The renderer and the OS overlay then cannot drift into two different palettes.
+// The overlay itself is transparent: the page paints the strip (maroon), so the
+// native white symbols sit on the app background instead of an OS-painted bar.
 const theme = {
   titleBarOverlay: {
     height: TITLEBAR_HEIGHT,
-    color: colors.maroon900,
+    color: 'rgba(0, 0, 0, 0)',
     symbolColor: colors.white,
   },
+  windowBackground: colors.maroon900,
 }
 writeFileSync(themeFile, `${JSON.stringify(theme, null, 2)}\n`, 'utf8')
 console.log(`[build-config] ${path.relative(packageDir, outFile)}: ${config.controlPlaneUrl} / ${config.websiteUrl}`)
-console.log(`[build-config] ${path.relative(packageDir, themeFile)}: ${theme.titleBarOverlay.color} / ${theme.titleBarOverlay.symbolColor}`)
+console.log(
+  `[build-config] ${path.relative(packageDir, themeFile)}: overlay ${theme.titleBarOverlay.color}, symbols ${theme.titleBarOverlay.symbolColor}`,
+)
