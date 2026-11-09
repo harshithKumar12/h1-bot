@@ -15,10 +15,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { colors } from '@h1bot/design-tokens'
 import { DEFAULT_BUILD_CONFIG } from '../src/shell/build-config.ts'
 
 const packageDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const outFile = path.join(packageDir, 'dist', 'shell', 'build-config.json')
+const themeFile = path.join(packageDir, 'dist', 'shell', 'theme.json')
+
+/** Native caption-button overlay height on Windows (see src/shell/window-chrome.ts). */
+const TITLEBAR_HEIGHT = 40
 
 function resolveUrl(name, fallback, env) {
   const raw = env[name]?.trim()
@@ -45,4 +50,15 @@ const config = {
 
 mkdirSync(path.dirname(outFile), { recursive: true })
 writeFileSync(outFile, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
+// Window chrome colors come from the design tokens, not a literal in the shell.
+// The renderer and the OS overlay then cannot drift into two different palettes.
+const theme = {
+  titleBarOverlay: {
+    height: TITLEBAR_HEIGHT,
+    color: colors.maroon900,
+    symbolColor: colors.white,
+  },
+}
+writeFileSync(themeFile, `${JSON.stringify(theme, null, 2)}\n`, 'utf8')
 console.log(`[build-config] ${path.relative(packageDir, outFile)}: ${config.controlPlaneUrl} / ${config.websiteUrl}`)
+console.log(`[build-config] ${path.relative(packageDir, themeFile)}: ${theme.titleBarOverlay.color} / ${theme.titleBarOverlay.symbolColor}`)

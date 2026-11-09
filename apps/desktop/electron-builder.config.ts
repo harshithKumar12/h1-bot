@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Configuration } from 'electron-builder'
@@ -18,6 +19,17 @@ const packageDir = path.dirname(fileURLToPath(import.meta.url))
 const channel = resolveChannel(process.env.H1BOT_CHANNEL)
 const config = channelConfig(channel, process.env)
 const publishUrl = config.updateUrl ?? 'https://updates.h1bot.app/dev'
+
+/**
+ * Use the generated per-platform icons when `bun run icons` has produced them;
+ * otherwise keep the checked-in PNG placeholder so packaging still works. The
+ * icon script fails (and writes nothing) until `assets/brand/app-icon.png`
+ * exists.
+ */
+const resource = (name: string): string => path.join(packageDir, 'resources', name)
+const iconPng = 'resources/icon.png'
+const winIcon = existsSync(resource('icon.ico')) ? 'resources/icon.ico' : iconPng
+const macIcon = existsSync(resource('icon.icns')) ? 'resources/icon.icns' : iconPng
 
 const installer: Configuration = {
   appId: config.appId,
@@ -93,7 +105,7 @@ const installer: Configuration = {
 
   win: {
     target: [{ target: 'nsis', arch: ['x64'] }],
-    icon: 'resources/icon.png',
+    icon: winIcon,
     // Matches the API's default `H1BOT_DOWNLOAD_WINDOWS_FILE` shape.
     artifactName: 'h1bot-${version}-windows-${arch}.${ext}',
     // Prod/beta updates must carry a signature from the same publisher. Dev
@@ -115,7 +127,7 @@ const installer: Configuration = {
 
   mac: {
     category: 'public.app-category.productivity',
-    icon: 'resources/icon.png',
+    icon: macIcon,
     artifactName: 'h1bot-${version}-macos-${arch}.${ext}',
     target: ['dmg', 'zip'],
     hardenedRuntime: true,

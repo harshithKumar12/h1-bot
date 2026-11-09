@@ -361,7 +361,7 @@ contaminated Electron distribution.
 | OS | Windows 10.0.26300, x64 |
 | Host | `LAPTOP-BPHDFPIV` |
 | Install directory | `D:\Temp\h1bot-accept` |
-| Data directory | `%APPDATA%\@h1bot\desktop-app` (`h1bot.db`, `local-server.json`) |
+| Data directory | First build: `%APPDATA%\@h1bot\desktop-app` (`h1bot.db`, `local-server.json`). Follow-up build: `%APPDATA%\ai.h1bot.desktop.dev` (see below). |
 | Install mode | NSIS `/S /D=D:\Temp\h1bot-accept` (per-user, silent) |
 
 ## Journey
@@ -498,9 +498,66 @@ Invoke-WebRequest "$($d.url)/api/health" -UseBasicParsing                       
 Failure path: rename `<install>\resources\runtime` to `runtime.hidden`, relaunch,
 confirm the error screen, then rename it back.
 
+## Follow-up build: Windows title bar, product name and icons
+
+A second build was produced after the first acceptance run to fix the Windows
+window chrome, the visible product name and the icon pipeline. It supersedes the
+artifact facts above for the current `dist` output; the journey evidence in
+steps 1–3 was captured from the earlier build and is kept as history.
+
+| Field | Value |
+|---|---|
+| Artifact | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Size | 170,342,899 bytes (162.4 MB) |
+| SHA-256 | `B549EB630307D7BAF8116D60AA6D54824F08181FD39231E5A233F67909487DE5` |
+| Executable | `H1bot.exe` (`ProductName` and `FileDescription` = `H1bot`, file version `0.0.0`) |
+| Uninstaller | `Uninstall H1bot.exe` |
+| Channel | `dev` (default), app id `ai.h1bot.desktop.dev` |
+| Install directory | `D:\Temp\h1bot-accept2` |
+
+Only what was actually run is listed below.
+
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| 1 | Silent install to a fresh directory: `h1bot-0.0.0-windows-x64.exe /S /D=D:\Temp\h1bot-accept2` | **PASS**, exit code `0` | install listing contains `H1bot.exe` |
+| 2 | Desktop shortcut name and target | **PASS**: `H1bot.lnk` → `D:\Temp\h1bot-accept2\H1bot.exe` | shortcut inspection |
+| 3 | Start menu shortcut name and target | **PASS**: `H1bot.lnk` → `D:\Temp\h1bot-accept2\H1bot.exe` | shortcut inspection |
+| 4 | Window title | **PASS**: visible window and `MainWindowTitle` are `H1bot` | `evidence/step-04-caption-buttons.txt`, `evidence/step-04-windows-chrome.png` |
+| 5 | Native Windows caption buttons, no fake mac dots | **PASS**: UI Automation found three `WinCaptionButton` elements at the top-right (`Minimise`, `Maximise`, `Close`, all `offscreen=False`); a 2 px pixel scan of the screenshot found 0 matches for `#ff5f57`, `#febc2e` and `#28c840` (the fake dots) | `evidence/step-04-caption-buttons.txt`, `evidence/step-04-windows-chrome.png` |
+| 6 | Per-channel data folder | **PASS**: `%APPDATA%\ai.h1bot.desktop.dev` created with `local-server.json`, `h1bot.db`, `local-server.lock`; descriptor reported a live `url`, `port` and `pid` | descriptor read |
+| 7 | Close path (Alt+F4 equivalent `WM_CLOSE`) | **PASS**: app exited in 227 ms; 2 s later 0 `H1bot` and 0 `h1bot-runtime` processes remained | process listing |
+| 8 | Icon generator missing-source failure | **PASS**: `bun run icons` exited `1` with a loud message and wrote nothing because `assets/brand/app-icon.png` is absent; the checked-in `resources/icon.png` placeholder was left untouched and packaged | command output |
+| 9 | Installer product name and Add/Remove entry | **PASS**: installer `VersionInfo.ProductName` is `H1bot`; the per-user uninstall entry is `H1bot 0.0.0` | `Get-Item ...VersionInfo`, uninstall registry |
+
+### Icon generator smoke test
+
+Because `assets/brand/app-icon.png` does not exist, no `.ico`, `.icns`, taskbar or
+tray icon was shipped. The generator itself was exercised against the existing
+brand logo into a scratch directory (`-Source ../../assets/brand/h1bot-logo-original.png
+-OutDir build/icon-smoke`), then the scratch output was deleted:
+
+- `icon.ico` is a valid ICO with 7 entries: 16, 24, 32, 48, 64, 128 and 256, with
+  byte offsets matching each entry;
+- `icon.icns` starts with `icns` and its declared length equals the actual file
+  length (467,010 bytes);
+- `icon.png`, `taskbar.png`, `tray.png` and `tray@2x.png` were written at 1024,
+  256, 32 and 64 px.
+
+The Windows title bar uses `titleBarStyle: 'hidden'` with a native overlay of
+40 px, `#2E0A0E` background and `#FCFFFF` symbols, taken from
+`dist/shell/theme.json` (generated from `@h1bot/design-tokens`). macOS and Linux
+keep the frameless window and the macOS traffic lights; the injected CSS only
+runs when the native overlay is active.
+
+Checks run for this build: `bun x vitest run` in `apps/desktop` (20 files, 161
+tests), and at the repository root `bun run lint`, `bun run typecheck`,
+`bun run test` and `bun run build`, all exit code `0`.
+
 ## Evidence index
 
 | File | Shows |
 |---|---|
 | `evidence/step-01-first-launch.png` | Installed app on first launch, real sign-in screen, `H1Bot` title |
 | `evidence/step-02-runtime-missing.png` | Startup-error screen after the runtime directory is removed (no mock fallback) |
+| `evidence/step-04-windows-chrome.png` | Follow-up build: `H1bot` window content below the 40 px maroon title-bar overlay strip |
+| `evidence/step-04-caption-buttons.txt` | UI Automation output: window title and the three native `WinCaptionButton` controls, plus the fake-dot pixel scan |

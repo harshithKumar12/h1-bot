@@ -35,19 +35,54 @@ const server = readServer()
 if (server !== null) {
   contextBridge.exposeInMainWorld('__H1BOT_LOCAL_SERVER__', { url: server.url, token: server.token })
 }
-// Packaged builds must not fall back to sample data; the renderer checks this
-// before it decides to use the mock workspace.
-const packaged = (() => {
+
+/**
+ * Build flags the renderer needs before its first module: whether this is a
+ * packaged install, the OS, and whether the OS draws caption buttons over the
+ * page. Read synchronously so a renderer can reserve the overlay height and set
+ * its own drag region without waiting for an async call.
+ */
+const flags = (() => {
   try {
-    const info = ipcRenderer.sendSync('h1bot:app:flags')
-    return info?.packaged === true
+    const value = ipcRenderer.sendSync('h1bot:app:flags')
+    if (value !== null && typeof value === 'object') return value
   } catch {
-    return false
+    // No shell (browser dev server): behave like a packaged=false renderer.
   }
+  return null
 })()
+const packaged = flags?.packaged === true
+const platform = typeof flags?.platform === 'string' ? flags.platform : 'unknown'
+const titleBar = {
+  overlay: flags?.titleBar?.overlay === true,
+  height: typeof flags?.titleBar?.height === 'number' ? flags.titleBar.height : 0,
+}
 contextBridge.exposeInMainWorld('__H1BOT_PACKAGED__', packaged)
+contextBridge.exposeInMainWorld('__H1BOT_PLATFORM__', platform)
+contextBridge.exposeInMainWorld('__H1BOT_TITLEBAR__', titleBar)
+
+// Windows native caption buttons live in the overlay the main process enabled.
+// The injected stylesheet clears the top `height` px; this strip is what the
+// user can actually drag the window by. It is inert DOM (no listeners).
+function addDragStrip() {
+  if (document.body === null || document.getElementById('h1bot-titlebar-drag') !== null) return
+  const strip = document.createElement('div')
+  strip.id = 'h1bot-titlebar-drag'
+  strip.setAttribute('aria-hidden', 'true')
+  document.body.appendChild(strip)
+}
+
+if (titleBar.overlay) {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', addDragStrip, { once: true })
+  } else {
+    addDragStrip()
+  }
+}
 
 contextBridge.exposeInMainWorld('h1bot', {
+  platform,
+  titleBar,
   version: () => ipcRenderer.invoke('h1bot:app:info'),
   window: {
     reveal: () => ipcRenderer.send('h1bot:window:reveal'),

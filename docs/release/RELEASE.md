@@ -279,12 +279,49 @@ agent engine. L4 adds:
 - `apps/desktop/src/shell/main.mjs` — starts the supervisor, loads the UI from
   the server, restates `Origin` for local-server requests, shows
   `startup-error.html` when the server cannot start.
-- `apps/desktop/src/shell/preload.cjs` — injects `__H1BOT_LOCAL_SERVER__` and
-  `__H1BOT_PACKAGED__` synchronously and exposes the `startup.*` bridge.
+- `apps/desktop/src/shell/preload.cjs` — injects `__H1BOT_LOCAL_SERVER__`,
+  `__H1BOT_PACKAGED__`, `__H1BOT_PLATFORM__` and `__H1BOT_TITLEBAR__`
+  synchronously, exposes the `startup.*` bridge, and adds the Windows title-bar
+  drag strip.
+- `apps/desktop/src/shell/window-chrome.ts` — Windows title-bar overlay decision,
+  theme reader and injected CSS (no renderer edit).
+- `apps/desktop/src/shell/channels.ts` — one visible product name (`H1bot`) and
+  per-channel data folders derived from the app id.
+- `apps/desktop/scripts/make-icon.ps1` — generates `.ico`, `.icns`, taskbar and
+  tray icons from `assets/brand/app-icon.png`, failing loudly when it is absent.
 
 Renderer changes are limited to the packaged-vs-mock gate in
 `apps/desktop/src/renderer/main.tsx` and the matching type in
 `native-window.ts`; the UI itself is untouched.
+
+## Window chrome, name and icons
+
+Windows no longer uses the frameless window with the fake red/yellow/green dots.
+The main process creates the window with `titleBarStyle: 'hidden'` and a native
+`titleBarOverlay` whose height and colors come from the design tokens:
+`scripts/build-config.mjs` writes `dist/shell/theme.json` from
+`@h1bot/design-tokens` (`maroon900` background, `white` symbols, 40 px). On
+`dom-ready` the shell injects CSS that reserves the overlay height at the top of
+`.stage`, hides `.traffic`, and styles `#h1bot-titlebar-drag`; the preload adds
+that drag strip. macOS keeps its frameless window and traffic lights, and the
+preload exposes `h1bot.platform` / `h1bot.titleBar` so a renderer can reserve the
+space itself. The open/close window motion is unchanged and works with the
+overlay.
+
+The visible product name is exactly `H1bot` on every channel: window title,
+installer, `H1bot.exe`, `H1bot.lnk` in the Start menu and on the desktop. The
+shell forces the window title on `page-title-updated`, because `index.html` still
+says `H1Bot`. Channels differ only by app id and data folder
+(`%APPDATA%\ai.h1bot.desktop.dev`, `.beta`, or `ai.h1bot.desktop`), set before
+the single-instance lock. Existing data under `%APPDATA%\@h1bot\desktop-app` is
+not migrated automatically.
+
+`bun run icons` generates `resources/icon.png`, `icon.ico` (16–256),
+`icon.icns`, `taskbar.png`, `tray.png` and `tray@2x.png` from
+`assets/brand/app-icon.png`. That source file does not exist yet, so the script
+exits non-zero and writes nothing, and this build shipped the checked-in PNG
+placeholder. The generator's ICO/ICNS output and failure path were exercised
+separately; see `ACCEPTANCE.md`.
 
 ## Why the runtime is a child process
 
@@ -397,8 +434,8 @@ not need this workaround.
 
 - The sidecar prints exactly one `ready` line on stdout, then diagnostics on
   stderr. The launch token is only in the `0600` descriptor
-  (`%APPDATA%\@h1bot\desktop-app\local-server.json`); log lines are redacted
-  against it.
+  (`%APPDATA%\ai.h1bot.desktop.dev\local-server.json` for a dev build); log lines
+  are redacted against it.
 - On quit the shell writes `shutdown\n` to the child's stdin and closes the pipe,
   then kills it if it does not exit. Closing the pipe also stops the child if the
   shell dies without saying goodbye (Windows has no usable SIGTERM for child
@@ -428,8 +465,9 @@ non-PowerShell commands remains `nodeCommandRunner`. This is recorded upstream i
   environment). The acceptance run used `dev`, where update signature
   verification is off by design. Beta/prod builds require a real certificate;
   see `apps/desktop/RELEASE.md`.
-- `H1BOT_CHANNEL` defaults to `dev`, so a local artifact is named
-  `H1BOT Dev` and cannot masquerade as a production build.
+- `H1BOT_CHANNEL` defaults to `dev`, so a local artifact uses the dev app id
+  (`ai.h1bot.desktop.dev`) and dev data folder and cannot masquerade as a
+  production build. Its visible name is still `H1bot`.
 
 ## Known limitations
 

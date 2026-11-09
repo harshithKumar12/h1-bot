@@ -1,13 +1,19 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { channelConfig, resolveChannel, updatesAllowed } from '../../dist/shell/channels.js'
+import { channelConfig, channelDataDir, resolveChannel, updatesAllowed } from '../../dist/shell/channels.js'
 import { findDeepLink, parseDeepLink } from '../../dist/shell/deep-link.js'
 import { createUpdater, safeUpdateDetail } from '../../dist/shell/updater.js'
 import { createWindowMotion } from '../../dist/shell/window-motion.js'
 import { IPC } from '../../dist/shell/ipc.js'
 import { readBuildConfig, PACKAGED_ORIGINS } from '../../dist/shell/build-config.js'
+import {
+  readTitleBarTheme,
+  titleBarInfo,
+  usesNativeTitleBarOverlay,
+  windowsTitleBarCss,
+} from '../../dist/shell/window-chrome.js'
 import { RuntimeServer, RuntimeServerError } from '../../dist/shell/runtime-server.js'
 
 /**
@@ -26,10 +32,19 @@ const shellDir = path.join(appRoot, 'dist', 'shell')
 const channel = resolveChannel(process.env.H1BOT_CHANNEL)
 const config = channelConfig(channel, process.env)
 const buildConfig = readBuildConfig(shellDir)
+const titleBarTheme = readTitleBarTheme(shellDir)
+const titleBar = titleBarInfo(process.platform, titleBarTheme)
+const nativeOverlay = usesNativeTitleBarOverlay(process.platform)
 const DEV_SERVER_URL = process.env.H1BOT_DEV_SERVER_URL ?? 'http://localhost:5273'
 const EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:'])
 /** Development only: the runtime server is built by `bun run build:runtime`. */
 const DEV_RUNTIME_ROOT = path.resolve(appRoot, 'build', 'runtime')
+
+// The visible name is "H1bot" on every channel. Data stays per channel by
+// deriving the folder from the bundle id, before the single-instance lock and
+// the runtime server read `userData`.
+app.setName(config.productName)
+app.setPath('userData', channelDataDir(app.getPath('appData'), config))
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null
@@ -205,9 +220,26 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    frame: false,
-    backgroundColor: '#2E0A0E',
+    // Windows keeps the native caption buttons over a hidden title bar; the
+    // renderer's fake dots are hidden by the injected CSS below. macOS keeps
+    // its frameless window and traffic-light dots; Linux stays frameless too.
+    ...(nativeOverlay
+      ? {
+          titleBarStyle: 'hidden',
+          titleBarOverlay: {
+            color: titleBarTheme.color,
+            symbolColor: titleBarTheme.symbolColor,
+            height: titleBarTheme.height,
+          },
+        }
+      : { frame: false }),
+    backgroundColor: titleBarTheme.color,
     title: config.productName,
+    // Installed builds take the taskbar icon from the executable (electron-builder
+    // `win.icon`); dev uses the generated PNG when the icon script has run.
+    ...(!app.isPackaged && existsSync(path.join(appRoot, 'resources', 'taskbar.png'))
+      ? { icon: path.join(appRoot, 'resources', 'taskbar.png') }
+      : {}),
     webPreferences: {
       preload: path.join(dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -222,6 +254,13 @@ function createWindow() {
   rendererReady = false
   motion = windowMotion()
 
+  // The page title is "H1Bot"; the product name (window, taskbar and Alt+Tab)
+  // is exactly "H1bot" on every channel.
+  win.on('page-title-updated', (event) => {
+    event.preventDefault()
+    win.setTitle(config.productName)
+  })
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url)
     return { action: 'deny' }
@@ -231,6 +270,13 @@ function createWindow() {
     if (isAppUrl(target)) return
     event.preventDefault()
     openExternal(target)
+  })
+
+  win.webContents.on('dom-ready', () => {
+    if (!nativeOverlay) return
+    // The window is still hidden until `ready-to-show`, so this lands before
+    // the first paint and the fake dots never flash.
+    void win.webContents.insertCSS(windowsTitleBarCss(titleBarTheme))
   })
 
   win.webContents.on('did-finish-load', () => {
@@ -341,7 +387,12 @@ function registerIpc() {
   ipcMain.handle(IPC.reducedMotion, () => reducedMotion())
   ipcMain.handle(IPC.appInfo, () => ({ version: app.getVersion(), channel, packaged: app.isPackaged }))
   ipcMain.on(IPC.appFlags, (event) => {
-    event.returnValue = { packaged: app.isPackaged, channel }
+    event.returnValue = {
+      packaged: app.isPackaged,
+      channel,
+      platform: process.platform,
+      titleBar,
+    }
   })
   ipcMain.handle(IPC.updateCheck, async () => updater?.checkNow() ?? { state: 'none' })
   ipcMain.on(IPC.updateInstall, () => updater?.install())
