@@ -48,7 +48,7 @@ export function readPreview(search: string, now: number): Preview | null {
   if (value === 'trial') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('trial', now) } }
   }
-  if (value === 'trial-ended') {
+  if (value === 'trial-ended' || value === 'expired') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('trial-ended', now) } }
   }
   if (value === 'free') {
@@ -76,6 +76,8 @@ export function readPreview(search: string, now: number): Preview | null {
     }
   }
   if (value === 'workspace' || value === 'approval') return { screen: 'workspace', deps: { now } }
+  // Dev-only: workspace with a fixture backend so the wired work panel shows rows.
+  if (value === 'panel') return { screen: 'workspace', deps: { now, panelData: true } }
 
   return null
 }

@@ -15,6 +15,8 @@ Each session edits only its own row and its own notes block. Status: not started
 | S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-07 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; see notes for blockers (packaged shell uses mock data, no Razorpay adapter, USD hardcoded) |
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 | L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
+| L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
+| L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 
 ## Notes per session
 ### S0
@@ -832,6 +834,48 @@ Each session edits only its own row and its own notes block. Status: not started
   and the end-to-end re-verification of W5/W7/D13/G1/G2 are committed. S10 owns
   its own row, so it is left for that session to move.
 
+### L4
+- Shipping a real installer on `l4-release`: the packaged app now starts its own
+  local runtime server and renders the production UI only when that server is
+  reachable. Built `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe`
+  (162.4 MB, unsigned `dev` build), installed it to `D:\Temp\h1bot-accept`, and
+  recorded the run in `docs/release/ACCEPTANCE.md` with screenshots in
+  `docs/release/evidence/`.
+- The runtime is a **child process**, not in-process: the vendored harness needs
+  Bun while Electron's main process is Node. It is shipped as a renamed Bun
+  binary plus `server.js`, the SDK bundle and the external packages, not as a
+  `bun build --compile` binary, because the adapter loads the SDK by
+  `new URL(…, import.meta.url)` and a compiled binary cannot see files beside
+  itself. `docs/release/RELEASE.md` records the decision and its cost.
+- Supervisor (`apps/desktop/src/shell/runtime-server.ts`): curated environment,
+  one-line `ready` handshake, descriptor read/adopt, stale-descriptor recovery,
+  restart with backoff, `shutdown\n` then kill, log redaction. The shell keeps the
+  window closed until `ready` and shows `startup-error.html` on failure.
+- The UI is served by the sidecar on `/` (not `file://`): the local API guard
+  refuses cross-origin calls, CORS preflights and opaque origins, so document and
+  API share an origin. Chromium omits `Origin` on same-origin GET, so the shell
+  restates it at the network layer for local-server URLs only; the guard and its
+  test are unchanged. Six UI-serving tests added in
+  `packages/runtime-server/test/ui.test.ts`.
+- Build-time URLs come from `dist/shell/build-config.json`
+  (`https://api.h1bot.app`, `https://h1bot.app`), never a hardcoded localhost.
+  Packaging ships the renderer both in the asar and as `extraResources`, because
+  the spawned process cannot read the asar, and lists `runtime/node_modules`
+  explicitly because electron-builder's filters drop it.
+- Verified: the installed app opens a `H1Bot` window; `/` returns `200 text/html`;
+  `/api/health` is `200` with the descriptor token and `401` without; bootstrap
+  reports production links and an unauthenticated account. Removing
+  `resources/runtime` shows "The local server did not start" and no mock data;
+  restoring it returns to a working window. Desktop 160 tests / 20 files and
+  runtime-server 74 tests pass; both tsc projects, oxlint, root lint, typecheck,
+  test and build pass.
+- Not verified: steps 4–6 (sign in, pair, create bot / run task). `apps/api`
+  returns `control_plane_unconfigured` and the renderer's sign-in advances on
+  timers rather than through the control plane, so a real signed-in journey needs
+  product work outside this package. K6 and Q8 are added to `CHECKLIST.md` and
+  stay unticked. Local packaging needed a cleaned `--config.electronDist` copy
+  because electron-builder's Electron download kept failing
+  (`ECONNRESET`/`504`); `default_app.asar` must be removed from that copy.
 ### S10
 
 **Release-candidate work, 2026-11-07 (branch `s10-qa`).**
@@ -895,6 +939,39 @@ Each session edits only its own row and its own notes block. Status: not started
 - `apps/web` hardcodes `USD`: INR needs `apps/web/scripts/generate-pricing.ts` and
   `apps/web/src/content/plans.ts` switched to `INR`/`en-IN`.
 
+### L6
+- New runtime-server routes: `GET /api/tasks/:id/checkpoints` (summaries with
+  snapshot presence, files and bytes), `GET /api/tasks/:id/checkpoints/:checkpointId/diff`
+  (per-file `added`/`modified`/`removed`, unchanged files omitted, bounded to 2,000
+  files / 24 MiB with a `truncated` flag) and `POST .../revert`. The revert route
+  requires `confirm: true`, refuses a `running` task and any `truncated` diff, and
+  restores files through `BoundedWorkspace` instead of S4's raw-`fs` `revert`.
+  Todos in the checkpoint state are restored with `runtime.setTodos` and a
+  `checkpoint.reverted` event is appended.
+- `GET /api/workspace/tree` walks one bot workspace read-only through
+  `BoundedWorkspace`, caps depth (default 2, max 8) and entries (default 2,000),
+  ignores `.git`/`node_modules`/`.h1bot`, reports symlinks without following them
+  and rejects traversal with the existing `workspace_escape` error.
+- `GET /api/automation/mcp/servers` wraps `AutomationManager.listMcpServers`
+  behind the existing integrations gate; `GET /api/pairing` reports
+  `{ paired, accountId, controlPlaneConfigured }` without a control-plane call.
+- Desktop bridge: `HttpDesktopBackend` gained checkpoint list/diff/confirmed
+  revert, workspace tree, MCP list, trigger CRUD/fire and workflow CRUD/run
+  methods with bridge-local view types (no new desktop dependency);
+  `HttpPairingClient.status()` reads `/api/pairing`; all types are exported from
+  `src/bridge/index.ts`.
+- R12 lease flake: the test slept a fixed 140 ms hoping to take over A's lease
+  mid-step, but under load that timer could fire after A's 250 ms step, so A
+  reached `done` first. The step now blocks on a test-controlled barrier, the
+  test waits past the 80 ms TTL while A is provably inside the step, B acquires,
+  then the step is released. No retries were added; `--rerun-each 50` is green.
+- Verified in the worktree: runtime-server 77 tests, desktop 149 tests, runtime
+  51 tests, all typechecks/lints and both builds. No CHECKLIST item maps to this
+  route-only work (R2, R10, X7 and V2 were already ticked by their owning
+  sessions), so nothing was ticked. Known limitation: the confirmed revert does
+  not update `last_checkpoint_id` (only `DurableRuntime.revert` does) and leaves
+  the Browser tab empty because no browser driver exists yet.
+
 ## Merge log
 
 ### Merge captain — 2026-11-06
@@ -941,6 +1018,24 @@ Second round in `D:\h1bot-merge`, starting at `f6af891`. Three open PRs, merged 
 - `packages/contracts` was not changed by any of the three merges; no lockfile conflicts (`bun install` reported "no changes" each round).
 - Post-merge on `main` (`21e541d`): `bun run check` exit 0 in 191.5 s (lint, typecheck, web 96, api 119 + 1 skip, runtime-server 72, desktop 153, runtime 51, automation 269, safety 251, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 25.9 s; `bun test qa` 45 tests across 8 files exit 0 in 20.7 s; `bun run smoke:real` PASS in 48.7 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
 - No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before or after the merges — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules.
+
+### Merge captain — 2026-11-09 (wave 6)
+
+Fresh clone of `origin` into `D:\h1bot-merge2`, starting at `5112672`. Three PRs were open; merged in the requested order (a → b → c), each rebased onto `main` first and gated on root lint (`--deny-warnings`), typecheck, tests and build:
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #18 | `l6-runtime-routes` | `99c9917` | PASS |
+| #17 | `l4-release` | `94364a1` | PASS |
+| #16 | `s3-desktop-v2` | `ee5770e` | PASS |
+
+- #18 rebased with conflicts in `packages/runtime-server/src/automation.ts` (kept `registerTemplate`/`removeTemplate` and `listMcpServers`), `packages/runtime-server/src/index.ts` (kept `SqliteAutomationStore` plus the `CheckpointService`/`workspace-tree` exports) and `docs/PROGRESS.md` (kept the S10/L2/L1 rows and notes, added L6's). One follow-up commit (`bb40406`) fixed `unicorn(consistent-function-scoping)` on `releaseStep` in `packages/runtime/test/lease.test.ts` (`let releaseStep!: () => void`) so `--deny-warnings` stayed green. Gates: lint/typecheck/test/build exit 0 (runtime-server 81, desktop 157).
+- #17 rebased with conflicts in `CHECKLIST.md` (kept Q1–Q7 ticked and added Q8 unticked), `docs/PROGRESS.md` (kept S10/L2/L1/L6 rows and notes, added L4), `docs/release/ACCEPTANCE.md` and `docs/release/RELEASE.md` (both sides kept, concatenated in order) and `packages/runtime-server/test/helpers.ts` (kept `dbPath`/`dataDir`/`keepDataDir` and `rendererDir`). Gates: lint/typecheck/test/build exit 0 (runtime-server 87, desktop 176).
+- #16 needed two passes. Commit 1 conflicted in `main.tsx` (kept v2's live-only boot/`ServiceErrorPage` and re-added L4's `getNativeBridge().startup?.failed(reason)` hand-off inside `fail()`), `SettingsDialog.tsx` (union of `effectiveBotLimit`/`planLine` and `readModelConfig`/`writeModelConfig`), `BotList.tsx` (aria-label keeps both `approvalLabel` and `Read-only.`), `Workspace.tsx` (took v2's single rail `BotList`, empty state, `Thread` and `tools`-based `SidePanel`, while keeping L1's `effectiveBotLimit`/`readOnlyBotIds`/`readOnlyReason`), and `docs/CONTRACT-REQUESTS.md` (every entry from both sides kept). Commit 2 conflicted in `BotList.tsx`, `Workspace.tsx`, `lib/plan.ts`, `styles/app.css` and `test/composer.test.tsx`; resolved to the PR's own merge result (`02e5745`) for those files, which is the true union of v2 and pre-#18 `main`. Three auto-merge artifacts were then repaired: `vite.config.ts` had a duplicate `fileURLToPath` import and two `resolve` keys (adopted the PR's single shims alias and dropped the orphan `src/renderer/dev/node-crypto.ts`), and `test/workspace-plan.test.tsx` still expected the old `Plan ended` chip copy (aligned to the shipped `Plan ended · Free allowance`). Only two intentional deltas remain versus `02e5745` in the renderer: L4's `H1bot` title in `index.html` and v2's `expired` preview fixture. Gates: lint/typecheck/test/build exit 0 (desktop 197).
+- Work-panel wiring (item d) shipped after the merges in `1a66c26`. `SidePanel` now takes the live `backend`, the selected `taskId` and a toast callback: the Review tab lists `GET /api/tasks/:id/checkpoints`, loads the checkpoint diff and reverts only after a second confirming click (`POST …/revert` with `confirm: true`); Automation lists `GET /api/automation/triggers`, `/workflows` and `/mcp/servers`; each list refetches when its tab is shown. All of it is gated on `deps.backend`, so the mock/preview deps keep the exact honest empty states unchanged, and the Browser tab stays an honest empty state because no driver or route exists. `DesktopBackend` gained six optional panel methods with neutral, locally declared view types (no `data/types.ts` → `bridge/live.ts` cycle), and the new `test/workspace-panel-wiring.test.tsx` drives the panel through a fake backend (checkpoint list → diff → confirmed revert, triggers/workflows/servers, Browser empty).
+- Post-merge on `main` (`ee5770e`): `bun run check` exit 0 in 161.3 s (lint, typecheck; web 96, api 119 + 1 skip, runtime-server 87, desktop 197, runtime 51, automation 269, safety 251, contracts 41, harness 69 + 2 skip, design-tokens 4); `bun run build` exit 0 in 38.9 s; `bun run smoke:real` PASS in 271.6 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- Follow-up gates with the wiring in place (`1a66c26`): `bun run check` exit 0 in 120.7 s (lint, typecheck; desktop 200 with the 3 new panel tests, web 96, api 119 + 1 skip, runtime-server 87, runtime 51, automation 269, safety 251, contracts 41, harness 69 + 2 skip, design-tokens 4); `bun run build` exit 0 in 23.9 s; `bun run smoke:real` PASS in 28.5 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before the first merge or after the last — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules/tests.
 
 ### S10 QA notes
 

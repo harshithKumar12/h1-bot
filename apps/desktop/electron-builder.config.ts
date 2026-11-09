@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Configuration } from 'electron-builder'
@@ -19,10 +20,21 @@ const channel = resolveChannel(process.env.H1BOT_CHANNEL)
 const config = channelConfig(channel, process.env)
 const publishUrl = config.updateUrl ?? 'https://updates.h1bot.app/dev'
 
+/**
+ * Use the generated per-platform icons when `bun run icons` has produced them;
+ * otherwise keep the checked-in PNG placeholder so packaging still works. The
+ * icon script fails (and writes nothing) until `assets/brand/app-icon.png`
+ * exists.
+ */
+const resource = (name: string): string => path.join(packageDir, 'resources', name)
+const iconPng = 'resources/icon.png'
+const winIcon = existsSync(resource('icon.ico')) ? 'resources/icon.ico' : iconPng
+const macIcon = existsSync(resource('icon.icns')) ? 'resources/icon.icns' : iconPng
+
 const installer: Configuration = {
   appId: config.appId,
   productName: config.productName,
-  copyright: `Copyright © ${new Date().getFullYear()} H1BOT`,
+  copyright: `Copyright © ${new Date().getFullYear()} H1bot`,
 
   // `h1bot-0.0.0-win-x64.exe` / `h1bot-0.0.0-mac-universal.dmg`: the website's
   // /downloads endpoint points at these exact names (see apps/desktop/RELEASE.md).
@@ -33,16 +45,47 @@ const installer: Configuration = {
     buildResources: 'resources',
   },
 
-  // The renderer bundle, the compiled shell modules and the two handwritten
-  // shell entrypoints. Production dependencies (electron-updater) are added by
-  // electron-builder automatically; dev dependencies are never packaged.
+  // The renderer bundle, the compiled shell modules, the two handwritten shell
+  // entrypoints and the startup-error page. Production dependencies
+  // (electron-updater) are added by electron-builder automatically; dev
+  // dependencies are never packaged.
   files: [
     'dist/renderer/**/*',
     'dist/shell/**/*',
     'src/shell/main.mjs',
     'src/shell/preload.cjs',
+    'src/shell/startup-error.html',
     'package.json',
     '!**/*.map',
+  ],
+  /**
+   * The local runtime server (S9): the Bun runtime plus the bundled server, the
+   * vendored SDK and the native PTY packages, built by `scripts/build-runtime.mjs`.
+   * It lands outside the asar because the runtime must load files through its
+   * own resolver beside itself; `<install>/resources/runtime` at run time.
+   *
+   * `node_modules` is listed explicitly: electron-builder's default filters drop
+   * that directory name from `extraResources`, and the external packages (the
+   * PTY native library pair and `ws`) must ship as real files next to it.
+   */
+  extraResources: [
+    {
+      from: 'build/runtime',
+      to: 'runtime',
+      filter: ['**/*', '!**/*.map'],
+    },
+    {
+      from: 'build/runtime/node_modules',
+      to: 'runtime/node_modules',
+      filter: ['**/*'],
+    },
+    // The sidecar serves the built UI on `/`; a spawned process cannot read the
+    // asar, so the same files also ship as real files beside it.
+    {
+      from: 'dist/renderer',
+      to: 'renderer',
+      filter: ['**/*', '!**/*.map'],
+    },
   ],
   extraMetadata: {
     main: 'src/shell/main.mjs',
@@ -62,7 +105,7 @@ const installer: Configuration = {
 
   win: {
     target: [{ target: 'nsis', arch: ['x64'] }],
-    icon: 'resources/icon.png',
+    icon: winIcon,
     // Matches the API's default `H1BOT_DOWNLOAD_WINDOWS_FILE` shape.
     artifactName: 'h1bot-${version}-windows-${arch}.${ext}',
     // Prod/beta updates must carry a signature from the same publisher. Dev
@@ -84,7 +127,7 @@ const installer: Configuration = {
 
   mac: {
     category: 'public.app-category.productivity',
-    icon: 'resources/icon.png',
+    icon: macIcon,
     artifactName: 'h1bot-${version}-macos-${arch}.${ext}',
     target: ['dmg', 'zip'],
     hardenedRuntime: true,

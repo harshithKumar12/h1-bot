@@ -3,20 +3,6 @@ import { describe, expect, test } from 'bun:test'
 import type { StepRunner } from '../src/index.js'
 import { fixture, openRuntime, seedTask, waitFor } from './helpers.js'
 
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms)
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer)
-        reject(new Error('aborted'))
-      },
-      { once: true },
-    )
-  })
-}
-
 describe('R12 lease ownership', () => {
   test('only one owner holds a live lease; expiry allows takeover', async () => {
     const h = await fixture()
@@ -80,10 +66,20 @@ describe('R12 lease ownership', () => {
 
   test('a runtime that loses its lease stops before finishing the task', async () => {
     let aRunnerCalls = 0
+    // The step is held open by the test instead of by a timer. A fixed sleep
+    // before the takeover raced the step: under load the sleep could outlive
+    // the 250 ms step, so A reached `done` before B ever took the lease. With
+    // a barrier the ordering is guaranteed: A cannot finish until B owns the
+    // lease.
+    let releaseStep!: () => void
+    const stepHeld = new Promise<void>((resolve) => {
+      releaseStep = resolve
+    })
     const aRunner: StepRunner = {
       async run(_context, signal) {
         aRunnerCalls += 1
-        await delay(250, signal)
+        await stepHeld
+        if (signal.aborted) throw new Error('aborted')
         return {}
       },
     }
@@ -104,9 +100,12 @@ describe('R12 lease ownership', () => {
       const { taskId } = await seedTask(h.runtime, h.workspace)
       const running = h.runtime.runTask(taskId)
       await waitFor(() => aRunnerCalls === 1)
+      // A holds a lease with an 80 ms TTL and a 10 s heartbeat, so waiting past
+      // the TTL expires it. A is blocked inside the step the whole time.
       await new Promise((resolve) => setTimeout(resolve, 140))
       expect(b.acquireLease(taskId)).toBe(true)
 
+      releaseStep()
       const lost = await running
       expect(lost.status).toBe('lease_lost')
       expect((await h.runtime.getTask(taskId))?.lease?.owner).toBe('B')

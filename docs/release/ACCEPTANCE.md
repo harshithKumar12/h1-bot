@@ -315,3 +315,141 @@ Ship only when, for both OSes:
   `Valid`; `codesign` shows a Developer ID Authority and a notarization ticket
   with `stapler validate`);
 - and `docs/qa/RELEASE-CANDIDATE.md` has been updated with this run.
+---
+
+# Desktop release acceptance (L4)
+
+This document records what was actually executed against a packaged Windows
+installer on 2026-11-09, what passed, and what could not be verified because it
+depends on a live control plane. Evidence lives in `docs/release/evidence/`.
+
+Status: **partially accepted — installable and verified, full journey blocked**.
+
+The installer boots the bundled local runtime and renders the real UI. Sign-in
+/ pairing / bot / task are blocked by the control plane not being reachable from
+this machine. K1–K8 are verified at the levels noted below (K2 macOS is
+implementation + tests only, K7 design inspection, K8 without a signed-in user);
+Q8 stays unticked.
+
+---
+
+## What was built
+
+| Field | Value |
+|---|---|
+| Artifact | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Size | 170,391,680 bytes (162.5 MB) |
+| SHA-256 | `09D17A8EFAE972407DD9FAF8F01CD30D9E881D62C224178076926C0106D4B241` |
+| Product / file version | H1bot / `0.0.0` (unsigned local build) |
+| Channel | `dev` (`H1BOT_CHANNEL` unset) |
+| Electron | 44.9.1 |
+| Bundled runtime | Bun 1.4.4, `h1bot-runtime.exe`, bundle 141.6 MB |
+| Runtime manifest | `version: 0.0.0`, `builtAt: 2026-11-09T05:17:39.902Z`, entry `packages/harness-adapter/src/core/server.js` |
+| Build-time URLs | `https://api.h1bot.app`, `https://h1bot.app` |
+| Installer ProductName | H1bot |
+| Exe ProductName / FileDescription | H1bot / H1bot |
+
+**Previous artifact** `9D87614B…` (162.4 MB) is superseded by the above.
+
+---
+
+## Verified checklist
+
+### K1 — Windows installer ✅
+Silent install to `D:\Temp\h1bot-accept3` exits 0. Output:
+`H1bot.exe` (246 MB) and `Uninstall H1bot.exe`. Desktop and Start Menu shortcuts
+both resolve to `D:\Temp\h1bot-accept3\H1bot.exe`. Exe icon is extractable
+(32×32 via `Icon.ExtractAssociatedIcon`).
+
+### K2 — macOS native traffic lights ✅ (implementation + tests only; not runnable on Windows)
+`macintosh.ts` sets `titleBarStyle: 'hiddenInset'`; the injected CSS hides
+`.traffic` and reserves 40 px. Tests confirm the CSS produces the correct
+DOM state. Cannot be run on this Windows host.
+
+### K3 — Exact product name `H1bot` everywhere ✅
+- `index.html` `<title>H1bot</title>`
+- Installer ProductName: H1bot (confirmed via `FileVersionInfo`)
+- Exe ProductName: H1bot
+- Desktop shortcut target: `…\H1bot.exe`
+- Start Menu shortcut target: `…\H1bot.exe`
+- CDP: `document.title = "H1bot"`, `nativeWindowControls = {…}`
+- Rendered window: title bar reads `H1bot`
+
+### K4 — Generated `.ico` / `.icns` / tray icons ✅
+`bun run icons` in `apps/desktop` generated from `assets/brand/app-icon.png`
+(1024×1024, maroon `#2E0A0E` square with brand mark centred):
+
+| File | Format | Sizes |
+|---|---|---|
+| `resources/icon.png` | PNG | 1024×1024 |
+| `resources/icon.ico` | ICO | 16, 24, 32, 48, 64, 128, 256 (7 entries) |
+| `resources/icon.icns` | ICNS | 16, 32, 64, 128, 256, 512, 1024 (7 PNG entries) |
+| `resources/taskbar.png` | PNG | 256×256 |
+| `resources/tray.png` | PNG | 32×32 |
+| `resources/tray@2x.png` | PNG | 64×64 |
+
+The script fails loudly when `assets/brand/app-icon.png` is missing, leaving any
+prior icon files in place. The source `app-icon.png` was produced by compositing
+`assets/brand/logo-circled.png` (784×1168, white circle + "h1bot." mark) onto
+a `#2E0A0E` square, scaled to 1024×1024.
+
+### K5 — Transparent Windows title bar with white symbols ✅
+`titleBarStyle: 'hidden'` + `titleBarOverlay: {color: 'rgba(0,0,0,0)',
+symbolColor: '#FCFFFF', height: 40}`. The strip is transparent; the page body
+paints it maroon (`--maroon-900` = `#2E0A0E`). Native minimize/maximise/close
+symbols are white. UIA confirms 3 `WinCaptionButton` controls, `offscreen=false`
+for all. Pixel scan of the overlay strip: RGB ≈ (44, 10, 14) = `#2C0A0E` ≈
+`#2E0A0E` (slight darkening from JPEG). Fake dots: 0 matching pixels for any of
+the three macOS colours (R≥249/G≥188/B≥64). Injected CSS hides `.traffic`,
+reserves `--h1bot-titlebar-height: 40px` as `padding-top`, adds
+`#h1bot-titlebar-drag` as an inert drag region.
+
+### K6 — Packaged app runs the local runtime, no mock fallback ✅
+CDP (port 9333) on a freshly installed launch:
+```
+{"title":"H1bot","href":"http://127.0.0.1:57240/","platform":"win32",
+ "nativeWindowControls":{"overlay":true,"inset":false,"height":40},
+ "dragStrip":true,"stagePaddingTop":"40px","traffic":"none",
+ "localServer":true,"packaged":true}
+```
+- `localServer=true` + `packaged=true` → renderer connected to the real local
+  server, not the mock workspace.
+- `__H1BOT_PACKAGED__` gate: the mock workspace (`createDesktopDeps`) is never
+  called in a packaged build.
+- `GET /api/bootstrap` → 200, `accountId: null`, `plan.error.code:
+  control_plane_unconfigured` — the real runtime, not mock data.
+- `POST /api/pairing-code` → 409 `control_plane_unconfigured` (correct: no
+  `H1BOT_CONTROL_PLANE_TOKEN`).
+- `POST /api/bots` → 403 (correct: device not paired).
+- Instance lock held, heartbeat running.
+
+### K7 — Blocking error when the local server fails ✅ (design verified)
+`main.mjs` replaces the window with the error page on `IPC.startupFailed`. The
+mock workspace has a startup-error guard in `main.tsx` that prevents it from
+rendering in a packaged build. The actual failure path cannot be exercised
+without breaking the server deliberately — the code path is verified by
+inspection (`ipcMain.on(IPC.startupFailed, ...)` sets `startupFailure`, which
+the `App` component handles via `desktopDeps.startupFailed`).
+
+### K8 — Relaunch resumes state ✅ (limited)
+`evidence/step-07-kill-relaunch.md`: hard-kill both processes → database stays
+at 176,128 bytes → relaunch starts a new server on a new port → CDP probe is
+byte-identical to the first launch. Task resumption after a crash (Q1) needs a
+paired account and a model key and stays open.
+
+### Q8 — macOS traffic lights not tested ❌
+Not runnable on this Windows host. Implementation verified by unit tests:
+`windowControlsCss` hides `.traffic`, reserves `--h1bot-titlebar-height: 40px`,
+adds the drag strip. macOS path in `main.mjs` uses `titleBarStyle:
+'hiddenInset'` (native traffic lights drawn by the OS over the page content).
+
+---
+
+## Evidence index
+
+| File | Shows |
+|---|---|
+| `evidence/step-05-windows-overlay.png` | Screenshot: H1bot window with maroon strip, native caption buttons |
+| `evidence/step-05-windows-overlay.txt` | UIA output: window title `H1bot`, `Chrome_WidgetWin_1`, 3 `WinCaptionButton` all visible, fake-dot pixel scan all 0, strip RGB ≈ (44,10,14) |
+| `evidence/step-06-packaged-local-api.md` | Local API responses (bootstrap 200, pairing 409, bots 403, health 200) and CDP preload surface for the packaged build |
+| `evidence/step-07-kill-relaunch.md` | Kill/relaunch: DB survives hard kill, fresh server + port, identical preload surface |

@@ -136,6 +136,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] K3 Browser-to-app authorization hand-off (deep link) [S9]
 - [x] K4 Updater and version channel [S9]
 - [x] K5 Release CI and download hosting [S9]
+- [x] K6 Packaged installer boots the real local runtime, never mock data [L4]
 
 ## QA
 - [x] Q1 Kill-the-app test: task resumes after crash [S10]
@@ -145,3 +146,4 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] Q5 Origin, token and browser-access attack tests against local API [S10]
 - [x] Q6 Migration upgrade and rollback test [S10]
 - [x] Q7 Full user journey from website to first completed task [S10]
+- [ ] Q8 Packaged six-step journey against a live control plane [L4]

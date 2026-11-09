@@ -10,6 +10,7 @@ import {
   type AccountRecord,
   type BotRecord,
   type Connectivity,
+  type DesktopBackend,
   type DesktopDeps,
   type LiveStep,
   type PluginRecord,
@@ -42,6 +43,11 @@ export interface DesktopDepsOptions {
   readonly plugins?: readonly PluginRecord[]
   readonly openExternal?: (url: string) => void
   readonly pairing?: PairingClient
+  /**
+   * Dev-only: attach a fixture `DesktopBackend` that answers the work-panel
+   * routes, so `?preview=panel` screenshots show the wired views with rows.
+   */
+  readonly panelData?: boolean
 }
 
 const ACCOUNT: AccountRecord = {
@@ -370,6 +376,71 @@ function seedLiveSteps(): Record<string, LiveStep[]> {
   }
 }
 
+/**
+ * Dev-only panel fixture used by `?preview=panel` screenshots: the same shapes
+ * the L6 routes return, so the Review, Automation and All-files views render
+ * real rows instead of their honest empty states. Nothing here reaches a live
+ * launch — `main.tsx` only imports this module behind the dev preview flag.
+ */
+function panelFixtureBackend(deps: DesktopDeps): DesktopBackend {
+  const unused = (name: string): Promise<never> => Promise.reject(new Error(`${name} is not used in preview`))
+  return {
+    refresh: () =>
+      Promise.resolve({
+        account: deps.account,
+        entitlement: deps.entitlement,
+        connectivity: deps.connectivity,
+        bots: deps.bots,
+        threads: deps.threads,
+        liveSteps: deps.liveSteps,
+        routines: deps.routines,
+      }),
+    createBot: () => unused('createBot'),
+    updateBot: () => unused('updateBot'),
+    deleteBot: () => unused('deleteBot'),
+    canCreateBot: () => Promise.resolve(true),
+    canStartTask: () => Promise.resolve(true),
+    setRoutineState: () => unused('setRoutineState'),
+    exportDiagnostics: () => Promise.resolve({}),
+    subscribe: () => () => undefined,
+    listCheckpoints: () =>
+      Promise.resolve([
+        { id: 'cp_after_install', label: 'After install', createdAt: 0, hasSnapshot: true, files: 2 },
+        { id: 'cp_before_tests', label: 'Before tests', createdAt: 0, hasSnapshot: true, files: 1 },
+      ]),
+    checkpointDiff: (_taskId, checkpointId) =>
+      Promise.resolve({
+        checkpointId,
+        truncated: false,
+        files: [
+          { path: 'package.json', status: 'modified', beforeBytes: 812, afterBytes: 903 },
+          { path: 'bun.lock', status: 'modified', beforeBytes: 24_100, afterBytes: 25_640 },
+        ],
+      }),
+    revertCheckpoint: () => Promise.resolve({ restored: ['package.json', 'bun.lock'], removed: [] }),
+    listTriggers: () => Promise.resolve([{ id: 'trigger_morning', kind: 'schedule', enabled: true }]),
+    listWorkflows: () =>
+      Promise.resolve([{ id: 'workflow_triage', name: 'Nightly triage', enabled: false }]),
+    listMcpServers: () =>
+      Promise.resolve([
+        { id: 'mcp_search', info: { name: 'Web search' }, tools: [{ name: 'search' }, { name: 'extract' }] },
+      ]),
+    workspaceTree: () =>
+      Promise.resolve({
+        path: '.',
+        truncated: false,
+        entries: [
+          { path: 'docs', name: 'docs', type: 'directory', size: 0, mtimeMs: 0, depth: 0 },
+          { path: 'docs/PROGRESS.md', name: 'PROGRESS.md', type: 'file', size: 76_123, mtimeMs: 0, depth: 1 },
+          { path: 'src', name: 'src', type: 'directory', size: 0, mtimeMs: 0, depth: 0 },
+          { path: 'src/app.ts', name: 'app.ts', type: 'file', size: 2_048, mtimeMs: 0, depth: 1 },
+          { path: 'package.json', name: 'package.json', type: 'file', size: 903, mtimeMs: 0, depth: 0 },
+          { path: 'README.md', name: 'README.md', type: 'file', size: 1_536, mtimeMs: 0, depth: 0 },
+        ],
+      }),
+  }
+}
+
 function defaultEntitlement(now: number): Entitlement {
   return {
     accountId: 'acct_preview',
@@ -414,7 +485,7 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
     botsUsed: options.entitlement?.botsUsed ?? (includeBots ? 4 : 0),
   }
 
-  return {
+  const deps: DesktopDeps = {
     runtime,
     secrets,
     account: ACCOUNT,
@@ -429,6 +500,9 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
     now: options.now === undefined ? () => Date.now() : () => now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
   }
+
+  // Preview-only: a fixture backend so the wired work panel can be screenshotted.
+  return options.panelData === true ? { ...deps, backend: panelFixtureBackend(deps) } : deps
 }
 
 /** Trial, expiry and offline variants used by `?preview=` and by component tests. */

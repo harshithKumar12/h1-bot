@@ -56,6 +56,107 @@ interface BootstrapView {
 
 type BotView = BotRecord
 
+export interface CheckpointSummaryView {
+  readonly id: string
+  readonly label?: string
+  readonly stepId?: string
+  readonly createdAt: number
+  readonly hasSnapshot: boolean
+  readonly files?: number
+  readonly bytes?: number
+}
+
+export type CheckpointFileStatusView = 'added' | 'modified' | 'removed'
+
+export interface CheckpointFileChangeView {
+  readonly path: string
+  readonly status: CheckpointFileStatusView
+  readonly beforeBytes: number | null
+  readonly afterBytes: number | null
+}
+
+export interface CheckpointDiffView {
+  readonly taskId: string
+  readonly checkpointId: string
+  readonly files: readonly CheckpointFileChangeView[]
+  readonly truncated: boolean
+}
+
+export interface CheckpointRevertView {
+  readonly taskId: string
+  readonly checkpointId: string
+  readonly restored: readonly string[]
+  readonly removed: readonly string[]
+}
+
+export type WorkspaceEntryTypeView = 'file' | 'directory' | 'symlink' | 'other'
+
+export interface WorkspaceTreeEntryView {
+  readonly path: string
+  readonly name: string
+  readonly type: WorkspaceEntryTypeView
+  readonly size: number
+  readonly mtimeMs: number
+  readonly depth: number
+}
+
+export interface WorkspaceTreeView {
+  readonly path: string
+  readonly entries: readonly WorkspaceTreeEntryView[]
+  readonly truncated: boolean
+}
+
+export interface McpToolView {
+  readonly name: string
+  readonly description?: string
+  readonly inputSchema?: unknown
+}
+
+export interface McpServerView {
+  readonly id: string
+  readonly tools: readonly McpToolView[]
+  readonly info?: {
+    readonly name: string
+    readonly version?: string
+    readonly protocolVersion?: string
+    readonly capabilities?: unknown
+  }
+}
+
+/** A trigger row as the automation API returns it; kinds carry extra fields. */
+export type TriggerView = {
+  readonly id: string
+  readonly kind: string
+  readonly enabled: boolean
+  readonly [key: string]: unknown
+}
+
+/** A workflow definition as the automation API returns it. */
+export type WorkflowView = {
+  readonly id: string
+  readonly name: string
+  readonly enabled: boolean
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly [key: string]: unknown
+}
+
+export interface WorkflowRunView {
+  readonly workflowId: string
+  readonly taskId: string
+  readonly runKey: string
+  readonly status: string
+  readonly steps: number
+  readonly variables: Readonly<Record<string, unknown>>
+  readonly output?: unknown
+  readonly error?: { readonly code: string; readonly message: string }
+}
+
+export interface WorkspaceTreeQuery {
+  readonly path?: string
+  readonly depth?: number
+}
+
 const NO_ENTITLEMENT = (now: number, botsUsed: number): Entitlement => ({
   accountId: '',
   plan: 'free',
@@ -182,6 +283,96 @@ export class HttpDesktopBackend implements DesktopBackend {
     return this.client.patch<RoutineRecord>(
       `/api/automation/triggers/${encodeURIComponent(routineId)}`,
       { enabled: state === 'scheduled' },
+    )
+  }
+
+  // ------------------------------------------------------------- checkpoints
+
+  async listCheckpoints(taskId: string): Promise<CheckpointSummaryView[]> {
+    return this.client.get<CheckpointSummaryView[]>(
+      `/api/tasks/${encodeURIComponent(taskId)}/checkpoints`,
+    )
+  }
+
+  async checkpointDiff(taskId: string, checkpointId: string): Promise<CheckpointDiffView> {
+    return this.client.get<CheckpointDiffView>(
+      `/api/tasks/${encodeURIComponent(taskId)}/checkpoints/${encodeURIComponent(checkpointId)}/diff`,
+    )
+  }
+
+  /** The route requires explicit consent; the bridge never reverts implicitly. */
+  async revertCheckpoint(taskId: string, checkpointId: string): Promise<CheckpointRevertView> {
+    return this.client.post<CheckpointRevertView>(
+      `/api/tasks/${encodeURIComponent(taskId)}/checkpoints/${encodeURIComponent(checkpointId)}/revert`,
+      { confirm: true },
+    )
+  }
+
+  // ------------------------------------------------------------ workspace tree
+
+  async workspaceTree(botId: string, query: WorkspaceTreeQuery = {}): Promise<WorkspaceTreeView> {
+    const search = new URLSearchParams({ botId })
+    if (query.path !== undefined) search.set('path', query.path)
+    if (query.depth !== undefined) search.set('depth', String(query.depth))
+    return this.client.get<WorkspaceTreeView>(`/api/workspace/tree?${search.toString()}`)
+  }
+
+  // ------------------------------------------------------- MCP and automation
+
+  async listMcpServers(): Promise<McpServerView[]> {
+    return this.client.get<McpServerView[]>('/api/automation/mcp/servers')
+  }
+
+  async listTriggers(): Promise<TriggerView[]> {
+    return this.client.get<TriggerView[]>('/api/automation/triggers')
+  }
+
+  async createTrigger(input: Record<string, unknown>): Promise<TriggerView> {
+    return this.client.post<TriggerView>('/api/automation/triggers', input)
+  }
+
+  async setTriggerEnabled(triggerId: string, enabled: boolean): Promise<TriggerView> {
+    return this.client.patch<TriggerView>(
+      `/api/automation/triggers/${encodeURIComponent(triggerId)}`,
+      { enabled },
+    )
+  }
+
+  async deleteTrigger(triggerId: string): Promise<void> {
+    await this.client.delete(`/api/automation/triggers/${encodeURIComponent(triggerId)}`)
+  }
+
+  async fireTrigger(
+    triggerId: string,
+    payload: Record<string, unknown> = {},
+    idempotencyKey?: string,
+  ): Promise<WorkflowRunView> {
+    return this.client.post<WorkflowRunView>(
+      `/api/automation/triggers/${encodeURIComponent(triggerId)}/fire`,
+      { payload, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) },
+    )
+  }
+
+  async listWorkflows(): Promise<WorkflowView[]> {
+    return this.client.get<WorkflowView[]>('/api/automation/workflows')
+  }
+
+  async createWorkflow(input: Record<string, unknown>): Promise<WorkflowView> {
+    return this.client.post<WorkflowView>('/api/automation/workflows', input)
+  }
+
+  async deleteWorkflow(workflowId: string): Promise<void> {
+    await this.client.delete(`/api/automation/workflows/${encodeURIComponent(workflowId)}`)
+  }
+
+  async runWorkflow(
+    workflowId: string,
+    input: Record<string, unknown> = {},
+    idempotencyKey?: string,
+  ): Promise<WorkflowRunView> {
+    return this.client.post<WorkflowRunView>(
+      `/api/automation/workflows/${encodeURIComponent(workflowId)}/run`,
+      { input, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) },
     )
   }
 

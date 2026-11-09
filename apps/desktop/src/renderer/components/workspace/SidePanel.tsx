@@ -1,5 +1,18 @@
+import { useEffect, useState } from 'react'
 import type { Entitlement } from '@h1bot/contracts'
-import type { BotRecord, RoutineRecord, ToolRow } from '../../data/types'
+import type {
+  BotRecord,
+  CheckpointDiff,
+  CheckpointSummary,
+  DesktopBackend,
+  McpServerSummary,
+  RoutineRecord,
+  ToolRow,
+  TriggerSummary,
+  WorkflowSummary,
+  WorkspaceTree,
+  WorkspaceTreeEntry,
+} from '../../data/types'
 import { Icon, type IconName } from '../ui/Icon'
 
 export type PanelTab = 'automation' | 'browser' | 'review' | 'terminal'
@@ -18,10 +31,15 @@ export interface Props {
   readonly entitlement: Entitlement
   readonly tab: PanelTab
   readonly activityDot: boolean
+  /** Present only when the renderer is wired to a real local server. */
+  readonly backend?: DesktopBackend
+  /** Durable task backing the selected bot, when there is one. */
+  readonly taskId?: string
   readonly onTabChange: (tab: PanelTab) => void
   readonly onToggleRoutine: (routineId: string) => void
   readonly onManagePlan: () => void
   readonly onCreateRoutine: () => void
+  readonly onNotify?: (message: string, tone?: 'success' | 'error') => void
   readonly onClose: () => void
 }
 
@@ -62,6 +80,92 @@ function RoutineCard({ routine, onToggle }: { routine: RoutineRecord; onToggle: 
   )
 }
 
+/** One trigger row: the kind is the runtime's own, the id keeps it traceable. */
+function TriggerCard({ trigger }: { trigger: TriggerSummary }) {
+  return (
+    <li className="routine-card">
+      <div className="routine-card__top">
+        <span className="routine-card__icon" aria-hidden="true">
+          <Icon name="calendar" size={15} />
+        </span>
+        <span className="routine-card__name">{trigger.kind}</span>
+        <span className={`chip chip--sm${trigger.enabled ? ' chip--live' : ''}`}>
+          {trigger.enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      </div>
+      <p className="routine-card__schedule">{trigger.id}</p>
+    </li>
+  )
+}
+
+function WorkflowCard({ workflow }: { workflow: WorkflowSummary }) {
+  return (
+    <li className="routine-card">
+      <div className="routine-card__top">
+        <span className="routine-card__icon" aria-hidden="true">
+          <Icon name="list-check" size={15} />
+        </span>
+        <span className="routine-card__name">{workflow.name}</span>
+        <span className={`chip chip--sm${workflow.enabled ? ' chip--live' : ''}`}>
+          {workflow.enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      </div>
+      <p className="routine-card__schedule">{workflow.id}</p>
+    </li>
+  )
+}
+
+function ServerCard({ server }: { server: McpServerSummary }) {
+  const tools = server.tools.length
+  return (
+    <li className="routine-card">
+      <div className="routine-card__top">
+        <span className="routine-card__icon" aria-hidden="true">
+          <Icon name="plug" size={15} />
+        </span>
+        <span className="routine-card__name">{server.info?.name ?? server.id}</span>
+        <span className="chip chip--sm">{tools === 1 ? '1 tool' : `${tools} tools`}</span>
+      </div>
+      <p className="routine-card__schedule">{server.id}</p>
+    </li>
+  )
+}
+
+function CheckpointChangeCard({ change }: { change: CheckpointDiff['files'][number] }) {
+  return (
+    <li className="routine-card">
+      <div className="routine-card__top">
+        <span className="routine-card__name">{change.path}</span>
+        <span className="chip chip--sm">{change.status}</span>
+      </div>
+    </li>
+  )
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** One workspace row: depth indents the name, the chip says what it is. */
+function FileCard({ entry }: { entry: WorkspaceTreeEntry }) {
+  const directory = entry.type === 'directory'
+  return (
+    <li className="routine-card" style={{ marginLeft: `${Math.min(entry.depth, 8) * 14}px` }}>
+      <div className="routine-card__top">
+        <span className="routine-card__icon" aria-hidden="true">
+          <Icon name={directory ? 'folder' : 'file'} size={15} />
+        </span>
+        <span className="routine-card__name">{entry.name}</span>
+        <span className="chip chip--sm">
+          {directory ? 'Folder' : entry.type === 'file' ? formatBytes(entry.size) : entry.type}
+        </span>
+      </div>
+    </li>
+  )
+}
+
 /**
  * Work panel (design-desktop §6). Four tabs, closed by default at the
  * Workspace level. Every tab shows only what the runtime reports; a missing
@@ -74,14 +178,171 @@ export function SidePanel({
   entitlement,
   tab,
   activityDot,
+  backend,
+  taskId,
   onTabChange,
   onToggleRoutine,
   onManagePlan,
   onCreateRoutine,
+  onNotify,
   onClose,
 }: Props) {
   const scheduled = routines.filter((routine) => routine.state === 'scheduled')
   const paused = routines.filter((routine) => routine.state === 'paused')
+  const automationOn = entitlement.features.automation
+  const hasBot = bot !== null
+
+  const [triggers, setTriggers] = useState<readonly TriggerSummary[] | null>(null)
+  const [workflows, setWorkflows] = useState<readonly WorkflowSummary[] | null>(null)
+  const [servers, setServers] = useState<readonly McpServerSummary[] | null>(null)
+  const [checkpoints, setCheckpoints] = useState<readonly CheckpointSummary[] | null>(null)
+  const [diff, setDiff] = useState<CheckpointDiff | null>(null)
+  const [pendingRevert, setPendingRevert] = useState<string | null>(null)
+  const [reviewView, setReviewView] = useState<'changes' | 'files'>('changes')
+  const [tree, setTree] = useState<WorkspaceTree | null>(null)
+  const [treeFailed, setTreeFailed] = useState(false)
+
+  const notify = (message: string, tone: 'success' | 'error' = 'success'): void => onNotify?.(message, tone)
+
+  // The automation lists are runtime-wide, so they load when the tab is shown
+  // and refresh each time the user comes back to it.
+  useEffect(() => {
+    const client = backend
+    if (client?.listTriggers === undefined || !hasBot || tab !== 'automation' || !automationOn) return
+    let active = true
+    client
+      .listTriggers()
+      .then((rows) => {
+        if (active) setTriggers(rows)
+      })
+      .catch(() => {
+        if (active) setTriggers([])
+      })
+    return () => {
+      active = false
+    }
+  }, [backend, hasBot, tab, automationOn])
+
+  useEffect(() => {
+    const client = backend
+    if (client?.listWorkflows === undefined || !hasBot || tab !== 'automation' || !automationOn) return
+    let active = true
+    client
+      .listWorkflows()
+      .then((rows) => {
+        if (active) setWorkflows(rows)
+      })
+      .catch(() => {
+        if (active) setWorkflows([])
+      })
+    return () => {
+      active = false
+    }
+  }, [backend, hasBot, tab, automationOn])
+
+  useEffect(() => {
+    const client = backend
+    if (client?.listMcpServers === undefined || !hasBot || tab !== 'automation' || !automationOn) return
+    let active = true
+    client
+      .listMcpServers()
+      .then((rows) => {
+        if (active) setServers(rows)
+      })
+      .catch(() => {
+        if (active) setServers([])
+      })
+    return () => {
+      active = false
+    }
+  }, [backend, hasBot, tab, automationOn])
+
+  // Checkpoints belong to the selected task, so a new task clears the old one.
+  useEffect(() => {
+    setCheckpoints(null)
+    setDiff(null)
+    setPendingRevert(null)
+  }, [taskId])
+
+  // The workspace tree is per bot, so a new bot clears the previous listing.
+  const treeBotId = bot?.id
+  useEffect(() => {
+    setTree(null)
+    setTreeFailed(false)
+  }, [treeBotId])
+
+  useEffect(() => {
+    const client = backend
+    if (client?.workspaceTree === undefined || treeBotId === undefined || tab !== 'review' || reviewView !== 'files') return
+    let active = true
+    client
+      .workspaceTree(treeBotId)
+      .then((next) => {
+        if (active) setTree(next)
+      })
+      .catch(() => {
+        if (!active) return
+        setTree(null)
+        setTreeFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [backend, treeBotId, tab, reviewView])
+
+  useEffect(() => {
+    const client = backend
+    if (client?.listCheckpoints === undefined || taskId === undefined || !hasBot || tab !== 'review') return
+    let active = true
+    client
+      .listCheckpoints(taskId)
+      .then((rows) => {
+        if (active) setCheckpoints(rows)
+      })
+      .catch(() => {
+        if (active) setCheckpoints([])
+      })
+    return () => {
+      active = false
+    }
+  }, [backend, taskId, hasBot, tab])
+
+  const openDiff = (checkpointId: string): void => {
+    const client = backend
+    if (client?.checkpointDiff === undefined || taskId === undefined) return
+    setPendingRevert(null)
+    client
+      .checkpointDiff(taskId, checkpointId)
+      .then((next) => setDiff(next))
+      .catch(() => {
+        setDiff(null)
+        notify('Could not load that checkpoint diff.', 'error')
+      })
+  }
+
+  const revert = (checkpointId: string): void => {
+    const client = backend
+    if (client?.revertCheckpoint === undefined || taskId === undefined) return
+    // The route needs explicit consent, so the first click only arms the button.
+    if (pendingRevert !== checkpointId) {
+      setPendingRevert(checkpointId)
+      return
+    }
+    setPendingRevert(null)
+    client
+      .revertCheckpoint(taskId, checkpointId)
+      .then((result) => {
+        setDiff(null)
+        notify(`Checkpoint reverted: ${result.restored.length} restored, ${result.removed.length} removed.`)
+        if (client.listCheckpoints !== undefined) {
+          void client
+            .listCheckpoints(taskId)
+            .then((rows) => setCheckpoints(rows))
+            .catch(() => setCheckpoints([]))
+        }
+      })
+      .catch(() => notify('Could not revert that checkpoint.', 'error'))
+  }
 
   const move = (delta: number): void => {
     const index = PANEL_TABS.findIndex((entry) => entry.id === tab)
@@ -137,7 +398,7 @@ export function SidePanel({
         ) : null}
 
         {bot !== null && tab === 'automation' ? (
-          !entitlement.features.automation ? (
+          !automationOn ? (
             <div className="locked-card">
               <Icon name="lock" size={16} />
               <p>Automation needs a paid plan. Routines, triggers and connected servers stay here until you upgrade.</p>
@@ -201,24 +462,60 @@ export function SidePanel({
                 <h3 id="automation-triggers" className="panel__subhead">
                   Triggers
                 </h3>
-                <Empty title="No triggers yet" text="The local runtime does not report triggers yet." />
+                {backend === undefined ? (
+                  <Empty title="No triggers yet" text="The local runtime does not report triggers yet." />
+                ) : triggers === null ? (
+                  <p className="panel__label">Loading triggers…</p>
+                ) : triggers.length === 0 ? (
+                  <Empty title="No triggers yet" text="Triggers live on the local runtime; none are defined yet." />
+                ) : (
+                  <ul className="routines">
+                    {triggers.map((trigger) => (
+                      <TriggerCard key={trigger.id} trigger={trigger} />
+                    ))}
+                  </ul>
+                )}
               </section>
 
               <section className="panel__section" aria-labelledby="automation-workflows">
                 <h3 id="automation-workflows" className="panel__subhead">
                   Workflows
                 </h3>
-                <Empty title="No workflows yet" text="The local runtime does not report workflows yet." />
+                {backend === undefined ? (
+                  <Empty title="No workflows yet" text="The local runtime does not report workflows yet." />
+                ) : workflows === null ? (
+                  <p className="panel__label">Loading workflows…</p>
+                ) : workflows.length === 0 ? (
+                  <Empty title="No workflows yet" text="Workflows live on the local runtime; none are defined yet." />
+                ) : (
+                  <ul className="routines">
+                    {workflows.map((workflow) => (
+                      <WorkflowCard key={workflow.id} workflow={workflow} />
+                    ))}
+                  </ul>
+                )}
               </section>
 
               <section className="panel__section" aria-labelledby="automation-integrations">
                 <h3 id="automation-integrations" className="panel__subhead">
                   Integrations
                 </h3>
-                <Empty
-                  title="No connected integrations"
-                  text="Connected servers appear here once the runtime exposes them."
-                />
+                {backend === undefined ? (
+                  <Empty
+                    title="No connected integrations"
+                    text="Connected servers appear here once the runtime exposes them."
+                  />
+                ) : servers === null ? (
+                  <p className="panel__label">Loading integrations…</p>
+                ) : servers.length === 0 ? (
+                  <Empty title="No connected integrations" text="Connect an MCP server and it appears here." />
+                ) : (
+                  <ul className="routines">
+                    {servers.map((server) => (
+                      <ServerCard key={server.id} server={server} />
+                    ))}
+                  </ul>
+                )}
               </section>
             </>
           )
@@ -232,10 +529,135 @@ export function SidePanel({
         ) : null}
 
         {bot !== null && tab === 'review' ? (
-          <Empty
-            title="No changes to review"
-            text="Files the bot changes and their checkpoints appear here. The local runtime does not report diffs yet."
-          />
+          backend === undefined ? (
+            <Empty
+              title="No changes to review"
+              text="Files the bot changes and their checkpoints appear here. The local runtime does not report diffs yet."
+            />
+          ) : (
+            <>
+              <div className="panel__switch" role="group" aria-label="Review view">
+                <button
+                  type="button"
+                  className="btn btn--glass btn--sm"
+                  aria-pressed={reviewView === 'changes'}
+                  onClick={() => setReviewView('changes')}
+                >
+                  Changes
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--glass btn--sm"
+                  aria-pressed={reviewView === 'files'}
+                  onClick={() => setReviewView('files')}
+                >
+                  All files
+                </button>
+              </div>
+
+              {reviewView === 'files' ? (
+                backend.workspaceTree === undefined ? (
+                  <Empty
+                    title="No files to show"
+                    text="The local runtime does not report a workspace tree yet."
+                  />
+                ) : treeFailed ? (
+                  <Empty
+                    title="Could not read the workspace"
+                    text="The local runtime did not answer for this bot's folder. Try again in a moment."
+                  />
+                ) : tree === null ? (
+                  <p className="panel__label">Loading files…</p>
+                ) : tree.entries.length === 0 ? (
+                  <Empty
+                    title="No files in this workspace yet"
+                    text="Files appear here once the bot creates them in its folder."
+                  />
+                ) : (
+                  <>
+                    <ul className="routines">
+                      {tree.entries.map((entry) => (
+                        <FileCard key={entry.path} entry={entry} />
+                      ))}
+                    </ul>
+                    {tree.truncated ? (
+                      <p className="panel__label">The listing is truncated; the folder is large.</p>
+                    ) : null}
+                  </>
+                )
+              ) : taskId === undefined ? (
+                <Empty title="No changes to review" text="Checkpoints appear here once this bot starts a task." />
+              ) : checkpoints === null ? (
+                <p className="panel__label">Loading checkpoints…</p>
+              ) : (
+                <>
+                  {checkpoints.length === 0 ? (
+                <Empty title="No changes to review" text="This task has no checkpoints yet." />
+              ) : (
+                <ul className="routines">
+                  {checkpoints.map((checkpoint) => (
+                    <li key={checkpoint.id} className="routine-card">
+                      <div className="routine-card__top">
+                        <span className="routine-card__icon" aria-hidden="true">
+                          <Icon name="list-check" size={15} />
+                        </span>
+                        <span className="routine-card__name">
+                          {checkpoint.label ?? checkpoint.stepId ?? checkpoint.id}
+                        </span>
+                        <span className="chip chip--sm">{checkpoint.hasSnapshot ? 'Snapshot' : 'Metadata'}</span>
+                      </div>
+                      <div className="routine-card__foot">
+                        <span className="routine-card__next">
+                          {checkpoint.files === undefined
+                            ? checkpoint.hasSnapshot
+                              ? 'Files recorded'
+                              : 'No files recorded'
+                            : `${checkpoint.files} ${checkpoint.files === 1 ? 'file' : 'files'}`}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--glass btn--sm"
+                          aria-label={`Diff ${checkpoint.label ?? checkpoint.id}`}
+                          onClick={() => openDiff(checkpoint.id)}
+                        >
+                          Diff
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {diff === null ? null : (
+                <section className="panel__section" aria-label="Checkpoint changes">
+                  <h4 className="panel__label">Changes</h4>
+                  {diff.files.length === 0 ? (
+                    <Empty title="No changed files" text="This checkpoint recorded no file changes." />
+                  ) : (
+                    <ul className="routines">
+                      {diff.files.map((change) => (
+                        <CheckpointChangeCard key={change.path} change={change} />
+                      ))}
+                    </ul>
+                  )}
+                  {diff.truncated ? (
+                    <p className="panel__label">The diff is truncated; more files changed.</p>
+                  ) : null}
+                  {backend.revertCheckpoint === undefined ? null : (
+                    <button
+                      type="button"
+                      className="btn btn--glass btn--sm"
+                      onClick={() => revert(diff.checkpointId)}
+                    >
+                      {pendingRevert === diff.checkpointId ? 'Confirm revert' : 'Revert'}
+                    </button>
+                  )}
+                </section>
+              )}
+                </>
+              )}
+            </>
+          )
         ) : null}
 
         {bot !== null && tab === 'terminal' ? (

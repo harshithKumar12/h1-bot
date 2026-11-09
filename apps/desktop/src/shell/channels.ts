@@ -6,6 +6,7 @@
  * Nothing here phones home on its own: `updateUrl` is only read when the
  * packaged app asks for updates (`shouldCheckForUpdates`).
  */
+import path from 'node:path'
 
 export type ReleaseChannel = 'dev' | 'beta' | 'prod'
 
@@ -29,22 +30,25 @@ export interface ChannelEnv {
 export const DEFAULT_UPDATE_BASE_URL = 'https://updates.h1bot.app'
 
 const CHANNELS: Readonly<Record<ReleaseChannel, Omit<ChannelConfig, 'updateUrl'>>> = {
+  // The visible product name is identical on every channel: "H1bot". Channels
+  // differ only by bundle id (and therefore the per-user data folder the shell
+  // derives from it), never by a "Dev"/"Beta" suffix in a shortcut or title.
   dev: {
     channel: 'dev',
     appId: 'ai.h1bot.desktop.dev',
-    productName: 'H1BOT Dev',
+    productName: 'H1bot',
     updateChannel: 'dev',
   },
   beta: {
     channel: 'beta',
     appId: 'ai.h1bot.desktop.beta',
-    productName: 'H1BOT Beta',
+    productName: 'H1bot',
     updateChannel: 'beta',
   },
   prod: {
     channel: 'prod',
     appId: 'ai.h1bot.desktop',
-    productName: 'H1BOT',
+    productName: 'H1bot',
     updateChannel: 'stable',
   },
 }
@@ -66,6 +70,15 @@ export function channelConfig(channel: ReleaseChannel, env: ChannelEnv = {}): Ch
   const updateUrl =
     override !== undefined && override !== '' ? override : `${DEFAULT_UPDATE_BASE_URL}/${base.channel}`
   return { ...base, updateUrl }
+}
+
+/**
+ * Per-channel per-user data folder. Derived from the bundle id so dev, beta and
+ * prod can run side by side without sharing a database, lock file or token; it
+ * is a filesystem path, never a user-visible name.
+ */
+export function channelDataDir(appDataPath: string, config: ChannelConfig): string {
+  return path.join(appDataPath, config.appId)
 }
 
 /**

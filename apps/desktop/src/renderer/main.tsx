@@ -7,6 +7,7 @@ import type { DesktopDeps } from './data/types'
 import { configureLinks } from './config/links'
 import { WindowShell } from './components/window/WindowShell'
 import { ServiceErrorPage } from './components/system/ServiceErrorPage'
+import { getNativeBridge } from './shell/native-window'
 import { createLiveDesktop, readInjectedServer } from '../bridge/live'
 
 interface StartupDiagnostics {
@@ -31,7 +32,8 @@ function downloadJson(value: unknown, filename: string): void {
 /**
  * Boot: a dev preview from `?preview=…`, otherwise the real local service. There
  * is no mock fallback. If the service is missing or does not answer, the window
- * blocks with a retry and a diagnostics export instead of showing sample data.
+ * blocks with a retry and a diagnostics export instead of showing sample data,
+ * and a packaged build also hands control back to the shell's error page.
  */
 async function start(): Promise<void> {
   const now = Date.now()
@@ -40,6 +42,10 @@ async function start(): Promise<void> {
   const root = createRoot(container)
 
   const fail = (reason: string, detail: string | undefined, error: unknown, service: string | null): void => {
+    // A packaged build hands control back to the shell, which replaces the window
+    // with its startup-error page (log, retry, diagnostics). In a browser or on the
+    // dev server there is no bridge, so the renderer's own page below is the one seen.
+    getNativeBridge()?.startup?.failed(reason)
     const target = readInjectedServer()
     const token = target?.token
     const redact = (value: string): string =>

@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { readFileSync, statSync } from 'node:fs'
+import { extname, join, resolve, sep } from 'node:path'
 import { isH1BotError, type ApprovalOutcome, type EventEnvelope, type ModelRef, type PermissionLevel, type TaskState } from '@h1bot/contracts'
 import type { DurableRuntime, RecoveryReport, RuntimeTask, TodoInput } from '@h1bot/runtime'
 import {
   Redactor,
   SafetyError,
+  UI_CONTENT_SECURITY_POLICY,
   isPermissionLevel,
   validateSecretKey,
   validateSecretValue,
@@ -13,6 +16,7 @@ import type { SecretsPort } from '@h1bot/contracts'
 import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
+import { CheckpointService } from './checkpoints.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient, ControlPlaneError } from './control-plane.js'
 import { buildDiagnostics } from './diagnostics.js'
@@ -31,6 +35,7 @@ import {
   type TaskSummary,
 } from './views.js'
 import type { BotWorkspaceStore } from './workspace-store.js'
+import { readWorkspaceTree } from './workspace-tree.js'
 
 /**
  * The loopback HTTP/SSE API (H7, G4, G6–G8, V1–V4, A7).
@@ -281,12 +286,77 @@ function eventIds(runtime: DurableRuntime, taskId: string, since: number): Promi
   return runtime.history(taskId, since)
 }
 
+const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+}
+
+function readUiFileBytes(file: string): { body: Buffer; type: string } | null {
+  try {
+    return { body: readFileSync(file), type: STATIC_CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The built desktop UI, served on the API's own origin (S7/S9).
+ *
+ * The local API refuses cross-origin browser calls and CORS preflights outright,
+ * so the window must load the renderer from this server rather than from
+ * `file://` (whose opaque origin the guard rejects). Static files need no launch
+ * token — a browser will not attach one to `<script>` or `<link>` requests — but
+ * every `/api` route still does.
+ *
+ * Returns the bytes to send, or null when this server has no UI or the path
+ * cannot be resolved inside it.
+ */
+function readUiFile(root: string | null, pathname: string, method: string): { body: Buffer; type: string } | null {
+  if (root === null || (method !== 'GET' && method !== 'HEAD')) return null
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  if (decoded.includes('\0')) return null
+  const directory = resolve(root)
+  const target = resolve(directory, `.${decoded === '' ? '/' : decoded}`)
+  if (target !== directory && !target.startsWith(directory + sep)) return null
+
+  try {
+    if (statSync(target).isDirectory()) return readUiFileBytes(join(target, 'index.html'))
+    return readUiFileBytes(target)
+  } catch {
+    // An unknown path with no extension is a client-side route: hand it the SPA
+    // shell. A missing asset stays a 404 instead of returning HTML for a script.
+    return extname(decoded) === '' ? readUiFileBytes(join(directory, 'index.html')) : null
+  }
+}
+
+
 export function createRequestHandler(
   options: LocalServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const now = options.now ?? (() => Date.now())
   const redactor = options.redactor ?? new Redactor()
   const responseHeaders = options.guard.responseHeaders()
+  const checkpointService = new CheckpointService(options.runtime)
 
   const serverInfo = (): ServerInfo => {
     const port = options.getPort()
@@ -414,12 +484,6 @@ export function createRequestHandler(
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     for (const [name, value] of Object.entries(responseHeaders)) res.setHeader(name, value)
 
-    const decision = options.guard.check(req)
-    if (!decision.ok) {
-      sendJson(res, decision.status, errorBody(decision.code, decision.message))
-      return
-    }
-
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
     const method = (req.method ?? 'GET').toUpperCase()
@@ -427,8 +491,24 @@ export function createRequestHandler(
     const query = url.searchParams
 
     if (parts[0] !== 'api') {
-      throw notFound('unknown_route', 'That route does not exist.')
+      const asset = readUiFile(options.config.rendererDir, path, method)
+      if (asset === null) {
+        throw notFound('unknown_route', 'That route does not exist.')
+      }
+      // The API's `default-src 'none'` policy would blank the window.
+      res.setHeader('content-security-policy', UI_CONTENT_SECURITY_POLICY)
+      res.setHeader('content-type', asset.type)
+      res.statusCode = 200
+      res.end(asset.body)
+      return
     }
+
+    const decision = options.guard.check(req)
+    if (!decision.ok) {
+      sendJson(res, decision.status, errorBody(decision.code, decision.message))
+      return
+    }
+
     const route = parts.slice(1)
 
     // ------------------------------------------------------------------ meta
@@ -709,6 +789,34 @@ export function createRequestHandler(
       sendJson(res, 200, { ok: true, taskId, requestId, outcome })
       return
     }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'GET' && route[2] === 'checkpoints') {
+      sendJson(res, 200, await checkpointService.list(route[1] as string))
+      return
+    }
+    if (
+      route.length === 5 &&
+      route[0] === 'tasks' &&
+      route[2] === 'checkpoints' &&
+      route[4] === 'diff' &&
+      method === 'GET'
+    ) {
+      sendJson(res, 200, await checkpointService.diff(route[1] as string, route[3] as string))
+      return
+    }
+    if (
+      route.length === 5 &&
+      route[0] === 'tasks' &&
+      route[2] === 'checkpoints' &&
+      route[4] === 'revert' &&
+      method === 'POST'
+    ) {
+      const body = await readJson(req)
+      if (body.confirm !== true) {
+        throw badRequest('confirmation_required', 'Reverting a checkpoint needs confirm: true.')
+      }
+      sendJson(res, 200, await checkpointService.revert(route[1] as string, route[3] as string))
+      return
+    }
     if (route.length === 3 && route[0] === 'tasks' && route[2] === 'checkpoints' && method === 'POST') {
       const taskId = route[1] as string
       const task = await options.runtime.getTask(taskId)
@@ -805,6 +913,27 @@ export function createRequestHandler(
       sendJson(res, 200, Object.fromEntries(Object.entries(grouped).map(([bot, list]) => [bot, list.toSorted((a, b) => b.createdAt - a.createdAt)])))
       return
     }
+
+    // ----------------------------------------------------------- workspace tree
+    if (route.length === 2 && route[0] === 'workspace' && route[1] === 'tree' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      if (botId === null) throw badRequest('invalid_bot', 'A workspace tree needs a bot.')
+      const bot = await options.runtime.getBot(botId)
+      if (bot === null) throw notFound('unknown_bot', 'That bot does not exist.')
+      const depthText = query.get('depth')
+      const depth = depthText === null ? undefined : Number(depthText)
+      const treePath = str(query.get('path'))
+      sendJson(
+        res,
+        200,
+        await readWorkspaceTree({
+          root: workspaceDirFor(bot.id),
+          ...(treePath === null ? {} : { path: treePath }),
+          ...(depth === undefined || !Number.isFinite(depth) ? {} : { depth }),
+        }),
+      )
+      return
+    }
     if (route.length === 1 && route[0] === 'approvals' && method === 'GET') {
       const botId = str(query.get('botId'))
       const all = await options.runtime.listTasks(botId === null ? {} : { botId })
@@ -863,6 +992,15 @@ export function createRequestHandler(
     }
 
     // ---------------------------------------------------------------- pairing
+    if (route.length === 1 && route[0] === 'pairing' && method === 'GET') {
+      const accountId = options.entitlement.accountId
+      sendJson(res, 200, {
+        paired: accountId !== null,
+        accountId,
+        controlPlaneConfigured: options.controlPlane !== null,
+      })
+      return
+    }
     if (route.length === 1 && route[0] === 'pairing-code' && method === 'POST') {
       if (options.controlPlane === null) {
         throw conflict(
@@ -875,6 +1013,10 @@ export function createRequestHandler(
     }
 
     // ---------------------------------------------------------------- automation
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'mcp' && route[2] === 'servers' && method === 'GET') {
+      sendJson(res, 200, await options.automation.listMcpServers(automationAccount()))
+      return
+    }
     if (route.length === 2 && route[0] === 'automation' && route[1] === 'workflows' && method === 'GET') {
       sendJson(res, 200, await options.automation.listWorkflows(automationAccount()))
       return

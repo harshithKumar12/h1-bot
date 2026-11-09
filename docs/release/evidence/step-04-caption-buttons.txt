@@ -1,0 +1,14 @@
+﻿H1bot follow-up acceptance - Windows title bar evidence
+Captured: 2026-11-09T12:24:31.1910824+05:30
+Process: H1bot pid=15720
+Window title: H1bot
+Window class: Chrome_WidgetWin_1
+Window rect: (-7,0)-(1290,680)
+Caption buttons: 5
+  name='Minimise' class=WinCaptionButton offscreen=False rect=(1718,2)-(1786,61)
+  name='Maximise' class=WinCaptionButton offscreen=False rect=(1785,2)-(1854,61)
+  name='Close' class=WinCaptionButton offscreen=False rect=(1854,2)-(1923,61)
+  name='Continue in browser' class=btn btn--white btn--wide offscreen=False rect=(1274,402)-(1777,463)
+  name='Pair with a code' class=link-btn offscreen=False rect=(1629,729)-(1777,758)
+Fake-dot pixel scan (2px stride): close=0 min=0 zoom=0
+Overlay strip color at y=30: rgb(46,10,14)

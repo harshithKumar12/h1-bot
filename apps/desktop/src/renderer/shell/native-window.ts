@@ -49,6 +49,15 @@ export interface NativeBridge {
     check(): Promise<{ state: string }>
     install(): void
   }
+  /**
+   * Startup reporting: a packaged build that cannot reach the local server
+   * hands control back to the shell's error page instead of showing samples.
+   */
+  readonly startup?: {
+    log(): Promise<string>
+    relaunch(): void
+    failed(message: string): void
+  }
 }
 
 const isFunction = (value: unknown): value is (...args: never[]) => unknown => typeof value === 'function'

@@ -6,13 +6,27 @@ export { LocalApiClient, LocalApiError, parseSseJson, type FetchLike, type Local
 export { SseParser, type SseMessage } from './sse.js'
 export { HttpRuntimePort } from './runtime-port.js'
 export { HttpSecretsPort } from './secrets-port.js'
-export { HttpPairingClient } from './pairing.js'
+export { HttpPairingClient, type PairingStatusView } from './pairing.js'
 export { HttpEntitlementPort, type PlanSnapshotView } from './entitlement.js'
 export { eventsToThread, eventToThreadItem, summariseToolCall, type TaskHints } from './threads.js'
 export {
   HttpDesktopBackend,
   createLiveDesktop,
   readInjectedServer,
+  type CheckpointDiffView,
+  type CheckpointFileChangeView,
+  type CheckpointFileStatusView,
+  type CheckpointRevertView,
+  type CheckpointSummaryView,
   type LiveDesktop,
   type LiveDesktopOptions,
+  type McpServerView,
+  type McpToolView,
+  type TriggerView,
+  type WorkflowRunView,
+  type WorkflowView,
+  type WorkspaceEntryTypeView,
+  type WorkspaceTreeEntryView,
+  type WorkspaceTreeQuery,
+  type WorkspaceTreeView,
 } from './live.js'
