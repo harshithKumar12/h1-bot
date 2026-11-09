@@ -8,8 +8,8 @@ describe('composer (D3)', () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
-    const input = within(thread).getByRole('textbox', { name: 'Message Ledger' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
+    const input = within(thread).getByRole('textbox', { name: 'Message Build bot' })
     const send = within(thread).getByRole('button', { name: 'Send' })
 
     expect(send).toBeDisabled()
@@ -26,8 +26,8 @@ describe('composer (D3)', () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
-    const input = within(thread).getByRole('textbox', { name: 'Message Ledger' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
+    const input = within(thread).getByRole('textbox', { name: 'Message Build bot' })
 
     fireEvent.change(input, { target: { value: 'Check the lockfile' } })
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
@@ -39,7 +39,7 @@ describe('composer (D3)', () => {
     const deps = await makeDeps()
     const { container } = renderWorkspace(deps)
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
     const fileInput = container.querySelector<HTMLInputElement>('.composer input[type="file"]')
     expect(fileInput).not.toBeNull()
 
@@ -53,21 +53,20 @@ describe('composer (D3)', () => {
     expect(within(thread).queryByText('notes.txt')).not.toBeInTheDocument()
   })
 
-  it('disables the composer and explains why when the plan has ended', async () => {
+  it('replaces the composer with the read-only notice when the plan has ended', async () => {
     const now = 1_700_000_000_000
     const deps = await makeDeps({
       entitlement: previewEntitlement('trial-ended', now),
     })
     renderWorkspace(deps)
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
-    const input = within(thread).getByRole('textbox', { name: 'Message Ledger' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
 
-    expect(input).toBeDisabled()
-    expect(within(thread).getByRole('button', { name: 'Send' })).toBeDisabled()
-    expect(within(thread).getByRole('button', { name: 'Attach files' })).toBeDisabled()
-    expect(
-      within(thread).getByText(/Your trial ended\. You can read your history/, { selector: '.composer__hint' }),
-    ).toBeInTheDocument()
+    expect(within(thread).queryByRole('textbox', { name: 'Message Build bot' })).not.toBeInTheDocument()
+    expect(within(thread).getByText('This bot is read-only on your current plan')).toBeInTheDocument()
+    expect(within(thread).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Build bot\./ })).toHaveAccessibleName(
+      /Read-only on your current plan/,
+    )
   })
 })

@@ -22,10 +22,12 @@ import { createMockPairingClient, type PairingClient } from './pairing-client'
  * MOCK workspace data.
  *
  * Bots, threads, routines and the account have no frozen contract yet (S4/S7 own
- * them). Everything in this file is a local mock so the renderer can be built and
- * tested before those sessions merge. Runtime tasks, approvals and secrets still
- * go through the real `RuntimePort` / `SecretsPort` implementations so swapping
- * the mock for S7 is a one-file change. No demo value is a real credential.
+ * them). Everything in this file is a local mock so `?preview=` screenshots and
+ * tests can run before those sessions merge. It is never used for a normal
+ * launch: `main.tsx` only imports it behind the explicit dev `?preview=` flag,
+ * and every value here is deliberately neutral — no real person, brand, or
+ * sample account. Runtime tasks, approvals and secrets still go through the
+ * real `RuntimePort` / `SecretsPort` implementations.
  */
 
 const MINUTE = 60_000
@@ -43,66 +45,71 @@ export interface DesktopDepsOptions {
 }
 
 const ACCOUNT: AccountRecord = {
-  email: 'ada@studio.dev',
-  name: 'Ada Rao',
-  initials: 'AR',
+  email: 'preview@local',
+  name: 'Preview user',
+  initials: 'PU',
   computers: 2,
 }
+
+const BUILD_DIR = 'C:\\Users\\preview\\Projects\\build'
+const RESEARCH_DIR = 'C:\\Users\\preview\\Projects\\research'
+const REPORT_DIR = 'C:\\Users\\preview\\Projects\\report'
+const NOTES_DIR = 'C:\\Users\\preview\\Projects\\notes'
 
 function seedBots(now: number): BotRecord[] {
   return [
     {
-      id: 'bot_ledger',
-      name: 'Ledger',
-      initials: 'LE',
+      id: 'bot_build',
+      name: 'Build bot',
+      initials: 'BB',
       tint: 'pink',
       status: 'needs_you',
       lastActivity: 'Wants to run npm install',
       lastActivityAt: now - 4 * MINUTE,
       unread: 1,
-      workspaceDir: 'C:\\Users\\ada\\Projects\\acme-site',
+      workspaceDir: BUILD_DIR,
       permissionLevel: 'workspace_write',
       model: DEFAULT_MODEL,
       standingInstructions: 'Keep the dependency tree inside package.json. Never edit lockfiles by hand.',
     },
     {
-      id: 'bot_scout',
-      name: 'Scout',
-      initials: 'SC',
+      id: 'bot_research',
+      name: 'Research bot',
+      initials: 'RB',
       tint: 'sky',
       status: 'running',
       lastActivity: 'Checking the pricing page',
       lastActivityAt: now - 2 * MINUTE,
       unread: 0,
-      workspaceDir: 'C:\\Users\\ada\\Projects\\pricing-watch',
+      workspaceDir: RESEARCH_DIR,
       permissionLevel: 'read_only',
       model: DEFAULT_MODEL,
       standingInstructions: 'Report only real changes. Never guess a value you did not read.',
     },
     {
-      id: 'bot_atlas',
-      name: 'Atlas',
-      initials: 'AT',
+      id: 'bot_report',
+      name: 'Report bot',
+      initials: 'RB',
       tint: 'amber',
       status: 'paused',
       lastActivity: 'Paused after 12 steps',
       lastActivityAt: now - 1 * HOUR,
       unread: 0,
-      workspaceDir: 'C:\\Users\\ada\\Projects\\weekly-report',
+      workspaceDir: REPORT_DIR,
       permissionLevel: 'workspace_write',
       model: DEFAULT_MODEL,
       standingInstructions: 'Keep the report under one page and cite the run ids.',
     },
     {
-      id: 'bot_iris',
-      name: 'Iris',
-      initials: 'IR',
+      id: 'bot_notes',
+      name: 'Notes bot',
+      initials: 'NB',
       tint: 'mint',
       status: 'idle',
       lastActivity: 'Finished the weekly report',
       lastActivityAt: now - 1 * DAY,
       unread: 0,
-      workspaceDir: 'C:\\Users\\ada\\Projects\\build-notes',
+      workspaceDir: NOTES_DIR,
       permissionLevel: 'read_only',
       model: DEFAULT_MODEL,
       standingInstructions: '',
@@ -111,69 +118,69 @@ function seedBots(now: number): BotRecord[] {
 }
 
 interface SeededTasks {
-  readonly ledger: Task
-  readonly scout: Task
-  readonly atlas: Task
-  readonly iris: Task
+  readonly build: Task
+  readonly research: Task
+  readonly report: Task
+  readonly notes: Task
 }
 
 async function seedTasks(runtime: InMemoryRuntime): Promise<SeededTasks> {
   const base = {
-    workspaceDir: 'C:\\Users\\ada\\Projects\\acme-site',
+    workspaceDir: BUILD_DIR,
     permissionLevel: 'workspace_write' as const,
     model: DEFAULT_MODEL,
   }
 
-  const ledger = await runtime.createTask({
+  const build = await runtime.createTask({
     ...base,
-    botId: 'bot_ledger',
+    botId: 'bot_build',
     goal: 'Install the updated dependencies and fix whatever breaks.',
-    idempotencyKey: 'mock-ledger-1',
+    idempotencyKey: 'mock-build-1',
   })
-  await runtime.transition(ledger.id, 'running')
-  await runtime.transition(ledger.id, 'waiting_approval')
+  await runtime.transition(build.id, 'running')
+  await runtime.transition(build.id, 'waiting_approval')
 
-  const scout = await runtime.createTask({
+  const research = await runtime.createTask({
     ...base,
-    workspaceDir: 'C:\\Users\\ada\\Projects\\pricing-watch',
+    workspaceDir: RESEARCH_DIR,
     permissionLevel: 'read_only',
-    botId: 'bot_scout',
+    botId: 'bot_research',
     goal: 'Watch the pricing page and report real changes.',
-    idempotencyKey: 'mock-scout-1',
+    idempotencyKey: 'mock-research-1',
   })
-  await runtime.transition(scout.id, 'running')
-  await runtime.checkpoint(scout.id, { stepId: 'step-4', label: 'Compared snapshots', state: { step: 4 } })
+  await runtime.transition(research.id, 'running')
+  await runtime.checkpoint(research.id, { stepId: 'step-4', label: 'Compared snapshots', state: { step: 4 } })
 
-  const atlas = await runtime.createTask({
+  const report = await runtime.createTask({
     ...base,
-    workspaceDir: 'C:\\Users\\ada\\Projects\\weekly-report',
-    botId: 'bot_atlas',
+    workspaceDir: REPORT_DIR,
+    botId: 'bot_report',
     goal: 'Audit the weekly report and cite the run ids.',
-    idempotencyKey: 'mock-atlas-1',
+    idempotencyKey: 'mock-report-1',
   })
-  await runtime.transition(atlas.id, 'running')
-  await runtime.transition(atlas.id, 'paused')
+  await runtime.transition(report.id, 'running')
+  await runtime.transition(report.id, 'paused')
 
-  const iris = await runtime.createTask({
+  const notes = await runtime.createTask({
     ...base,
-    workspaceDir: 'C:\\Users\\ada\\Projects\\build-notes',
+    workspaceDir: NOTES_DIR,
     permissionLevel: 'read_only',
-    botId: 'bot_iris',
+    botId: 'bot_notes',
     goal: "Summarise last week's builds.",
-    idempotencyKey: 'mock-iris-1',
+    idempotencyKey: 'mock-notes-1',
   })
-  await runtime.transition(iris.id, 'running')
-  await runtime.transition(iris.id, 'done')
+  await runtime.transition(notes.id, 'running')
+  await runtime.transition(notes.id, 'done')
 
-  return { ledger, scout, atlas, iris }
+  return { build, research, report, notes }
 }
 
 function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem[]> {
   return {
-    bot_ledger: [
+    bot_build: [
       {
         kind: 'message',
-        id: 'msg_ledger_1',
+        id: 'msg_build_1',
         role: 'user',
         text: 'Install the updated dependencies and fix whatever breaks.',
         ts: now - 2 * HOUR,
@@ -181,7 +188,7 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'message',
-        id: 'msg_ledger_2',
+        id: 'msg_build_2',
         role: 'agent',
         text: 'I reviewed package.json. The update touches three packages. I will install them, run the test suite, then fix whatever fails.',
         ts: now - 112 * MINUTE,
@@ -189,7 +196,7 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'tool',
-        id: 'tool_ledger_1',
+        id: 'tool_build_1',
         name: 'Read',
         summary: 'Read package.json',
         detail: '{\n  "dependencies": { "react": "19.3.1", "vite": "8.3.5" },\n  "devDependencies": { "@types/node": "22.7.5" }\n}',
@@ -198,25 +205,25 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'checkpoint',
-        id: 'cp_ledger_1',
+        id: 'cp_build_1',
         label: 'Progress saved · reviewed the dependency tree',
         ts: now - 108 * MINUTE,
       },
       {
         kind: 'approval',
-        id: 'appr_ledger_1',
-        requestId: 'req_mock_ledger_1',
-        taskId: tasks.ledger.id,
+        id: 'appr_build_1',
+        requestId: 'req_mock_build_1',
+        taskId: tasks.build.id,
         operation: 'npm install --save-dev @types/node@22.7.5',
-        workspaceDir: 'C:\\Users\\ada\\Projects\\acme-site',
+        workspaceDir: BUILD_DIR,
         reason: 'Installing packages runs lifecycle scripts that can change files in your workspace.',
         ts: now - 4 * MINUTE,
       },
     ],
-    bot_scout: [
+    bot_research: [
       {
         kind: 'message',
-        id: 'msg_scout_1',
+        id: 'msg_research_1',
         role: 'user',
         text: 'Watch the pricing page and tell me if anything changes.',
         ts: now - 40 * MINUTE,
@@ -224,7 +231,7 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'message',
-        id: 'msg_scout_2',
+        id: 'msg_research_2',
         role: 'agent',
         text: 'I will check the page every 30 minutes and save each snapshot. I will only message you when something actually changes.',
         ts: now - 39 * MINUTE,
@@ -232,7 +239,7 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'tool',
-        id: 'tool_scout_1',
+        id: 'tool_research_1',
         name: 'Read',
         summary: 'Read src/pricing.ts',
         detail: 'export const plans = { pro: 2900, team: 9900 }',
@@ -241,23 +248,23 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'checkpoint',
-        id: 'cp_scout_1',
+        id: 'cp_research_1',
         label: 'Progress saved · step 4 of 6',
         ts: now - 18 * MINUTE,
       },
       {
         kind: 'message',
-        id: 'msg_scout_3',
+        id: 'msg_research_3',
         role: 'agent',
         text: 'Found a price delta on the Pro plan. Running the test suite before I report it.',
         ts: now - 3 * MINUTE,
         attachments: [],
       },
     ],
-    bot_atlas: [
+    bot_report: [
       {
         kind: 'message',
-        id: 'msg_atlas_1',
+        id: 'msg_report_1',
         role: 'user',
         text: 'Audit the weekly report and cite the run ids.',
         ts: now - 3 * HOUR,
@@ -265,7 +272,7 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'message',
-        id: 'msg_atlas_2',
+        id: 'msg_report_2',
         role: 'agent',
         text: 'Paused at your request after 12 steps. Nothing is running.',
         ts: now - 1 * HOUR,
@@ -273,25 +280,25 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
       },
       {
         kind: 'checkpoint',
-        id: 'cp_atlas_1',
+        id: 'cp_report_1',
         label: 'Progress saved · step 12 of 20',
         ts: now - 1 * HOUR,
       },
     ],
-    bot_iris: [
+    bot_notes: [
       {
         kind: 'message',
-        id: 'msg_iris_1',
+        id: 'msg_notes_1',
         role: 'user',
         text: "Summarise last week's builds.",
         ts: now - 1 * DAY,
         attachments: [
-          { id: 'att_iris_1', name: 'build-log.txt', kind: 'file', sizeLabel: '18 KB' },
+          { id: 'att_notes_1', name: 'build-log.txt', kind: 'file', sizeLabel: '18 KB' },
         ],
       },
       {
         kind: 'message',
-        id: 'msg_iris_2',
+        id: 'msg_notes_2',
         role: 'agent',
         text: 'Done. Three builds passed, one flaked on the Windows job. I saved the summary to reports/week-44.md.',
         ts: now - 23 * HOUR,
@@ -304,16 +311,16 @@ function seedThreads(now: number, tasks: SeededTasks): Record<string, ThreadItem
 function seedRoutines(): RoutineRecord[] {
   return [
     {
-      id: 'routine_inbox',
-      botId: 'bot_ledger',
-      name: 'Morning inbox sweep',
+      id: 'routine_build',
+      botId: 'bot_build',
+      name: 'Morning build sweep',
       cadence: 'Every day at 08:00',
       nextRun: 'Tomorrow, 08:00',
       state: 'scheduled',
     },
     {
-      id: 'routine_price',
-      botId: 'bot_scout',
+      id: 'routine_research',
+      botId: 'bot_research',
       name: 'Price watch snapshot',
       cadence: 'Every 30 minutes',
       nextRun: 'In 12 minutes',
@@ -321,7 +328,7 @@ function seedRoutines(): RoutineRecord[] {
     },
     {
       id: 'routine_report',
-      botId: 'bot_atlas',
+      botId: 'bot_report',
       name: 'Weekly report audit',
       cadence: 'Mondays at 09:00',
       nextRun: 'Paused since yesterday',
@@ -332,25 +339,25 @@ function seedRoutines(): RoutineRecord[] {
 
 function seedLiveSteps(): Record<string, LiveStep[]> {
   return {
-    bot_ledger: [
+    bot_build: [
       { id: 's1', label: 'Review package.json', done: true },
       { id: 's2', label: 'Install updated dependencies', done: false },
       { id: 's3', label: 'Run the test suite', done: false },
       { id: 's4', label: 'Fix anything that breaks', done: false },
     ],
-    bot_scout: [
+    bot_research: [
       { id: 's1', label: 'Read the pricing page', done: true },
       { id: 's2', label: 'Compare with the last snapshot', done: true },
       { id: 's3', label: 'Run the test suite', done: false },
       { id: 's4', label: 'Report if something changed', done: false },
     ],
-    bot_atlas: [
+    bot_report: [
       { id: 's1', label: 'Collect last week’s runs', done: true },
       { id: 's2', label: 'Check failures against the log', done: true },
       { id: 's3', label: 'Write the report', done: false },
       { id: 's4', label: 'Cite the run ids', done: false },
     ],
-    bot_iris: [
+    bot_notes: [
       { id: 's1', label: 'Read the build log', done: true },
       { id: 's2', label: 'Group the failures', done: true },
       { id: 's3', label: 'Write the summary', done: true },
@@ -361,7 +368,7 @@ function seedLiveSteps(): Record<string, LiveStep[]> {
 
 function defaultEntitlement(now: number): Entitlement {
   return {
-    accountId: 'acct_demo',
+    accountId: 'acct_preview',
     plan: 'monthly',
     status: 'active',
     botLimit: 10,
@@ -386,13 +393,13 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
   const bots = includeBots
     ? seedBots(now).map((bot) => {
         const taskId =
-          bot.id === 'bot_ledger'
-            ? tasks.ledger.id
-            : bot.id === 'bot_scout'
-              ? tasks.scout.id
-              : bot.id === 'bot_atlas'
-                ? tasks.atlas.id
-                : tasks.iris.id
+          bot.id === 'bot_build'
+            ? tasks.build.id
+            : bot.id === 'bot_research'
+              ? tasks.research.id
+              : bot.id === 'bot_report'
+                ? tasks.report.id
+                : tasks.notes.id
         return { ...bot, taskId }
       })
     : []
@@ -460,5 +467,3 @@ export function previewEntitlement(
       return defaultEntitlement(now)
   }
 }
-
-

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { SECRET_KEYS, type Entitlement, type PermissionLevel, type SecretsPort } from '@h1bot/contracts'
 import type { AccountRecord } from '../../data/types'
 import { PERMISSION_LABELS } from '../../data/types'
 import { planLine } from '../../lib/plan'
 import { readModelConfig, writeModelConfig } from '../../lib/model-config'
+import { readAppInfo, type AppInfo } from '../../shell/native-window'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 
@@ -50,6 +51,17 @@ export function SettingsDialog({
   const [savingKey, setSavingKey] = useState(false)
   const [testMessage, setTestMessage] = useState<string | null>(null)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void readAppInfo().then((info) => {
+      if (active) setAppInfo(info)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const saveEndpoint = (): void => {
     writeModelConfig({ baseUrl: config.baseUrl.trim(), model: config.model.trim() })
@@ -105,7 +117,7 @@ export function SettingsDialog({
       <div className="settings">
         <section className="settings__section" aria-labelledby="settings-model">
           <h3 id="settings-model" className="settings__title">
-            Model endpoint
+            OpenAI-compatible endpoint
           </h3>
           <p className="settings__text">
             H1bot talks to one OpenAI-compatible endpoint that you choose. The key stays on this computer, in the
@@ -279,10 +291,28 @@ export function SettingsDialog({
               </div>
             </div>
           ) : (
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setConfirmingSignOut(true)}>
+            <button type="button" className="btn btn--glass btn--sm" onClick={() => setConfirmingSignOut(true)}>
               Sign out
             </button>
           )}
+        </section>
+
+        <section className="settings__section" aria-labelledby="settings-about">
+          <h3 id="settings-about" className="settings__title">
+            About
+          </h3>
+          <dl className="facts">
+            <div>
+              <dt>Version</dt>
+              <dd>{appInfo === null ? 'Not reported by this build' : appInfo.version}</dd>
+            </div>
+            {appInfo === null ? null : (
+              <div>
+                <dt>Channel</dt>
+                <dd>{appInfo.channel}</dd>
+              </div>
+            )}
+          </dl>
         </section>
       </div>
     </Dialog>

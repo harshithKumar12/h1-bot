@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { SECRET_KEYS, type ApprovalOutcome, type Entitlement, type PermissionLevel } from '@h1bot/contracts'
 import type {
   BotRecord,
@@ -14,13 +14,12 @@ import { initialsOf, uid } from '../../lib/format'
 import { buildBanners, isLocked, lockedReason as lockedReasonFor, planLine } from '../../lib/plan'
 import { useGlobalShortcuts } from '../../lib/shortcuts'
 import { LINKS } from '../../config/links'
-import type { WindowControls } from '../window/WindowShell'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 import { ToastStack, type ToastItem } from '../ui/ToastStack'
 import { BotList } from './BotList'
 import { Thread } from './Thread'
-import { SidePanel } from './SidePanel'
+import { PANEL_TABS, SidePanel, type PanelTab } from './SidePanel'
 import { CommandPalette, type PaletteAction } from '../overlays/CommandPalette'
 import { SettingsDialog } from '../overlays/SettingsDialog'
 import { BotDialog, type BotDraft } from '../overlays/BotDialog'
@@ -32,7 +31,6 @@ export interface WorkspaceProps {
   readonly deps: DesktopDeps
   readonly entitlement?: Entitlement
   readonly connectivity?: Connectivity
-  readonly windowControls: WindowControls
   readonly onSignOut: () => void
   readonly initialBotId?: string
 }
@@ -50,6 +48,11 @@ type Overlay =
 
 const TINTS = ['sky', 'pink', 'mint', 'amber'] as const
 
+const PANEL_TAB_KEY = 'h1bot.workPanel.tab'
+const PANEL_MIN = 320
+const PANEL_MAX = 560
+const PANEL_DEFAULT = 380
+
 function downloadJson(value: unknown, filename: string): void {
   const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
@@ -60,11 +63,27 @@ function downloadJson(value: unknown, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
+function isPanelTab(value: string | null): value is PanelTab {
+  return value !== null && PANEL_TABS.some((entry) => entry.id === value)
+}
+
+function storedPanelTab(): PanelTab {
+  try {
+    const value = window.localStorage.getItem(PANEL_TAB_KEY)
+    return isPanelTab(value) ? value : 'automation'
+  } catch {
+    return 'automation'
+  }
+}
+
+function focusComposer(): void {
+  document.querySelector<HTMLTextAreaElement>('[data-region="thread"] .composer__input')?.focus()
+}
+
 export function Workspace({
   deps,
   entitlement = deps.entitlement,
   connectivity = deps.connectivity,
-  windowControls,
   onSignOut,
   initialBotId,
 }: WorkspaceProps) {
@@ -82,6 +101,12 @@ export function Workspace({
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [hasKey, setHasKey] = useState<boolean | null>(null)
   const [keyVersion, setKeyVersion] = useState(0)
+  // The work panel starts closed on every launch (design-desktop §6).
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [panelTab, setPanelTab] = useState<PanelTab>(storedPanelTab)
+  const [panelWidth, setPanelWidth] = useState(PANEL_DEFAULT)
+  const [resizing, setResizing] = useState(false)
+  const dragStart = useRef<{ readonly x: number; readonly width: number } | null>(null)
   const now = deps.now()
 
   const selected = bots.find((bot) => bot.id === selectedId) ?? null
@@ -99,6 +124,36 @@ export function Workspace({
     return counts
   }, [threads])
 
+  /**
+   * Bots past the plan's limit stay readable but lose their composer. An ended
+   * plan makes every bot read-only (design-desktop §7).
+   */
+  const readOnlyIds = useMemo(() => {
+    const ids = new Set<string>()
+    if (locked) {
+      for (const bot of bots) ids.add(bot.id)
+      return ids
+    }
+    // oxlint-disable-next-line unicorn/no-array-sort -- sorts a copy, the bots state keeps its order
+    const byActivity = [...bots].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    byActivity.forEach((bot, index) => {
+      if (index >= entitlement.botLimit) ids.add(bot.id)
+    })
+    return ids
+  }, [bots, entitlement.botLimit, locked])
+
+  const selectedTools = useMemo(() => {
+    if (selected === null) return []
+    return (threads[selected.id] ?? []).filter(
+      (item): item is Extract<ThreadItem, { kind: 'tool' }> => item.kind === 'tool',
+    )
+  }, [selected, threads])
+
+  const selectedRoutines = useMemo(
+    () => (selected === null ? [] : routines.filter((routine) => routine.botId === selected.id)),
+    [selected, routines],
+  )
+
   const pushToast = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
     setToasts((current) => [...current, { id: uid('toast'), message, tone }])
   }, [])
@@ -110,6 +165,31 @@ export function Workspace({
     if (selectedId !== null && bots.some((bot) => bot.id === selectedId)) return
     setSelectedId(bots[0]?.id ?? null)
   }, [bots, selectedId])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PANEL_TAB_KEY, panelTab)
+    } catch {
+      // A locked-down profile may refuse storage; the tab still works in memory.
+    }
+  }, [panelTab])
+
+  useEffect(() => {
+    if (!resizing) return
+    const onMove = (event: PointerEvent): void => {
+      const start = dragStart.current
+      if (start === null) return
+      const delta = start.x - event.clientX
+      setPanelWidth(Math.min(PANEL_MAX, Math.max(PANEL_MIN, start.width + delta)))
+    }
+    const stop = (): void => setResizing(false)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', stop)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', stop)
+    }
+  }, [resizing])
 
   // With a live backend, bots and threads come from the local server and are
   // refreshed when a runtime event arrives. The mock deps leave this inert.
@@ -190,7 +270,8 @@ export function Workspace({
 
   const cycleRegions = (backwards: boolean): void => {
     if (overlay !== null) return
-    const regions = ['bots', 'thread', 'side']
+    const names = panelOpen ? ['bots', 'thread', 'panel'] : ['bots', 'thread']
+    const regions = names
       .map((name) => document.querySelector<HTMLElement>(`[data-region="${name}"]`))
       .filter((element): element is HTMLElement => element !== null)
     if (regions.length === 0) return
@@ -208,12 +289,18 @@ export function Workspace({
   useGlobalShortcuts(
     {
       toggleCommand: () => setOverlay((current) => (current?.kind === 'palette' ? null : { kind: 'palette' })),
+      focusSearch: () => document.querySelector<HTMLInputElement>('[data-bot-search]')?.focus(),
       newTask: openNewTask,
       settings: () =>
         setOverlay((current) => (current?.kind === 'settings' ? null : { kind: 'settings' })),
+      togglePanel: () => setPanelOpen((value) => !value),
       cycleRegions,
       escape: () => {
-        if (overlay !== null) setOverlay(null)
+        if (overlay !== null) {
+          setOverlay(null)
+          return
+        }
+        focusComposer()
       },
     },
     true,
@@ -469,6 +556,10 @@ export function Workspace({
     pushToast(paused ? 'Routine paused' : 'Routine resumed')
   }
 
+  const createRoutine = (): void => {
+    pushToast('Creating routines needs the local runtime, which does not report them yet.', 'error')
+  }
+
   const handleSignOut = (): void => {
     setOverlay(null)
     onSignOut()
@@ -513,9 +604,14 @@ export function Workspace({
   ]
 
   const selectedPending = selected === null ? 0 : (pendingByBot[selected.id] ?? 0)
+  const selectedReadOnly = selected === null ? false : readOnlyIds.has(selected.id)
+  const hasToolActivity = selectedTools.length > 0
 
   return (
-    <div className="workspace">
+    <div
+      className={`workspace${panelOpen ? ' workspace--panel-open' : ''}`}
+      style={{ '--panel-width': `${panelWidth}px` } as CSSProperties}
+    >
       <BotList
         bots={bots}
         selectedId={selectedId}
@@ -531,10 +627,11 @@ export function Workspace({
         profileOpen={overlay?.kind === 'profile'}
         menuBotId={overlay?.kind === 'menu' ? overlay.botId : null}
         now={now}
-        controls={windowControls}
+        readOnlyIds={readOnlyIds}
         onSelect={selectBot}
         onNewBot={() => setOverlay({ kind: 'bot' })}
         onOpenPlugins={() => setOverlay({ kind: 'plugins' })}
+        onOpenSettings={() => setOverlay({ kind: 'settings' })}
         onToggleProfile={() =>
           setOverlay((current) => (current?.kind === 'profile' ? null : { kind: 'profile' }))
         }
@@ -564,7 +661,7 @@ export function Workspace({
                   <p className="empty-step__title">Connect a model</p>
                   <p className="empty-step__text">Point H1bot at an OpenAI-compatible endpoint.</p>
                 </div>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'settings' })}>
+                <button type="button" className="btn btn--glass btn--sm" onClick={() => setOverlay({ kind: 'settings' })}>
                   Open settings
                 </button>
               </li>
@@ -574,7 +671,7 @@ export function Workspace({
                   <p className="empty-step__title">Choose a workspace folder</p>
                   <p className="empty-step__text">The bot stays inside this folder.</p>
                 </div>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOverlay({ kind: 'bot' })}>
+                <button type="button" className="btn btn--glass btn--sm" onClick={() => setOverlay({ kind: 'bot' })}>
                   Create bot
                 </button>
               </li>
@@ -603,31 +700,59 @@ export function Workspace({
           banners={banners}
           locked={locked}
           lockedReason={lockedReason}
+          readOnly={selectedReadOnly}
           decidingId={decidingId}
+          panelOpen={panelOpen}
+          hasToolActivity={hasToolActivity}
           onDecision={(row, outcome) => void decide(selected.id, row, outcome)}
           onSend={sendFromComposer}
           onEditBot={() => setOverlay({ kind: 'bot', bot: selected })}
-          onNewTask={openNewTask}
+          onDeleteBot={() => setOverlay({ kind: 'delete', bot: selected })}
           onManagePlan={managePlan}
           onOpenSettings={() => setOverlay({ kind: 'settings' })}
+          onTogglePanel={() => setPanelOpen((value) => !value)}
         />
       )}
 
-      <SidePanel
-        bot={selected}
-        task={task}
-        tools={
-          selected === null
-            ? []
-            : (threads[selected.id] ?? []).filter(
-                (item): item is Extract<ThreadItem, { kind: 'tool' }> => item.kind === 'tool',
-              )
-        }
-        routines={selected === null ? [] : routines.filter((routine) => routine.botId === selected.id)}
-        entitlement={entitlement}
-        onToggleRoutine={toggleRoutine}
-        onManagePlan={managePlan}
-      />
+      {panelOpen ? (
+        <div
+          className={`panel-split${resizing ? ' panel-split--active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize work panel"
+          aria-valuenow={panelWidth}
+          aria-valuemin={PANEL_MIN}
+          aria-valuemax={PANEL_MAX}
+          tabIndex={0}
+          onPointerDown={(event) => {
+            dragStart.current = { x: event.clientX, width: panelWidth }
+            setResizing(true)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            setPanelWidth((value) =>
+              Math.min(PANEL_MAX, Math.max(PANEL_MIN, value + (event.key === 'ArrowLeft' ? 16 : -16))),
+            )
+          }}
+        />
+      ) : null}
+
+      {panelOpen ? (
+        <SidePanel
+          bot={selected}
+          tools={selectedTools}
+          routines={selectedRoutines}
+          entitlement={entitlement}
+          tab={panelTab}
+          activityDot={hasToolActivity}
+          onTabChange={setPanelTab}
+          onToggleRoutine={toggleRoutine}
+          onManagePlan={managePlan}
+          onCreateRoutine={createRoutine}
+          onClose={() => setPanelOpen(false)}
+        />
+      ) : null}
 
       {overlay?.kind === 'palette' ? (
         <CommandPalette

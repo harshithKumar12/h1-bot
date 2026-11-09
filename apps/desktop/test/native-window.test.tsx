@@ -20,12 +20,13 @@ interface FakeBridge {
   readonly windowListeners: () => number
 }
 
-function makeBridge(): FakeBridge {
+function makeBridge(nativeWindowControls = false): FakeBridge {
   const closeRequested = new Set<Listener<void>>()
   const maximized = new Set<Listener<boolean>>()
   const deepLinks = new Set<Listener<DeepLinkPayload>>()
 
   const bridge: NativeBridge = {
+    nativeWindowControls,
     window: {
       reveal: vi.fn(),
       dismiss: vi.fn(),
@@ -113,6 +114,29 @@ describe('WindowShell with the native shell (S9)', () => {
     renderShell(fake.bridge)
 
     expect(document.querySelector('.window')).toHaveAttribute('data-motion', 'idle')
+  })
+
+  it('draws plain caption buttons when the shell does not report native controls', () => {
+    const fake = makeBridge()
+    install(fake.bridge)
+
+    renderShell(fake.bridge)
+
+    expect(document.querySelector('.window')).toHaveAttribute('data-window-controls', 'fallback')
+    expect(screen.getByRole('button', { name: 'Close window' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Minimize window' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Maximize window' })).toBeInTheDocument()
+  })
+
+  it('reserves the caption area and draws nothing when the shell reports native controls', () => {
+    const fake = makeBridge(true)
+    install(fake.bridge)
+
+    renderShell(fake.bridge)
+
+    expect(document.querySelector('.window')).toHaveAttribute('data-window-controls', 'native')
+    expect(screen.queryByRole('button', { name: 'Close window' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Window controls' })).not.toBeInTheDocument()
   })
 
   it('closes through the shell without shrinking an inner surface', () => {
@@ -208,6 +232,6 @@ describe('browser deep-link hand-off in the app (K3)', () => {
 
     act(() => fake.emitDeepLink({ kind: 'auth', code: 'ABCD1234', state: null }))
 
-    expect(screen.getByRole('button', { name: /Sign in with H1bot/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeInTheDocument()
   })
 })

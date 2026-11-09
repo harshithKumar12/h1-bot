@@ -50,7 +50,7 @@ describe('settings (D12)', () => {
 
     const dialog = openSettings()
 
-    expect(within(dialog).getByRole('heading', { name: 'Model endpoint' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('heading', { name: 'OpenAI-compatible endpoint' })).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Model name')).toHaveAttribute(
       'placeholder',
       'The model this endpoint serves',
@@ -86,7 +86,7 @@ describe('settings (D12)', () => {
 
     const dialog = openSettings()
 
-    expect(within(dialog).getByText('ada@studio.dev')).toBeInTheDocument()
+    expect(within(dialog).getByText('preview@local')).toBeInTheDocument()
     expect(within(dialog).getByText(/Monthly · renews/)).toBeInTheDocument()
     expect(within(dialog).getByText('4 of 10 bots used')).toBeInTheDocument()
     expect(within(dialog).getByText('This computer and 1 other')).toBeInTheDocument()

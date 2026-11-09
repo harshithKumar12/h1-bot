@@ -1,7 +1,5 @@
 import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
-import { TrafficLights } from '../ui/TrafficLights'
-import type { WindowControls } from '../window/WindowShell'
 
 export type DeviceState = 'preparing' | 'waiting' | 'approved' | 'expired' | 'unavailable'
 
@@ -15,7 +13,6 @@ export interface Props {
   readonly onOpenWorkspace: () => void
   readonly onNewCode: () => void
   readonly onBack: () => void
-  readonly controls?: WindowControls
 }
 
 const STATUS: Readonly<Record<DeviceState, string>> = {
@@ -26,18 +23,23 @@ const STATUS: Readonly<Record<DeviceState, string>> = {
   unavailable: 'Could not reach the pairing service. Check your connection and try again.',
 }
 
+/**
+ * Pairing screen (design-desktop §7): one glass card over the hero background.
+ * The window chrome lives in `WindowShell`, so this page draws no traffic lights
+ * and no caption buttons of its own.
+ */
 export function DeviceAuthorizationPage(props: Props) {
   const { state } = props
+  const waiting = state === 'waiting' || state === 'preparing'
+
   return (
-    <div className="signin">
+    <div className="signin signin--device">
       <header className="signin__head">
         <Logo />
-        <span className="signin__head-spacer" />
-        {props.controls === undefined ? null : <TrafficLights controls={props.controls} floating />}
       </header>
 
       <div className="signin__center">
-        <section className="device" aria-labelledby="device-title">
+        <section className="device glass-card" aria-labelledby="device-title">
           <h1 id="device-title" className="device__title">
             Pair this computer
           </h1>
@@ -47,23 +49,20 @@ export function DeviceAuthorizationPage(props: Props) {
 
           <p
             className="device__code"
-            aria-label={
-              props.code === null
-                ? 'Pairing code pending'
-                : `Pairing code ${props.code.split('').join(' ')}`
-            }
+            aria-label={props.code === null ? 'Pairing code pending' : `Pairing code ${props.code.split('').join(' ')}`}
           >
             {props.code ?? '•••-•••'}
           </p>
 
           <p className="signin__status" role="status">
+            {waiting ? <span className="spinner" aria-hidden="true" /> : null}
             {STATUS[state]}
           </p>
 
           <div className="device__actions">
             <button
               type="button"
-              className="btn btn--ghost"
+              className="btn btn--glass"
               onClick={props.onCopyCode}
               disabled={props.code === null}
             >
@@ -71,7 +70,7 @@ export function DeviceAuthorizationPage(props: Props) {
             </button>
             <button
               type="button"
-              className="btn btn--ghost"
+              className="btn btn--glass"
               onClick={props.onOpenPage}
               disabled={props.code === null}
             >
@@ -103,7 +102,7 @@ export function DeviceAuthorizationPage(props: Props) {
 
           <div className="signin__foot">
             <button type="button" className="link-btn" onClick={props.onBack}>
-              Back to sign in
+              Cancel
             </button>
           </div>
         </section>

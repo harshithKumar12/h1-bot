@@ -36,7 +36,7 @@ describe('plans, trial and expiry (D13)', () => {
 
     // The thread is still readable.
     expect(
-      within(screen.getByRole('region', { name: 'Conversation with Ledger' })).getByText(
+      within(screen.getByRole('region', { name: 'Conversation with Build bot' })).getByText(
         'Install the updated dependencies and fix whatever breaks.',
       ),
     ).toBeInTheDocument()
@@ -56,7 +56,7 @@ describe('plans, trial and expiry (D13)', () => {
     renderWorkspace(deps)
 
     expect(screen.getByText("You're offline.")).toBeInTheDocument()
-    expect(screen.getByText(/H1Bot works until .* then needs to reconnect\./)).toBeInTheDocument()
+    expect(screen.getByText(/H1bot works until .* then needs to reconnect\./)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Local runtime offline' })).toBeInTheDocument()
   })
 
@@ -67,19 +67,20 @@ describe('plans, trial and expiry (D13)', () => {
     renderWorkspace(deps)
 
     expect(screen.getByText('Reconnect to continue.')).toBeInTheDocument()
-    expect(screen.getByText(/New tasks are paused until H1Bot can check your account/)).toBeInTheDocument()
+    expect(screen.getByText(/New tasks are paused until H1bot can check your account/)).toBeInTheDocument()
   })
 
   it('locks routines and integrations on plans without automation', async () => {
     const deps = await makeDeps({ entitlement: previewEntitlement('free', NOW) })
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    fireEvent.click(within(side).getByRole('tab', { name: 'Routines' }))
-    expect(within(side).getByText(/Routines need a paid plan/)).toBeInTheDocument()
-    expect(within(side).getByRole('button', { name: /Manage plan/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show work panel' }))
+    const panel = screen.getByRole('complementary', { name: 'Work panel' })
 
-    fireEvent.click(within(side).getByRole('tab', { name: 'Integrations' }))
-    expect(within(side).getByText(/Integrations need a paid plan/)).toBeInTheDocument()
+    // Automation is the default tab and refuses to invent routines on a free plan.
+    expect(within(panel).getByRole('tab', { name: 'Automation' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(panel).getByText(/Automation needs a paid plan/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: /Manage plan/ })).toBeInTheDocument()
+    expect(within(panel).queryByText('Morning build sweep')).not.toBeInTheDocument()
   })
 })
