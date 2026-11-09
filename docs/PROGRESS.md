@@ -1019,6 +1019,23 @@ Second round in `D:\h1bot-merge`, starting at `f6af891`. Three open PRs, merged 
 - Post-merge on `main` (`21e541d`): `bun run check` exit 0 in 191.5 s (lint, typecheck, web 96, api 119 + 1 skip, runtime-server 72, desktop 153, runtime 51, automation 269, safety 251, contracts 41, harness 67 + 2 skip, design-tokens 4); `bun run build` exit 0 in 25.9 s; `bun test qa` 45 tests across 8 files exit 0 in 20.7 s; `bun run smoke:real` PASS in 48.7 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
 - No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before or after the merges — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules.
 
+### Merge captain — 2026-11-09 (wave 6)
+
+Fresh clone of `origin` into `D:\h1bot-merge2`, starting at `5112672`. Three PRs were open; merged in the requested order (a → b → c), each rebased onto `main` first and gated on root lint (`--deny-warnings`), typecheck, tests and build:
+
+| PR | Branch | Merge commit | Result |
+|---|---|---|---|
+| #18 | `l6-runtime-routes` | `99c9917` | PASS |
+| #17 | `l4-release` | `94364a1` | PASS |
+| #16 | `s3-desktop-v2` | `ee5770e` | PASS |
+
+- #18 rebased with conflicts in `packages/runtime-server/src/automation.ts` (kept `registerTemplate`/`removeTemplate` and `listMcpServers`), `packages/runtime-server/src/index.ts` (kept `SqliteAutomationStore` plus the `CheckpointService`/`workspace-tree` exports) and `docs/PROGRESS.md` (kept the S10/L2/L1 rows and notes, added L6's). One follow-up commit (`bb40406`) fixed `unicorn(consistent-function-scoping)` on `releaseStep` in `packages/runtime/test/lease.test.ts` (`let releaseStep!: () => void`) so `--deny-warnings` stayed green. Gates: lint/typecheck/test/build exit 0 (runtime-server 81, desktop 157).
+- #17 rebased with conflicts in `CHECKLIST.md` (kept Q1–Q7 ticked and added Q8 unticked), `docs/PROGRESS.md` (kept S10/L2/L1/L6 rows and notes, added L4), `docs/release/ACCEPTANCE.md` and `docs/release/RELEASE.md` (both sides kept, concatenated in order) and `packages/runtime-server/test/helpers.ts` (kept `dbPath`/`dataDir`/`keepDataDir` and `rendererDir`). Gates: lint/typecheck/test/build exit 0 (runtime-server 87, desktop 176).
+- #16 needed two passes. Commit 1 conflicted in `main.tsx` (kept v2's live-only boot/`ServiceErrorPage` and re-added L4's `getNativeBridge().startup?.failed(reason)` hand-off inside `fail()`), `SettingsDialog.tsx` (union of `effectiveBotLimit`/`planLine` and `readModelConfig`/`writeModelConfig`), `BotList.tsx` (aria-label keeps both `approvalLabel` and `Read-only.`), `Workspace.tsx` (took v2's single rail `BotList`, empty state, `Thread` and `tools`-based `SidePanel`, while keeping L1's `effectiveBotLimit`/`readOnlyBotIds`/`readOnlyReason`), and `docs/CONTRACT-REQUESTS.md` (every entry from both sides kept). Commit 2 conflicted in `BotList.tsx`, `Workspace.tsx`, `lib/plan.ts`, `styles/app.css` and `test/composer.test.tsx`; resolved to the PR's own merge result (`02e5745`) for those files, which is the true union of v2 and pre-#18 `main`. Three auto-merge artifacts were then repaired: `vite.config.ts` had a duplicate `fileURLToPath` import and two `resolve` keys (adopted the PR's single shims alias and dropped the orphan `src/renderer/dev/node-crypto.ts`), and `test/workspace-plan.test.tsx` still expected the old `Plan ended` chip copy (aligned to the shipped `Plan ended · Free allowance`). Only two intentional deltas remain versus `02e5745` in the renderer: L4's `H1bot` title in `index.html` and v2's `expired` preview fixture. Gates: lint/typecheck/test/build exit 0 (desktop 197).
+- Work-panel wiring (item d) had no PR or branch. #16 ships the panel UI (Review/Automation/Browser tabs) and #18 ships the routes plus bridge clients (`WorkspaceTreeView`, `McpServerView`, checkpoints and `HttpPairingClient.status()`), but the tabs still render empty states that say the runtime does not report diffs or servers. The wiring is therefore delivered only in part and is **not** claimed as done here.
+- Post-merge on `main` (`ee5770e`): `bun run check` exit 0 in 161.3 s (lint, typecheck; web 96, api 119 + 1 skip, runtime-server 87, desktop 197, runtime 51, automation 269, safety 251, contracts 41, harness 69 + 2 skip, design-tokens 4); `bun run build` exit 0 in 38.9 s; `bun run smoke:real` PASS in 271.6 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before the first merge or after the last — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules/tests.
+
 ### S10 QA notes
 
 **Bug found and fixed:** `packages/safety/src/secrets/windows.ts` silently failed every credential
