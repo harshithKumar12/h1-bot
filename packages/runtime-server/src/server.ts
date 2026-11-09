@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { readFileSync, statSync } from 'node:fs'
+import { extname, join, resolve, sep } from 'node:path'
 import { isH1BotError, type ApprovalOutcome, type EventEnvelope, type ModelRef, type PermissionLevel, type TaskState } from '@h1bot/contracts'
 import type { DurableRuntime, RecoveryReport, RuntimeTask, TodoInput } from '@h1bot/runtime'
 import {
   Redactor,
   SafetyError,
+  UI_CONTENT_SECURITY_POLICY,
   isPermissionLevel,
   validateSecretKey,
   validateSecretValue,
@@ -283,6 +286,70 @@ function eventIds(runtime: DurableRuntime, taskId: string, since: number): Promi
   return runtime.history(taskId, since)
 }
 
+const STATIC_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+}
+
+function readUiFileBytes(file: string): { body: Buffer; type: string } | null {
+  try {
+    return { body: readFileSync(file), type: STATIC_CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The built desktop UI, served on the API's own origin (S7/S9).
+ *
+ * The local API refuses cross-origin browser calls and CORS preflights outright,
+ * so the window must load the renderer from this server rather than from
+ * `file://` (whose opaque origin the guard rejects). Static files need no launch
+ * token — a browser will not attach one to `<script>` or `<link>` requests — but
+ * every `/api` route still does.
+ *
+ * Returns the bytes to send, or null when this server has no UI or the path
+ * cannot be resolved inside it.
+ */
+function readUiFile(root: string | null, pathname: string, method: string): { body: Buffer; type: string } | null {
+  if (root === null || (method !== 'GET' && method !== 'HEAD')) return null
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  if (decoded.includes('\0')) return null
+  const directory = resolve(root)
+  const target = resolve(directory, `.${decoded === '' ? '/' : decoded}`)
+  if (target !== directory && !target.startsWith(directory + sep)) return null
+
+  try {
+    if (statSync(target).isDirectory()) return readUiFileBytes(join(target, 'index.html'))
+    return readUiFileBytes(target)
+  } catch {
+    // An unknown path with no extension is a client-side route: hand it the SPA
+    // shell. A missing asset stays a 404 instead of returning HTML for a script.
+    return extname(decoded) === '' ? readUiFileBytes(join(directory, 'index.html')) : null
+  }
+}
+
+
 export function createRequestHandler(
   options: LocalServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
@@ -417,12 +484,6 @@ export function createRequestHandler(
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     for (const [name, value] of Object.entries(responseHeaders)) res.setHeader(name, value)
 
-    const decision = options.guard.check(req)
-    if (!decision.ok) {
-      sendJson(res, decision.status, errorBody(decision.code, decision.message))
-      return
-    }
-
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
     const method = (req.method ?? 'GET').toUpperCase()
@@ -430,8 +491,24 @@ export function createRequestHandler(
     const query = url.searchParams
 
     if (parts[0] !== 'api') {
-      throw notFound('unknown_route', 'That route does not exist.')
+      const asset = readUiFile(options.config.rendererDir, path, method)
+      if (asset === null) {
+        throw notFound('unknown_route', 'That route does not exist.')
+      }
+      // The API's `default-src 'none'` policy would blank the window.
+      res.setHeader('content-security-policy', UI_CONTENT_SECURITY_POLICY)
+      res.setHeader('content-type', asset.type)
+      res.statusCode = 200
+      res.end(asset.body)
+      return
     }
+
+    const decision = options.guard.check(req)
+    if (!decision.ok) {
+      sendJson(res, decision.status, errorBody(decision.code, decision.message))
+      return
+    }
+
     const route = parts.slice(1)
 
     // ------------------------------------------------------------------ meta

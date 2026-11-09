@@ -1,0 +1,14 @@
+﻿Checked: 2026-11-09T14:41:39.0462489+05:30
+pid=9024
+window_title=H1bot
+window_class=Chrome_WidgetWin_1
+rect=(-7,0)-(1290,680)
+caption_buttons=3
+  name='Minimise' class=WinCaptionButton offscreen=False rect=(1718,2)-(1786,61)
+  name='Maximise' class=WinCaptionButton offscreen=False rect=(1785,2)-(1854,61)
+  name='Close' class=WinCaptionButton offscreen=False rect=(1854,2)-(1923,61)
+screenshot=1297x680
+fake_dots close=0 min=0 zoom=0
+strip y=5 rgb=45,11,15
+strip y=20 rgb=44,10,14
+strip y=39 rgb=43,10,15

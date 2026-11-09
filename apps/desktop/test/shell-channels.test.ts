@@ -1,7 +1,9 @@
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_UPDATE_BASE_URL,
   channelConfig,
+  channelDataDir,
   resolveChannel,
   updatesAllowed,
 } from '../src/shell/channels'
@@ -19,17 +21,32 @@ describe('release channels (K4)', () => {
     expect(resolveChannel('PROD ')).toBe('prod')
   })
 
-  it('maps each channel to its own bundle id, product name and feed', () => {
+  it('maps each channel to its own bundle id and feed under one product name', () => {
     expect(channelConfig('prod')).toEqual({
       channel: 'prod',
       appId: 'ai.h1bot.desktop',
-      productName: 'H1BOT',
+      productName: 'H1bot',
       updateChannel: 'stable',
       updateUrl: `${DEFAULT_UPDATE_BASE_URL}/prod`,
     })
     expect(channelConfig('beta').appId).toBe('ai.h1bot.desktop.beta')
     expect(channelConfig('dev').appId).toBe('ai.h1bot.desktop.dev')
-    expect(channelConfig('dev').productName).toBe('H1BOT Dev')
+    // Channels differ only by app id and data folder, never a visible suffix.
+    expect(channelConfig('dev').productName).toBe('H1bot')
+    expect(channelConfig('beta').productName).toBe('H1bot')
+  })
+
+  it('derives a separate per-channel data folder from the bundle id', () => {
+    const appData = path.join('C:', 'Users', 'example', 'AppData', 'Roaming')
+    expect(channelDataDir(appData, channelConfig('prod'))).toBe(
+      path.join(appData, 'ai.h1bot.desktop'),
+    )
+    expect(channelDataDir(appData, channelConfig('beta'))).toBe(
+      path.join(appData, 'ai.h1bot.desktop.beta'),
+    )
+    expect(channelDataDir(appData, channelConfig('dev'))).toBe(
+      path.join(appData, 'ai.h1bot.desktop.dev'),
+    )
   })
 
   it('lets a deployment override the feed without changing the channel', () => {

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>H1bot could not start</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #2e0a0e;
+        color: #f6ece9;
+        font: 15px/1.55 "Segoe UI", system-ui, sans-serif;
+        padding: 32px;
+      }
+      main { width: min(720px, 100%); }
+      h1 { font-size: 24px; margin: 0 0 8px; font-weight: 600; }
+      p { margin: 0 0 16px; color: #d8c6c2; }
+      .code {
+        font-family: "Cascadia Mono", ui-monospace, monospace;
+        font-size: 12px;
+        background: #1c0507;
+        border: 1px solid #4a1a20;
+        border-radius: 8px;
+        padding: 12px 14px;
+        max-height: 220px;
+        overflow: auto;
+        white-space: pre-wrap;
+        color: #e8d5d2;
+      }
+      .detail { margin: 16px 0 0; font-size: 13px; color: #b99d99; }
+      .actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+      button {
+        font: inherit;
+        padding: 9px 16px;
+        border-radius: 8px;
+        border: 1px solid #6b2b33;
+        background: #3d1116;
+        color: inherit;
+        cursor: pointer;
+      }
+      button.primary { background: #f6ece9; color: #2e0a0e; border-color: #f6ece9; }
+      button:focus-visible { outline: 2px solid #f6ece9; outline-offset: 2px; }
+      .status { margin-top: 12px; font-size: 13px; color: #b99d99; min-height: 1.2em; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>The local server did not start</h1>
+      <p>
+        H1bot runs its agent engine on this computer. It could not start, so there is
+        nothing to show yet — the app never falls back to sample data.
+      </p>
+      <div class="code" id="log" role="log" aria-live="polite">Reading the startup log…</div>
+      <p class="detail">Nothing in this log contains an API key or the local access token.</p>
+      <div class="actions">
+        <button class="primary" id="retry" type="button">Try again</button>
+        <button id="export" type="button">Save diagnostics…</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+    </main>
+    <script>
+      const bridge = window.h1bot
+      const logEl = document.getElementById('log')
+      const statusEl = document.getElementById('status')
+
+      const write = (text, prefix) => {
+        const line = prefix === undefined ? text : `${prefix} ${text}`
+        if (logEl.dataset.state !== 'ready') {
+          logEl.textContent = ''
+          logEl.dataset.state = 'ready'
+        }
+        logEl.textContent += `${line}\n`
+        logEl.scrollTop = logEl.scrollHeight
+      }
+
+      if (bridge === undefined) {
+        logEl.textContent = 'The app shell did not load its preload bridge.'
+      } else {
+        bridge.startup
+          .log()
+          .then((text) => {
+            logEl.textContent = ''
+            logEl.dataset.state = 'ready'
+            if (typeof text === 'string' && text.trim() !== '') write(text.trimEnd())
+            else write('The server exited without reporting a reason.')
+          })
+          .catch(() => {
+            logEl.textContent = 'The startup log could not be read.'
+          })
+
+        document.getElementById('retry').addEventListener('click', () => {
+          statusEl.textContent = 'Restarting H1BOT…'
+          bridge.startup.relaunch()
+        })
+
+        document.getElementById('export').addEventListener('click', async () => {
+          statusEl.textContent = 'Saving…'
+          try {
+            const result = await bridge.diagnostics.export()
+            statusEl.textContent = result && result.saved
+              ? `Saved to ${result.path}`
+              : 'Diagnostics were not saved.'
+          } catch (error) {
+            statusEl.textContent = `Diagnostics were not saved: ${String(error)}`
+          }
+        })
+      }
+    </script>
+  </body>
+</html>
