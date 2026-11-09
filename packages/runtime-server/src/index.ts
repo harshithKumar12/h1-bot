@@ -53,6 +53,20 @@ export {
 } from './automation.js'
 export { BotWorkspaceStore } from './workspace-store.js'
 export { SqliteAutomationStore } from './automation-store.js'
+export {
+  CheckpointService,
+  type CheckpointDiff,
+  type CheckpointFileChange,
+  type CheckpointFileStatus,
+  type CheckpointRevert,
+  type CheckpointSummary,
+} from './checkpoints.js'
+export {
+  readWorkspaceTree,
+  type WorkspaceTree,
+  type WorkspaceTreeEntry,
+  type WorkspaceTreeOptions,
+} from './workspace-tree.js'
 export { buildDiagnostics, type DiagnosticsSources } from './diagnostics.js'
 export {
   doneTodos,

@@ -302,6 +302,11 @@ export class AutomationService {
     }
   }
 
+  /** MCP servers with their tool lists; gated by the integrations feature (X7). */
+  listMcpServers(accountId: string): ReturnType<AutomationManager['listMcpServers']> {
+    return this.manager.listMcpServers(accountId)
+  }
+
   /** Start the bounded schedule tick. Idempotent; the timer never holds the process open. */
   start(intervalMs = this.tickMs): void {
     if (this.timer !== null) return
