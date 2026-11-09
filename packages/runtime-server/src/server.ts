@@ -13,6 +13,7 @@ import type { SecretsPort } from '@h1bot/contracts'
 import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
+import { CheckpointService } from './checkpoints.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
 import { ControlPlaneClient, ControlPlaneError } from './control-plane.js'
 import { buildDiagnostics } from './diagnostics.js'
@@ -31,6 +32,7 @@ import {
   type TaskSummary,
 } from './views.js'
 import type { BotWorkspaceStore } from './workspace-store.js'
+import { readWorkspaceTree } from './workspace-tree.js'
 
 /**
  * The loopback HTTP/SSE API (H7, G4, G6–G8, V1–V4, A7).
@@ -287,6 +289,7 @@ export function createRequestHandler(
   const now = options.now ?? (() => Date.now())
   const redactor = options.redactor ?? new Redactor()
   const responseHeaders = options.guard.responseHeaders()
+  const checkpointService = new CheckpointService(options.runtime)
 
   const serverInfo = (): ServerInfo => {
     const port = options.getPort()
@@ -709,6 +712,34 @@ export function createRequestHandler(
       sendJson(res, 200, { ok: true, taskId, requestId, outcome })
       return
     }
+    if (route.length === 3 && route[0] === 'tasks' && method === 'GET' && route[2] === 'checkpoints') {
+      sendJson(res, 200, await checkpointService.list(route[1] as string))
+      return
+    }
+    if (
+      route.length === 5 &&
+      route[0] === 'tasks' &&
+      route[2] === 'checkpoints' &&
+      route[4] === 'diff' &&
+      method === 'GET'
+    ) {
+      sendJson(res, 200, await checkpointService.diff(route[1] as string, route[3] as string))
+      return
+    }
+    if (
+      route.length === 5 &&
+      route[0] === 'tasks' &&
+      route[2] === 'checkpoints' &&
+      route[4] === 'revert' &&
+      method === 'POST'
+    ) {
+      const body = await readJson(req)
+      if (body.confirm !== true) {
+        throw badRequest('confirmation_required', 'Reverting a checkpoint needs confirm: true.')
+      }
+      sendJson(res, 200, await checkpointService.revert(route[1] as string, route[3] as string))
+      return
+    }
     if (route.length === 3 && route[0] === 'tasks' && route[2] === 'checkpoints' && method === 'POST') {
       const taskId = route[1] as string
       const task = await options.runtime.getTask(taskId)
@@ -805,6 +836,27 @@ export function createRequestHandler(
       sendJson(res, 200, Object.fromEntries(Object.entries(grouped).map(([bot, list]) => [bot, list.toSorted((a, b) => b.createdAt - a.createdAt)])))
       return
     }
+
+    // ----------------------------------------------------------- workspace tree
+    if (route.length === 2 && route[0] === 'workspace' && route[1] === 'tree' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      if (botId === null) throw badRequest('invalid_bot', 'A workspace tree needs a bot.')
+      const bot = await options.runtime.getBot(botId)
+      if (bot === null) throw notFound('unknown_bot', 'That bot does not exist.')
+      const depthText = query.get('depth')
+      const depth = depthText === null ? undefined : Number(depthText)
+      const treePath = str(query.get('path'))
+      sendJson(
+        res,
+        200,
+        await readWorkspaceTree({
+          root: workspaceDirFor(bot.id),
+          ...(treePath === null ? {} : { path: treePath }),
+          ...(depth === undefined || !Number.isFinite(depth) ? {} : { depth }),
+        }),
+      )
+      return
+    }
     if (route.length === 1 && route[0] === 'approvals' && method === 'GET') {
       const botId = str(query.get('botId'))
       const all = await options.runtime.listTasks(botId === null ? {} : { botId })
@@ -863,6 +915,15 @@ export function createRequestHandler(
     }
 
     // ---------------------------------------------------------------- pairing
+    if (route.length === 1 && route[0] === 'pairing' && method === 'GET') {
+      const accountId = options.entitlement.accountId
+      sendJson(res, 200, {
+        paired: accountId !== null,
+        accountId,
+        controlPlaneConfigured: options.controlPlane !== null,
+      })
+      return
+    }
     if (route.length === 1 && route[0] === 'pairing-code' && method === 'POST') {
       if (options.controlPlane === null) {
         throw conflict(
@@ -875,6 +936,10 @@ export function createRequestHandler(
     }
 
     // ---------------------------------------------------------------- automation
+    if (route.length === 3 && route[0] === 'automation' && route[1] === 'mcp' && route[2] === 'servers' && method === 'GET') {
+      sendJson(res, 200, await options.automation.listMcpServers(automationAccount()))
+      return
+    }
     if (route.length === 2 && route[0] === 'automation' && route[1] === 'workflows' && method === 'GET') {
       sendJson(res, 200, await options.automation.listWorkflows(automationAccount()))
       return
