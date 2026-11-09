@@ -15,6 +15,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-07 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; see notes for blockers (packaged shell uses mock data, no Razorpay adapter, USD hardcoded) |
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 | L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
+| L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
 
 ## Notes per session
 ### S0
@@ -854,6 +855,39 @@ Each session edits only its own row and its own notes block. Status: not started
   `RAZORPAY_*` as *not read yet* until the adapter (S2-owned) lands.
 - `apps/web` hardcodes `USD`: INR needs `apps/web/scripts/generate-pricing.ts` and
   `apps/web/src/content/plans.ts` switched to `INR`/`en-IN`.
+
+### L6
+- New runtime-server routes: `GET /api/tasks/:id/checkpoints` (summaries with
+  snapshot presence, files and bytes), `GET /api/tasks/:id/checkpoints/:checkpointId/diff`
+  (per-file `added`/`modified`/`removed`, unchanged files omitted, bounded to 2,000
+  files / 24 MiB with a `truncated` flag) and `POST .../revert`. The revert route
+  requires `confirm: true`, refuses a `running` task and any `truncated` diff, and
+  restores files through `BoundedWorkspace` instead of S4's raw-`fs` `revert`.
+  Todos in the checkpoint state are restored with `runtime.setTodos` and a
+  `checkpoint.reverted` event is appended.
+- `GET /api/workspace/tree` walks one bot workspace read-only through
+  `BoundedWorkspace`, caps depth (default 2, max 8) and entries (default 2,000),
+  ignores `.git`/`node_modules`/`.h1bot`, reports symlinks without following them
+  and rejects traversal with the existing `workspace_escape` error.
+- `GET /api/automation/mcp/servers` wraps `AutomationManager.listMcpServers`
+  behind the existing integrations gate; `GET /api/pairing` reports
+  `{ paired, accountId, controlPlaneConfigured }` without a control-plane call.
+- Desktop bridge: `HttpDesktopBackend` gained checkpoint list/diff/confirmed
+  revert, workspace tree, MCP list, trigger CRUD/fire and workflow CRUD/run
+  methods with bridge-local view types (no new desktop dependency);
+  `HttpPairingClient.status()` reads `/api/pairing`; all types are exported from
+  `src/bridge/index.ts`.
+- R12 lease flake: the test slept a fixed 140 ms hoping to take over A's lease
+  mid-step, but under load that timer could fire after A's 250 ms step, so A
+  reached `done` first. The step now blocks on a test-controlled barrier, the
+  test waits past the 80 ms TTL while A is provably inside the step, B acquires,
+  then the step is released. No retries were added; `--rerun-each 50` is green.
+- Verified in the worktree: runtime-server 77 tests, desktop 149 tests, runtime
+  51 tests, all typechecks/lints and both builds. No CHECKLIST item maps to this
+  route-only work (R2, R10, X7 and V2 were already ticked by their owning
+  sessions), so nothing was ticked. Known limitation: the confirmed revert does
+  not update `last_checkpoint_id` (only `DurableRuntime.revert` does) and leaves
+  the Browser tab empty because no browser driver exists yet.
 
 ## Merge log
 
