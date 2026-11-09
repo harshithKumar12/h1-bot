@@ -1,350 +1,153 @@
-# H1Bot desktop design spec: calm, minimal workspace
+# H1bot desktop: design spec v2 (landing hero theme)
 
-Status: spec and record of the implemented renderer in `apps/desktop`.
-This file is the desktop counterpart to `docs/design.md` Part A (the landing
-page). Part A is still the source of the **colour palette**; this file is the
-source of truth for how the desktop **uses** that palette, and it replaces
-`docs/design.md` Part B (the glass workspace) for `apps/desktop`.
+Place this file in `h1bot-desktop-v2`. It replaces `docs/design-desktop.md`, the dark maroon theme, and any earlier "flat light" proposal. If it conflicts with anything older, this file wins.
 
-## 0. What changed and why
+**Style target:** the landing hero image the founder provided. Save it in the repo as `assets/brand/theme-reference.png` and look at it before styling. Take its style: a blue gradient with a soft warm blur, fine vertical ribs ("flutes") over the whole background, frosted glass cards, white pill buttons, a translucent nav pill, light large type, thin white line icons. Do not copy its content, brand name or text.
 
-Part B described a "glassy" workspace: blurred chrome, decorative gradient
-backdrops, reeded-glass panels and large translucent cards. It looked like the
-landing hero, but a workspace is read for hours, not seconds. Blur and glow
-cost frames, gradients hide alignment, and heavy shadows fight the hairline
-grid the eye actually navigates by.
+**Layout source:** the annotated three-pane reference (a Grok Bot style app). Take its structure only, not its look.
 
-The new direction keeps the landing palette and drops the effects:
+---
 
-- flat surfaces, hairline borders, no blur, no decorative gradients, no
-  heavy shadows;
-- one accent (sky `#0593c6`), one radius scale, one type scale;
-- three panes, one job each: pick a bot, watch the work, use the bot's tools;
-- every empty state says what is missing instead of inventing data.
+## 1. Hard requirements (check each one)
 
-## 1. Principles
+1. **Theme is the landing hero look** (section 3): blue gradient, soft warm blur, vertical flutes, frosted glass panes, white pills. No dark maroon anywhere.
+2. **No fake window controls on Windows.** Native Windows caption buttons only (transparent overlay, white glyphs). macOS keeps its native traffic lights.
+3. **No prefilled data.** No "Ledger", "Scout", "ada@studio.dev", no sample bots or account. Mock data lives only in tests behind an explicit flag.
+4. **No model brand in the UI.** Settings says "OpenAI-compatible endpoint". Never name a model or company as a default or a recommendation.
+5. **Name is exactly "H1bot"** in the title, wordmark and every label. Never "H1BOT", never "Dev".
+6. **Logo comes from one file:** `assets/brand/app-icon.png`. Until it exists, show the plain text wordmark "H1bot". No "H1" tile.
+7. **"Motion preview" is dev-only,** hidden unless `H1BOT_DEV_TOOLS=1`.
+8. **The right panel is closed by default** and opens from a button (section 6).
+9. **Text stays readable.** Body text must reach 4.5:1 contrast against the real rendered backdrop. Fix it with a stronger scrim, never by shrinking or dimming text.
 
-1. **Calm over chrome.** Nothing moves unless the work moves. A surface is a
-   flat fill plus a 1 px line; if two surfaces need separating, use a line,
-   not a shadow.
-2. **The list is the navigation.** The left rail is the only place that
-   changes shape. The centre and right panes stay put.
-3. **One accent.** Sky marks the current selection, the primary action and
-   focus. Pink, mint and ember are status colours only, never decoration.
-4. **Honest emptiness.** Missing data is an empty state with a reason. No
-   sample bots, no sample email, no silent mock fallback.
-5. **The window is not the product.** Chrome (traffic lights, window drag)
-   stays quiet and never competes with the task.
+## 2. Principles
 
-## 2. Tokens
+- Atmosphere in the background, calm in the content. The gradient and flutes live behind the panes; text and controls sit on glass with a clear scrim.
+- Big light headings, small quiet UI text.
+- Status shows where it matters (bot row, thread), not in a top bar of pills.
+- Honest empty states. Never fill a gap with fake content.
 
-Colour and type come from `packages/design-tokens` (the landing palette). The
-desktop defines only the surface ladder and semantic aliases it needs; it does
-not add new hues.
+## 3. Theme
 
-### 2.1 Colour
+### Background (one layer behind everything, static)
+1. **Base gradient**, left to right: deep sky `#0A5FB0` to sky `#0F8AD6` to light sky `#3FB4EA`.
+2. **Warm blur:** two or three large blurred radial blobs (pink `#FF7DA6`, coral `#FF9A78`, violet `#3B3FB0`) at about 35 to 55% opacity, placed toward the lower middle and right edge, never behind the thread text area.
+3. **Flutes:** a vertical ribbed overlay across the whole window, for example `repeating-linear-gradient(90deg, rgba(255,255,255,0.07) 0 2px, rgba(255,255,255,0) 2px 14px)` with a faint dark twin line at 3% to give depth.
+4. Nothing animates by default.
 
-Derived from the landing tokens in `packages/design-tokens/src/tokens.css`:
-`--maroon-900 #2e0a0e`, `--maroon-700 #5e1b1a`, `--white #fcffff`,
-`--sky #0593c6`, `--pink #d83995`, `--ember #f0705a`.
+Use values from `packages/design-tokens` (the landing page) wherever a token exists. The values here are fallbacks estimated from the reference image.
 
-| Token | Value | Use |
-|---|---|---|
-| `--ink-000` | `#120507` | window backdrop behind the app frame |
-| `--ink-100` | `#180709` | app background (centre pane) |
-| `--ink-200` | `#1d0a0d` | left rail |
-| `--ink-300` | `#230d11` | right pane, raised rows, dialog body |
-| `--ink-400` | `#2b1116` | hover fill |
-| `--ink-500` | `#34161b` | pressed / selected-row fill |
-| `--line` | `rgba(252,255,255,0.08)` | every hairline divider |
-| `--line-strong` | `rgba(252,255,255,0.14)` | input borders, popover edges |
-| `--fg` | `#fcffff` | primary text |
-| `--fg-soft` | `rgba(252,255,255,0.72)` | secondary text |
-| `--fg-faint` | `rgba(252,255,255,0.46)` | tertiary text, meta |
-| `--accent` | `#0593c6` | selection, primary button, focus ring |
-| `--accent-soft` | `rgba(5,147,198,0.14)` | selected row fill |
-| `--accent-line` | `rgba(5,147,198,0.42)` | selected row edge |
-| `--needs` | `#d83995` | "needs you", approval badge |
-| `--ok` | `#5ee0b0` | done |
-| `--danger` | `#f0705a` | errors, destructive action |
+### Glass panes (sidebar, thread, work panel, cards, menus)
+- Fill `rgba(255,255,255,0.14)`, `backdrop-filter: blur(24px) saturate(140%)`, border `1px solid rgba(255,255,255,0.22)`.
+- **Reading scrim:** the thread and the work panel add `rgba(6,38,92,0.40)` under the glass so white text stays at 4.5:1 or better.
+- Panes float 12 px inside the window with 16 px gaps. Radius 24 for panes, 20 for cards, 18 for bubbles, full for pills and avatars.
+- Float shadow: `0 10px 40px rgba(5,30,80,0.25)`. Nothing else casts a shadow.
 
-Rules:
+### Color roles
+| Role | Value |
+|---|---|
+| Text | `#FFFFFF` |
+| Text soft | `rgba(255,255,255,0.72)` |
+| Text faint | `rgba(255,255,255,0.50)` |
+| Ink (text on white buttons) | `#0B2A4A` |
+| Primary button | white fill, ink text, full pill |
+| Secondary button | glass fill, white text, hairline border, full pill |
+| User bubble | white fill, ink text |
+| Bot bubble | glass fill, white text |
+| Active or online dot | `#6EE7A0` |
+| Warning (approval) | tint `rgba(255,210,122,0.18)`, text `#FFD27A` |
+| Danger | `#FF8A8A` |
 
-- Never put text on `--accent` below 4.5:1. The primary button is
-  `--accent` fill with `#061a24` text.
-- Status is never colour-only: every status carries a word or an icon.
-- No `linear-gradient`, `radial-gradient`, `backdrop-filter`, `filter: blur`
-  or `box-shadow` anywhere in the renderer stylesheet.
+### Type
+Landing font token, then `Manrope`, `Segoe UI Variable`, system-ui. Headings are light (weight 300 to 400) and large: 28 to 44 on empty and signed-out screens, 20 for pane titles. UI text 13 to 14 at weight 400, labels at 500. Thin white line icons, 1.5 px stroke.
 
-### 2.2 Type
+### Motion and performance
+- Panel slide 220 ms ease-out; hovers 120 ms. Respect reduced motion.
+- At most three `backdrop-filter` layers visible at once (sidebar, thread, work panel), blur 24 px maximum. Menus and popovers use a solid translucent fill without blur.
+- Provide a solid-color fallback when `prefers-reduced-transparency` is set or when GPU acceleration is off. Check scrolling stays smooth with a long thread.
 
-One family, `Manrope` (from `--font-family`), one mono, `Cascadia Mono`.
+## 4. Window
+- Minimum 960 x 640, default 1280 x 800.
+- Windows: hidden title bar with native caption buttons top right, transparent overlay with white glyphs. The top strip of the thread pane is the drag region.
+- macOS: native traffic lights top left of the sidebar.
+- The shell and preload own window creation. The renderer reads the platform and leaves room for the controls.
 
-| Token | Size | Line | Use |
+## 5. Layout
+```
+ (gradient + flutes background)
+ +--------------+  +------------------------------+  +--------------------+
+ | icon H1bot [+]| | Bot name  status  [panel][..]|  | (Automation|Browser|
+ | [Search]      | |------------------------------|  |  Review|Terminal)  |
+ | Bot A    2m . | |                              |  |--------------------|
+ | Bot B    1h   | |      execution thread        |  |  tab content       |
+ | Bot C    Tue  | |                              |  |                    |
+ | Plugins       | | [+] Message Bot A      [send]|  |                    |
+ | [A] name   v  | +------------------------------+  +--------------------+
+ +--------------+
+```
+Left pane 280 px. Thread fills the rest (minimum 420 px). Work panel 380 px, resizable 320 to 560. When it is closed the thread takes the full width.
+
+### Left pane
+1. Top: icon and "H1bot" wordmark, a "+" new-bot icon button (Ctrl+N), then a glass search field (Ctrl+K).
+2. Flat bot list sorted by latest activity. Row: initial-letter glass circle, name, one-line last activity, time. Amber dot with "Needs approval" as the preview means the bot is waiting. A green dot means running. A white dot means unread. "Read-only" label for bots over the plan limit.
+3. Bottom: "Plugins" row, then profile row (initial circle, name, plan). Its menu opens upward: account, plan and billing, settings, sign out.
+4. Plan and trial status lives only here. A slim glass banner appears on top of the thread only when the trial has 3 days or fewer left, or the plan has expired.
+
+### Thread pane
+1. Header: initial circle, bot name, one-line status ("Working", "Waiting for approval", "Idle"), then on the right the panel toggle and a "..." menu (edit bot, standing instructions, delete). Under it in faint text: workspace folder and permission level.
+2. Messages: user in white bubbles on the right, bot in glass bubbles on the left, centered time stamps, file chips.
+3. Task card inline: goal, collapsible todo list with step states, step counter.
+4. Approval card inline: warning tint glass, the action in a mono block, where it runs, why it needs approval, then **Approve** (white pill) and **Reject** (glass pill).
+5. Composer at the bottom: glass pill with "+" attach, input "Message {bot name}", send button. Ctrl+Enter sends. No model, folder or permission chips here; those live in bot settings.
+6. "Jump to latest" appears only when scrolled up.
+
+## 6. Work panel
+**Opening:** a panel-icon button in the thread header (tooltip "Show work") and **Ctrl+J**. Closed by default. It never opens by itself; when a bot starts using the browser or terminal, a small green dot appears on the toggle. At 1100 px and wider the panel pushes the thread; below that it overlays. Esc returns focus to the composer and does not close the panel.
+
+**Tabs:** one translucent nav pill (like the reference's top nav) with exactly four items in this order: Automation, Browser, Review, Terminal. The active item has a lighter fill and a green dot. Arrow keys move between tabs. The last tab used is remembered.
+
+| Tab | Shows | Data source | Empty state |
 |---|---|---|---|
-| `--t-1` | 11 px | 1.35 | labels, meta, badges |
-| `--t-2` | 13 px | 1.5 | body, list rows, form hints |
-| `--t-3` | 15 px | 1.55 | messages, form values |
-| `--t-4` | 17 px | 1.35 | pane titles |
-| `--t-5` | 22 px | 1.25 | empty-state title |
-| `--t-6` | 28 px | 1.2 | sign-in headline |
+| **Automation** | Routines as schedule cards (name, days, start and end times, a small chip for status), then triggers, workflows, and connected integrations (MCP servers) | Automation routes of the runtime server | "No routines yet" with a "Create routine" pill (disabled with a plan hint if the plan lacks automation) |
+| **Browser** | The bot's browser session: address (read only), latest screenshot in a rounded frame, step list | Browser tool events, when a driver exists | "No browser session yet" |
+| **Review** | Files the bot changed, a diff per file, the checkpoint list, a Revert button per checkpoint, and an "All files" toggle for the workspace tree | Checkpoint snapshots and a read-only workspace route | "No changes to review" |
+| **Terminal** | Commands the bot ran with output, exit code and time; read only | Shell tool events | "No commands yet" |
 
-Weights: 400 body, 500 titles and buttons, 600 wordmark only.
+If a data route is missing, show the empty state and record the missing route in `docs/PROGRESS.md`. Never show sample content. Revert always asks for confirmation and states what it will undo.
 
-### 2.3 Radius and space
-
-One radius scale, three steps, nothing else:
-
-| Token | Value | Use |
-|---|---|---|
-| `--r-1` | 4 px | badges, chips, keys, code blocks |
-| `--r-2` | 8 px | buttons, inputs, rows, popovers |
-| `--r-3` | 12 px | dialogs, the sign-in card |
-
-Space is a 4 px grid: 4, 8, 12, 16, 24, 32. Pane padding is 16 px; row
-padding is 8 px 10 px; section gaps are 16 px.
-
-## 3. Layout
-
-```
-┌──────────────┬──────────────────────────────┬────────────────────┐
-│ left rail    │ centre: execution            │ right: bot tools   │
-│ 264 px       │ min 520 px, flexible         │ 336 px             │
-│              │                              │                    │
-│ logo         │ bot header                   │ bot context strip  │
-│ search       │ task strip (when a task)     │ Browser Terminal   │
-│ New bot      │ banners                      │ Files Integrations │
-│ ──────────── │ conversation                 │ Routines           │
-│ Needs you    │  · messages                  │ ─────────────────  │
-│ Running      │  · tool rows                 │ tab panel          │
-│ Idle         │  · approvals                 │                    │
-│              │ composer                     │                    │
-│ Plugins      │                              │                    │
-│ profile      │                              │                    │
-└──────────────┴──────────────────────────────┴────────────────────┘
-```
-
-- Full-height CSS grid: `264px minmax(0,1fr) 336px`. The rail never collapses;
-  below 1100 px the right pane drops to 300 px, below 900 px it is hidden
-  (the centre keeps working).
-- Panes are separated by one `--line` border, never by a gap or a shadow.
-- No top bar. The old top bar's four chips are gone:
-  - connection status is a 6 px dot in the rail header;
-  - plan and trial status live in the profile menu;
-  - the approval count is a badge on the bot row and in the thread header.
-- The window drag region is the rail header only, so the rest of the app is
-  never accidentally draggable.
-
-### 3.1 Left rail
-
-1. **Chrome row**: traffic lights on the left, connection dot on the right.
-2. **Logo slot**: one slot, 28 px tall. Until a real icon ships it renders the
-   plain text wordmark `H1bot`. No "H1" tile, no image, no gradient.
-3. **Search** (`Search bots`): filters by name, last activity and workspace.
-4. **New bot**: primary button, full width, disabled when locked.
-5. **Bot list**, grouped by state, in this order: `Needs you`, `Running`,
-   `Idle`. Empty groups are not rendered. `Needs you` is the only group whose
-   rows may carry a badge.
-6. **Footer**: `Plugins` row, then the profile row.
-
-A bot row is: 30 px avatar, name, one line of last activity, relative time.
-Selected rows get `--accent-soft` fill plus a 2 px `--accent` left edge.
-Approval count renders as a `--needs` badge with the accessible name
-"`<n>` approval needed" / "`<n>` approvals needed". Unread activity renders as
-a 6 px dot.
-
-### 3.2 Centre: execution view
-
-Top to bottom:
-
-1. **Bot header**: avatar, name, status pill, approval badge (`1 approval
-   needed`), then a meta line (workspace path, permission, model label).
-   Actions on the right: `Edit bot`, `New task`.
-2. **Task strip** (only when the bot has a task): one row with the status pill,
-   the goal and `n of m steps`, and a disclosure that opens the step list. It
-   lives in the thread, not in the right pane, because it describes the run.
-3. **Banners**: plan expired, offline grace, lease expired. Full width,
-   hairline box, left status edge.
-4. **Conversation**: messages (user rows are flat `--ink-300` blocks; agent
-   rows are plain text), tool rows (collapsible, mono detail), checkpoints
-   (a rule with a centred label), approval cards.
-5. **Composer**: textarea, then chips (model, workspace folder, permission
-   select) and actions (attach, send). The send button is the one filled
-   accent control in the centre.
-
-### 3.3 Right pane: bot tools
-
-A single-line context strip (bot name, status), then a tab strip:
-`Browser · Terminal · Files · Integrations · Routines`. Tabs are text with a
-2 px accent underline on the active tab; no pills, no icons-only tabs.
-
-Each panel is real data or an honest empty state:
-
-| Tab | Source | Empty state |
-|---|---|---|
-| Browser | no renderer route yet | `No browser session yet` |
-| Terminal | tool events from the selected bot's thread (name, summary, mono detail) | `No terminal output yet.` |
-| Files | no read-only workspace-tree route yet | `Workspace files are not available yet` + the workspace path |
-| Integrations | no MCP-server-list route yet | `No integrations configured` (or the plan lock) |
-| Routines | automation triggers from the local server | `No routines for this bot yet.` |
-
-The Files and Integrations panels are deliberately empty: the local server
-does not expose those routes today, and the renderer must not invent a tree
-or an MCP list. Both routes are filed in `docs/CONTRACT-REQUESTS.md`.
-
-## 4. Components
-
-| Component | Rules |
+## 7. States
+| State | Screen |
 |---|---|
-| **Button** | 32 px (`sm`) or 38 px tall, `--r-2`, 13–15 px label. Variants: `primary` (accent fill), `ghost` (transparent, `--line-strong` border), `quiet` (no border, hover fill), `danger` (danger fill), `danger-quiet` (danger text, no fill). |
-| **Icon button** | 28 px square, `--r-2`, transparent, hover `--ink-400`. Always has an accessible name. |
-| **Chip** | 24 px tall, `--r-1`, 1 px `--line`, `--ink-300` fill, `--t-1`. Interactive chips hover to `--ink-400`. |
-| **Status pill** | 20 px tall, `--r-1`, status text colour on `--ink-300`, 1 px tinted border. Icon + word. |
-| **Input** | 34 px tall, `--r-2`, `--ink-100` fill, `--line-strong` border; focus is a 1 px `--accent` border plus a 2 px `--accent-soft` ring. Placeholder `--fg-faint`. |
-| **Card** | `--ink-300` fill, 1 px `--line`, `--r-2`. No shadow. |
-| **Badge** | `--r-1`, 18 px tall, `--needs` text on `rgba(216,57,149,0.14)`. |
-| **Dialog** | `--ink-300` fill, 1 px `--line-strong`, `--r-3`. Header line, body, footer line. Max width 460/620/760 px. Backdrop is `rgba(10,3,5,0.72)` with no blur. |
-| **Popover (profile, row menu)** | `--ink-300`, 1 px `--line-strong`, `--r-2`, 4 px offset, no shadow. |
-| **Toast** | `--ink-300`, 1 px `--line`, `--r-2`, bottom right, 3.4 s. |
-| **Avatar** | 30/36 px circle, flat tint derived from the palette (sky/pink/mint/amber at 18 % alpha), initials in `--fg`. No gradient. |
-| **Traffic lights** | 11 px dots, macOS colours, each a real button with a name. |
-| **Connection dot** | 6 px, `--ok` when the runtime answers, `--danger` when not, with `title` and `aria-label` ("Local runtime connected" / "Local runtime offline"). |
+| Signed out | Full hero, like the reference: big light heading "Your agents. Your keys. Your machine." left aligned over the gradient, one short line under it, a white pill "Continue in browser" and a text link "Enter a code". A thin strip at the bottom with four small items separated by hairlines (Local-first, Bring your own key, Resumes after a crash, Asks before it acts). No panes. |
+| Pairing | Glass card: code entry or "Waiting for the browser", with Cancel. |
+| First run | Sidebar empty. Thread shows a big light heading "Create your first bot" and one white pill. |
+| Service unreachable | Blocking glass card: "Can't reach the local H1bot service", Retry, Export diagnostics. Never falls back to mock data. |
+| Read-only bot | Read-only label on the row; composer replaced by "This bot is read-only on your current plan" and an upgrade pill. |
+| Expired plan | Slim banner plus the read-only rule. History stays visible. |
 
-### 4.1 Profile menu
+## 8. Components
+- **Primary:** white pill, ink text, 38 px high. **Secondary:** glass pill, white text. **Icon button:** 34 px circle, hover brightens the glass.
+- **Inputs:** glass pill or rounded 14, white text, 2 px white focus ring.
+- **Chips:** small glass pills (status, duration). **Nav pill:** section 6.
+- **Menus and popovers:** solid translucent navy `rgba(8,44,98,0.92)`, hairline border, float shadow, no blur.
+- **Focus:** 2 px white ring with a faint dark outer ring on everything focusable. F6 cycles sidebar, thread, work panel.
 
-The profile row shows avatar, email and the plan line (for example `Monthly
-plan · renews 3 Dec` or `Trial ends 12 Nov`). The popover repeats account,
-plan, `n of m bots used`, this computer, then `Manage plan`, `Manage
-computers`, `Sign out` (with a confirm step that says local history stays).
+## 9. Settings
+- **Model:** "OpenAI-compatible endpoint" with base URL, model name, API key (write only, shows "Saved" with Replace), and Test connection. No presets, no brand names, no recommendations.
+- **Permissions:** default permission level and workspace folder rules.
+- **Account:** email, plan, devices, sign out.
+- **About:** version, and the channel label (only place a channel may appear).
 
-This is the **only** place plan and trial status appear as chrome. The
-banners still exist for locks that block work.
+## 10. Content rules
+Sentence case, short plain labels, no exclamation marks, no emoji. Never mention a model company or product anywhere in the UI.
 
-## 5. States
+## 11. Differences from the Grok Bot reference
+- Initial-letter glass circles instead of mascot avatars.
+- Landing hero look (gradient, flutes, glass) instead of its plain white style.
+- The work panel is closed by default with four tabs, not an always-on screen view.
+- Approval state shows on the bot row and in the thread.
+- No microphone button for now.
 
-### 5.1 Signed out (first run)
-
-- Same three-pane geometry is not shown; a single centred surface on
-  `--ink-100`.
-- Headline `Sign in to H1bot` (`--t-4`), one paragraph explaining that sign-in
-  happens in the browser, and a card with:
-  - primary button **`Sign in with H1bot`** — opens the website sign-in in the
-    default browser and then waits for the browser hand-off;
-  - one status line for every state: waiting, email unverified, pairing,
-    paired, browser could not open, timed out, device limit, trial already
-    used, offline;
-  - recovery links per state, plus `Pair with a code` in the footer.
-- No decorative scene, no flutes, no blurred figure, and no progress animation
-  the app cannot actually observe.
-
-### 5.2 Pairing
-
-- Code card: the single-use code in mono `--t-5`, `Copy code`, `Open the
-  browser page`, and `I approved it` as the manual confirmation.
-- States: `preparing`, `waiting`, `approved`, `expired`, `unavailable`.
-  Expired and unavailable offer one primary recovery action.
-
-### 5.3 Empty (entitlement loaded, no bots)
-
-- Left rail: `No bots yet. Create your first bot.`
-- Centre: title `Create your first bot`, one paragraph, three numbered steps
-  (model endpoint → workspace folder → describe a goal), one primary
-  `Create a bot` button.
-- Right pane: tabs work; Terminal, Browser, Files and Integrations show their
-  empty states; Routines follows the plan gate.
-
-### 5.4 Error: local service unreachable
-
-- Blocking screen, not the workspace and not a mock. Title `H1Bot can't reach
-  its local service.`; a short explanation that nothing was loaded and no work
-  was lost; the classified reason when one is known.
-- Actions: `Retry` (re-resolves the server, reloads) and `Export diagnostics`
-  (downloads a JSON bundle with the failure, a timestamp and the app version —
-  never the launch token or a key).
-
-### 5.5 Locked (plan or trial ended)
-
-- A danger banner in the thread: history readable, new bots and tasks locked.
-- `New bot` disabled; composer disabled with the reason in the hint;
-  `New task` dialog explains and disables `Start task`.
-- Routines and Integrations show the plan lock card. Manage plan is the only
-  action.
-
-### 5.6 Approval needed
-
-- A 1 px `--needs`-edged card in the thread: `Approval needed`, timestamp,
-  the exact operation in a mono block, `Runs in` (workspace) and `Why it needs
-  approval`, then `Approve` (primary) and `Reject` (ghost).
-- The bot row carries the count badge; the thread header repeats it.
-- After a decision the card collapses to one line: `Approved at …` or
-  `Rejected at …`.
-
-### 5.7 Offline
-
-- Connection dot turns `--danger`.
-- Grace banner while the lease is valid; a reconnect banner once it expires.
-- Nothing pretends to be online. No silent fallback to sample data.
-
-## 6. Settings: neutral model endpoint
-
-The desktop does not name a vendor and does not recommend a model. Settings
-contains one section, **OpenAI-compatible endpoint**:
-
-| Field | Behaviour |
-|---|---|
-| Base URL | `https://…/v1`, stored locally as configuration, not a secret |
-| Model name | the exact model id sent on each task |
-| API key | write-only; written to the system credential store, never read back, never rendered |
-| Test connection | validates that all three fields are present and says the connection is exercised when a task runs (the renderer cannot read the key back, so it does not fake a live check) |
-
-No provider dropdown, no "recommended" label, no default model name. When the
-model name is empty the UI says `No model configured` and Settings explains how
-to set it.
-
-## 7. Motion and accessibility
-
-- Motion is limited to opacity on overlays and dialogs (120–160 ms) and is
-  removed under `prefers-reduced-motion`.
-- Every interactive element is a real `button`, `input`, `select` or `a`.
-- Focus is visible on every surface: 2 px `--accent` outline, 2 px offset.
-- Panes are landmarks: rail (`complementary`, "Bots"), centre (`region`,
-  "Conversation with <bot>"), right pane (`complementary`, "Bot tools").
-  `F6` / `Shift+F6` walks the three regions.
-- Status is text + colour, never colour alone. Approval counts are in the
-  accessible name of the row.
-
-## 8. How this differs from the reference
-
-The structural reference is a modern execution console (Grok Bot): a bot list
-on the left, a live thread in the middle, tooling tabs on the right. We take
-the structure and leave the look.
-
-| Reference trait | This spec |
-|---|---|
-| Glassy, blurred panels over a photo | Flat `--ink-*` ladder, hairline dividers, nothing blurred |
-| Gradient hero and glow accents | One flat accent (`--sky`), used for selection, primary action and focus only |
-| Crowded top bar with status pills | No top bar; a connection dot in the rail, plan status in the profile menu, approvals on the bot row and in the thread |
-| Large soft shadows for depth | 1 px `--line` borders; depth is a fill step, never a shadow |
-| Decorative sample content | Empty states with a reason; mock data only behind `?preview=` in dev and in tests |
-| Pill-shaped controls everywhere | One 3-step radius scale; pills only for status |
-| Many type sizes | Six steps, 11–28 px |
-| Tabs as icon-only pills | Text tabs with a 2 px accent underline |
-
-What we keep from the reference: the three-pane split, the bot list as the
-only navigation, the centre-as-thread, and the right pane as the bot's tools.
-
-## 9. Implementation map
-
-| Area | Files |
-|---|---|
-| Tokens and primitives | `apps/desktop/src/renderer/styles/theme.css` |
-| Layout and panels | `apps/desktop/src/renderer/styles/app.css` |
-| Shell | `components/workspace/Workspace.tsx`, `BotList.tsx`, `Thread.tsx`, `SidePanel.tsx` |
-| Composer and thread rows | `Composer.tsx`, `MessageList.tsx`, `ApprovalCard.tsx` |
-| Sign in and pairing | `components/signin/SignInPage.tsx`, `DeviceAuthorizationPage.tsx` |
-| Settings | `components/overlays/SettingsDialog.tsx` |
-| Boot and service failure | `renderer/main.tsx`, `components/system/ServiceErrorPage.tsx` |
-| Screenshot fixtures | `renderer/dev/preview.ts` (`?preview=` only, dev builds only) |
-
-`apps/desktop/src/shell`, the preload, the bridge and `packages/contracts` are
-out of scope for this spec and are never edited to satisfy it.
+## 12. Screenshot checklist (review before merging)
+Signed out hero, pairing, first run, one bot with a running task, approval card, panel closed, panel open on each of the four tabs, settings (model), service unreachable, expired plan with a read-only bot, a long thread (scroll smoothness and contrast).
+Confirm in every shot: gradient and flutes visible, no maroon, no fake window dots on Windows, no sample names, no model brand, wordmark reads "H1bot", body text readable.

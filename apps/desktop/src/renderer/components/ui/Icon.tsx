@@ -37,6 +37,8 @@ export type IconName =
   | 'pencil'
   | 'rotate'
   | 'arrow-right'
+  | 'panel'
+  | 'restore'
 
 const PATHS: Readonly<Record<IconName, ReactElement>> = {
   search: (
@@ -145,6 +147,18 @@ const PATHS: Readonly<Record<IconName, ReactElement>> = {
   pencil: <path d="M4 20h4L20 8l-4-4L4 16ZM14 6l4 4" />,
   rotate: <path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" />,
   'arrow-right': <path d="M4 12h16M14 6l6 6-6 6" />,
+  panel: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </>
+  ),
+  restore: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+    </>
+  ),
 }
 
 export interface Props {

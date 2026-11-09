@@ -22,7 +22,14 @@ export interface UpdateStatus {
 type Unsubscribe = () => void
 
 export interface NativeBridge {
+  /**
+   * Set by a shell that draws the OS caption buttons itself (Windows
+   * `titleBarOverlay`). Missing means false: the renderer must draw its own
+   * plain glyph buttons so the window can still be closed.
+   */
+  readonly nativeWindowControls?: boolean
   readonly window: {
+    readonly nativeWindowControls?: boolean
     reveal(): void
     dismiss(): void
     confirmClose(): void
@@ -74,4 +81,36 @@ export function getNativeBridge(scope: unknown = globalThis): NativeBridge | nul
   if (!isFunction(motion.reduced) || !isFunction(deepLink.onOpen)) return null
 
   return bridge as unknown as NativeBridge
+}
+
+/**
+ * The shell owns the title bar. When it reports native caption buttons the
+ * renderer draws none and reserves their space; when the flag is missing it is
+ * treated as false (hard requirement 2).
+ */
+export function readNativeWindowControls(bridge: NativeBridge | null): boolean {
+  if (bridge === null) return false
+  return bridge.nativeWindowControls === true || bridge.window.nativeWindowControls === true
+}
+
+export interface AppInfo {
+  readonly version: string
+  readonly channel: string
+}
+
+/** Version and release channel for Settings → About, the only place a channel shows. */
+export async function readAppInfo(scope: unknown = globalThis): Promise<AppInfo | null> {
+  if (!isObject(scope)) return null
+  const api = (scope as { h1bot?: unknown }).h1bot
+  if (!isObject(api) || !isFunction(api.version)) return null
+  try {
+    const value = await (api.version as () => Promise<unknown>)()
+    if (!isObject(value)) return null
+    const version = value.version
+    const channel = value.channel
+    if (typeof version !== 'string' || typeof channel !== 'string') return null
+    return { version, channel }
+  } catch {
+    return null
+  }
 }

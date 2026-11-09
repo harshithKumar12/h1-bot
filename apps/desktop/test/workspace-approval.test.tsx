@@ -9,7 +9,7 @@ describe('approval prompts (D14)', () => {
 
     const card = screen.getByRole('region', { name: 'Approval needed' })
     expect(within(card).getByText('npm install --save-dev @types/node@22.7.5')).toBeInTheDocument()
-    expect(within(card).getByText('C:\\Users\\ada\\Projects\\acme-site')).toBeInTheDocument()
+    expect(within(card).getByText('C:\\Users\\preview\\Projects\\build')).toBeInTheDocument()
     expect(within(card).getByText(/lifecycle scripts/)).toBeInTheDocument()
   })
 
@@ -21,11 +21,11 @@ describe('approval prompts (D14)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
     await waitFor(() => {
-      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_ledger_1', 'approved')
+      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_build_1', 'approved')
     })
 
     const settled = await within(
-      screen.getByRole('region', { name: 'Conversation with Ledger' }),
+      screen.getByRole('region', { name: 'Conversation with Build bot' }),
     ).findByRole('status')
     expect(settled).toHaveTextContent(/Approved at/)
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
@@ -41,7 +41,7 @@ describe('approval prompts (D14)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
 
     await waitFor(() => {
-      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_ledger_1', 'rejected')
+      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_build_1', 'rejected')
     })
 
     expect(await screen.findByText(/Rejected at/)).toBeInTheDocument()
@@ -53,9 +53,9 @@ describe('approval prompts (D14)', () => {
     renderWorkspace(deps)
 
     const bots = screen.getByRole('complementary', { name: 'Bots' })
-    expect(within(bots).getByLabelText('1 approval needed')).toBeInTheDocument()
+    expect(within(bots).getByRole('button', { name: /1 approval needed/ })).toBeInTheDocument()
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
     const chip = within(thread).getByRole('button', { name: '1 approval needed' })
     fireEvent.click(chip)
 

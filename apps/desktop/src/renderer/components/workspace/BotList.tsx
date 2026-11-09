@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AccountRecord, BotRecord } from '../../data/types'
 import { relativeTime } from '../../lib/format'
-import type { WindowControls } from '../window/WindowShell'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
-import { TrafficLights } from '../ui/TrafficLights'
 
 export interface Props {
   readonly bots: readonly BotRecord[]
@@ -15,7 +13,6 @@ export interface Props {
   readonly planDetail: string
   readonly botsUsed: number
   readonly botLimit: number
-  readonly readOnlyBotIds: ReadonlySet<string>
   readonly pluginsCount: number
   readonly online: boolean
   readonly locked: boolean
@@ -23,10 +20,11 @@ export interface Props {
   readonly profileOpen: boolean
   readonly menuBotId: string | null
   readonly now: number
-  readonly controls: WindowControls
+  readonly readOnlyIds: ReadonlySet<string>
   readonly onSelect: (botId: string) => void
   readonly onNewBot: () => void
   readonly onOpenPlugins: () => void
+  readonly onOpenSettings: () => void
   readonly onToggleProfile: () => void
   readonly onOpenMenu: (botId: string) => void
   readonly onEditBot: (bot: BotRecord) => void
@@ -36,16 +34,23 @@ export interface Props {
   readonly onSignOut: () => void
 }
 
-interface Group {
-  readonly id: string
-  readonly title: string
-  readonly bots: readonly BotRecord[]
+type DotTone = 'needs' | 'running' | 'unread'
+
+function statusOf(bot: BotRecord, pending: number): DotTone | null {
+  if (pending > 0 || bot.status === 'needs_you') return 'needs'
+  if (bot.status === 'running') return 'running'
+  if (bot.unread > 0) return 'unread'
+  return null
+}
+
+function previewOf(bot: BotRecord, pending: number): string {
+  return pending > 0 || bot.status === 'needs_you' ? 'Needs approval' : bot.lastActivity
 }
 
 /**
- * Left rail: window controls, wordmark, search, one primary action, then bots
- * grouped by what they need from you. Plan and account live in the profile
- * menu at the bottom, never in a top bar.
+ * Left rail (design-desktop §5): wordmark and new-bot button, search, then a
+ * flat activity-sorted list. Plan and account live in the profile menu at the
+ * bottom, never in a top bar of pills.
  */
 export function BotList(props: Props) {
   const [query, setQuery] = useState('')
@@ -56,161 +61,133 @@ export function BotList(props: Props) {
   }, [props.profileOpen])
 
   const normalised = query.trim().toLowerCase()
-  const matches = props.bots.filter(
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts a copy, the props order is untouched
+  const sorted = [...props.bots].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+  const matches = sorted.filter(
     (bot) =>
       normalised === '' ||
       `${bot.name} ${bot.lastActivity} ${bot.workspaceDir}`.toLowerCase().includes(normalised),
   )
-  const needsIds = new Set(
-    props.bots.filter((bot) => bot.status === 'needs_you' || (props.pendingByBot[bot.id] ?? 0) > 0).map((bot) => bot.id),
-  )
-  const groups: Group[] = [
-    { id: 'needs', title: 'Needs you', bots: matches.filter((bot) => needsIds.has(bot.id)) },
-    {
-      id: 'running',
-      title: 'Running',
-      bots: matches.filter((bot) => !needsIds.has(bot.id) && bot.status === 'running'),
-    },
-    {
-      id: 'idle',
-      title: 'Idle',
-      bots: matches.filter((bot) => !needsIds.has(bot.id) && bot.status !== 'running'),
-    },
-  ].filter((group) => group.bots.length > 0)
 
   return (
     <aside className="pane rail" aria-label="Bots" tabIndex={-1} data-region="bots">
       <div className="rail__head">
-        <TrafficLights controls={props.controls} />
-        <span className="rail__head-spacer" />
+        <span className="rail__brand">
+          <Logo />
+        </span>
         <span
           className={`conn-dot${props.online ? '' : ' conn-dot--off'}`}
           role="img"
           aria-label={props.online ? 'Local runtime connected' : 'Local runtime offline'}
           title={props.online ? 'Local runtime connected' : 'Local runtime offline'}
         />
-      </div>
-
-      <div className="rail__logo">
-        <Logo />
-      </div>
-
-      <div className="rail__controls">
-        <div className="search">
-          <Icon name="search" size={15} />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search bots"
-            aria-label="Search bots"
-          />
-          {query === '' ? null : (
-            <button type="button" className="icon-btn icon-btn--tiny" aria-label="Clear search" onClick={() => setQuery('')}>
-              <Icon name="close" size={12} />
-            </button>
-          )}
-        </div>
         <button
           type="button"
-          className="btn btn--primary btn--wide btn--sm"
+          className="icon-btn rail__new"
           onClick={props.onNewBot}
           disabled={props.locked}
-          title={props.locked ? (props.lockedReason ?? undefined) : 'New bot'}
+          aria-label="New bot"
+          title={props.locked ? (props.lockedReason ?? undefined) : 'New bot (Ctrl+N)'}
         >
-          <Icon name="plus" size={15} />
-          New bot
+          <Icon name="plus" size={17} />
         </button>
       </div>
 
+      <div className="search" role="search">
+        <Icon name="search" size={15} />
+        <input
+          type="search"
+          data-bot-search="true"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search bots"
+          aria-label="Search bots"
+        />
+        {query === '' ? null : (
+          <button type="button" className="icon-btn icon-btn--tiny" aria-label="Clear search" onClick={() => setQuery('')}>
+            <Icon name="close" size={12} />
+          </button>
+        )}
+      </div>
+
       <div className="rail__scroll">
-        {groups.length === 0 ? (
+        {matches.length === 0 ? (
           <p className="bots__empty">
             {normalised === '' ? 'No bots yet. Create your first bot.' : 'No bots match your search.'}
           </p>
         ) : null}
 
-        {groups.map((group) => (
-          <section key={group.id} className="bots__group" aria-labelledby={`group-${group.id}`}>
-            <h2 id={`group-${group.id}`} className="bots__group-title">
-              {group.title}
-              <span className="bots__group-count">{group.bots.length}</span>
-            </h2>
-            <ul className="bots__list">
-              {group.bots.map((bot) => {
-                const pending = props.pendingByBot[bot.id] ?? 0
-                const approvalLabel = `${pending} approval${pending === 1 ? '' : 's'} needed`
-                const selected = bot.id === props.selectedId
-                const readOnly = props.readOnlyBotIds.has(bot.id)
-                return (
-                  <li key={bot.id} className="bot-row-wrap">
-                    <div className={`bot-row${selected ? ' bot-row--active' : ''}`}>
-                      <button
-                        type="button"
-                        className="bot-row__main"
-                        onClick={() => props.onSelect(bot.id)}
-                        aria-current={selected ? 'page' : undefined}
-                        aria-label={`${bot.name}. ${pending > 0 ? `${approvalLabel}. ` : ''}${readOnly ? 'Read-only. ' : ''}${bot.lastActivity}. ${relativeTime(bot.lastActivityAt, props.now)}${bot.unread > 0 ? `, ${bot.unread} unread` : ''}`}
-                      >
-                        <Avatar
-                          name={bot.name}
-                          initials={bot.initials}
-                          tint={bot.tint}
-                          size="sm"
-                          live={bot.unread > 0}
+        <ul className="bots" aria-label="Bots">
+          {matches.map((bot) => {
+            const pending = props.pendingByBot[bot.id] ?? 0
+            const dot = statusOf(bot, pending)
+            const preview = previewOf(bot, pending)
+            const readOnly = props.readOnlyIds.has(bot.id)
+            const selected = bot.id === props.selectedId
+            const approvalLabel = `${pending} approval${pending === 1 ? '' : 's'} needed`
+            return (
+              <li key={bot.id} className="bot-row-wrap">
+                <div className={`bot-row${selected ? ' bot-row--active' : ''}`}>
+                  <button
+                    type="button"
+                    className="bot-row__main"
+                    onClick={() => props.onSelect(bot.id)}
+                    aria-current={selected ? 'page' : undefined}
+                    aria-label={`${bot.name}. ${preview}. ${relativeTime(bot.lastActivityAt, props.now)}${
+                      pending > 0 ? `. ${approvalLabel}` : ''
+                    }${bot.unread > 0 ? `, ${bot.unread} unread` : ''}${readOnly ? '. Read-only on your current plan' : ''}`}
+                  >
+                    <Avatar
+                      name={bot.name}
+                      initials={bot.initials}
+                      tint={bot.tint}
+                      size="sm"
+                      live={bot.unread > 0}
+                    />
+                    <span className="bot-row__text">
+                      <span className="bot-row__name">
+                        {bot.name}
+                        {readOnly ? <span className="bot-row__readonly">Read-only</span> : null}
+                      </span>
+                      <span className="bot-row__line">{preview}</span>
+                    </span>
+                    <span className="bot-row__meta">
+                      <span className="bot-row__time">{relativeTime(bot.lastActivityAt, props.now)}</span>
+                      {dot === null ? null : (
+                        <span
+                          className={`dot dot--${dot}`}
+                          role="img"
+                          aria-label={dot === 'needs' ? 'Waiting for approval' : dot === 'running' ? 'Running' : 'Unread'}
                         />
-                        <span className="bot-row__text">
-                          <span className="bot-row__name">
-                            {bot.name}
-                            {readOnly ? (
-                              <span
-                                className="bot-row__lock"
-                                title="Read-only on the Free allowance. History stays available."
-                              >
-                                <Icon name="lock" size={12} />
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="bot-row__line">{bot.lastActivity}</span>
-                        </span>
-                        <span className="bot-row__meta">
-                          <span className="bot-row__time">{relativeTime(bot.lastActivityAt, props.now)}</span>
-                          {pending > 0 ? (
-                            <span className="bot-row__badge" aria-label={approvalLabel}>
-                              {pending}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn--tiny bot-row__more"
-                        aria-label={`More actions for ${bot.name}`}
-                        aria-expanded={props.menuBotId === bot.id}
-                        onClick={() => props.onOpenMenu(bot.id)}
-                      >
-                        <Icon name="more" size={15} />
-                      </button>
-                    </div>
-
-                    {props.menuBotId === bot.id ? (
-                      <div className="row-menu" role="menu" aria-label={`${bot.name} actions`} data-keep-overlay="true">
-                        <button type="button" role="menuitem" className="row-menu__item" onClick={() => props.onEditBot(bot)}>
-                          <Icon name="pencil" size={14} />
-                          Edit bot
-                        </button>
-                        <button type="button" role="menuitem" className="row-menu__item" onClick={() => props.onDeleteBot(bot)}>
-                          <Icon name="trash" size={14} />
-                          Delete bot
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ))}
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn--tiny bot-row__more"
+                    aria-label={`More actions for ${bot.name}`}
+                    aria-expanded={props.menuBotId === bot.id}
+                    onClick={() => props.onOpenMenu(bot.id)}
+                  >
+                    <Icon name="more" size={15} />
+                  </button>
+                </div>
+                {props.menuBotId === bot.id ? (
+                  <div className="menu row-menu" role="menu" aria-label={`${bot.name} actions`} data-keep-overlay="true">
+                    <button type="button" role="menuitem" className="menu__item" onClick={() => props.onEditBot(bot)}>
+                      <Icon name="pencil" size={14} />
+                      Edit bot
+                    </button>
+                    <button type="button" role="menuitem" className="menu__item" onClick={() => props.onDeleteBot(bot)}>
+                      <Icon name="trash" size={14} />
+                      Delete bot
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
       </div>
 
       <div className="rail__foot">
@@ -237,7 +214,7 @@ export function BotList(props: Props) {
           </button>
 
           {props.profileOpen ? (
-            <div className="profile-pop" role="dialog" aria-label="Account">
+            <div className="menu profile-pop" role="dialog" aria-label="Account">
               <div className="profile-pop__head">
                 <Avatar name={props.account.name} initials={props.account.initials} />
                 <div>
@@ -255,11 +232,15 @@ export function BotList(props: Props) {
                   : `This computer and ${props.account.computers - 1} other`}
               </p>
               <div className="profile-pop__actions">
-                <button type="button" className="row-menu__item" onClick={props.onManagePlan}>
+                <button type="button" className="menu__item" onClick={props.onManagePlan}>
                   <Icon name="external" size={14} />
-                  Manage plan
+                  Plan and billing
                 </button>
-                <button type="button" className="row-menu__item" onClick={props.onManageComputers}>
+                <button type="button" className="menu__item" onClick={props.onOpenSettings}>
+                  <Icon name="settings" size={14} />
+                  Settings
+                </button>
+                <button type="button" className="menu__item" onClick={props.onManageComputers}>
                   <Icon name="monitor" size={14} />
                   Manage computers
                 </button>
@@ -277,7 +258,7 @@ export function BotList(props: Props) {
                   </div>
                 </div>
               ) : (
-                <button type="button" className="row-menu__item" onClick={() => setConfirmingSignOut(true)}>
+                <button type="button" className="menu__item" onClick={() => setConfirmingSignOut(true)}>
                   <Icon name="lock" size={14} />
                   Sign out
                 </button>

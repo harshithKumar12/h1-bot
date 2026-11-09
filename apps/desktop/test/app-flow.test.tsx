@@ -20,11 +20,11 @@ describe('sign-in handoff (D11)', () => {
     const deps = await makeDeps({ openExternal })
     render(<App deps={deps} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with H1bot/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue in browser/ }))
 
     expect(openExternal).toHaveBeenCalledWith('https://h1bot.app/account')
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for your browser.')
-    expect(screen.getByRole('button', { name: /Waiting for browser/ })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'Waiting for the browser' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     expect(screen.queryByRole('complementary', { name: 'Bots' })).not.toBeInTheDocument()
   })
@@ -37,7 +37,7 @@ describe('sign-in handoff (D11)', () => {
     })
     render(<App deps={deps} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with H1bot/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue in browser/ }))
 
     expect(screen.getByRole('status')).toHaveTextContent('The browser did not open.')
   })
@@ -47,10 +47,10 @@ describe('sign-in handoff (D11)', () => {
     vi.useFakeTimers()
     render(<App deps={deps} />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with H1bot/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue in browser/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    expect(screen.getByRole('button', { name: /Sign in with H1bot/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeEnabled()
     act(() => {
       vi.advanceTimersByTime(5000)
     })

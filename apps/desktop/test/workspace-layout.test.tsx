@@ -1,16 +1,27 @@
 import { fireEvent, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { makeDeps, renderWorkspace } from './helpers'
 
+function openPanel(): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: 'Show work panel' }))
+  return screen.getByRole('complementary', { name: 'Work panel' })
+}
+
+beforeEach(() => {
+  // The work panel remembers its last tab; keep each test on the default.
+  window.localStorage.clear()
+})
+
 describe('workspace layout (D1)', () => {
-  it('renders the three panes with no top bar', async () => {
+  it('renders the rail and thread with no top bar and no open work panel', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
     expect(document.querySelector('[data-region="topbar"]')).not.toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: 'Bots' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Conversation with Ledger' })).toBeInTheDocument()
-    expect(screen.getByRole('complementary', { name: 'Bot tools' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Conversation with Build bot' })).toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Work panel' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show work panel' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('falls back to a labelled thread region when there are no bots', async () => {
@@ -28,13 +39,13 @@ describe('bot list (D2)', () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const ledger = screen.getByRole('button', { name: /^Ledger\./ })
-    expect(ledger).toHaveAccessibleName(/Wants to run npm install/)
-    expect(ledger).toHaveAccessibleName(/4m ago/)
-    expect(ledger).toHaveAccessibleName(/1 unread/)
+    const build = screen.getByRole('button', { name: /^Build bot\./ })
+    expect(build).toHaveAccessibleName(/Needs approval/)
+    expect(build).toHaveAccessibleName(/4m ago/)
+    expect(build).toHaveAccessibleName(/1 unread/)
 
     // State travels with an accessible label, not colour alone.
-    expect(screen.getByRole('img', { name: 'Ledger, has unread activity' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Build bot, has unread activity' })).toBeInTheDocument()
   })
 
   it('filters bots by name, activity and workspace path', async () => {
@@ -44,29 +55,26 @@ describe('bot list (D2)', () => {
     const search = screen.getByRole('searchbox', { name: 'Search bots' })
     fireEvent.change(search, { target: { value: 'pricing' } })
 
-    expect(screen.queryByRole('button', { name: /^Ledger\./ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Scout\./ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Build bot\./ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Research bot\./ })).toBeInTheDocument()
 
     fireEvent.change(search, { target: { value: 'nothing-matches' } })
     expect(screen.getByText('No bots match your search.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
-    expect(screen.getByRole('button', { name: /^Ledger\./ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Build bot\./ })).toBeInTheDocument()
   })
 
-  it('groups bots as Needs you, Running and Idle', async () => {
+  it('sorts bots by latest activity instead of grouping them', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
     const botsPane = screen.getByRole('complementary', { name: 'Bots' })
-    const needs = within(botsPane).getByRole('region', { name: /Needs you/ })
-    const running = within(botsPane).getByRole('region', { name: /Running/ })
-    const idle = within(botsPane).getByRole('region', { name: /Idle/ })
+    const rows = within(botsPane)
+      .getAllByRole('button', { name: / bot\./ })
+      .map((row) => row.getAttribute('aria-label')?.split('.')[0])
 
-    expect(within(needs).getByRole('button', { name: /^Ledger\./ })).toBeInTheDocument()
-    expect(within(running).getByRole('button', { name: /^Scout\./ })).toBeInTheDocument()
-    expect(within(idle).getByRole('button', { name: /^Atlas\./ })).toBeInTheDocument()
-    expect(within(idle).getByRole('button', { name: /^Iris\./ })).toBeInTheDocument()
+    expect(rows).toEqual(['Research bot', 'Build bot', 'Report bot', 'Notes bot'])
   })
 
   it('clears unread when a bot is selected', async () => {
@@ -74,18 +82,17 @@ describe('bot list (D2)', () => {
     renderWorkspace(deps)
 
     const botsPane = screen.getByRole('complementary', { name: 'Bots' })
-    fireEvent.click(screen.getByRole('button', { name: /^Ledger\./ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Build bot\./ }))
 
-    expect(within(botsPane).queryByRole('img', { name: 'Ledger, has unread activity' })).not.toBeInTheDocument()
-    expect(within(botsPane).getByRole('img', { name: 'Ledger' })).toBeInTheDocument()
+    expect(within(botsPane).queryByRole('img', { name: 'Build bot, has unread activity' })).not.toBeInTheDocument()
+    expect(within(botsPane).getByRole('img', { name: 'Build bot' })).toBeInTheDocument()
   })
 
   it('shows the approval count on the bot row', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const botsPane = screen.getByRole('complementary', { name: 'Bots' })
-    expect(within(botsPane).getByLabelText('1 approval needed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Build bot\./ })).toHaveAccessibleName(/1 approval needed/)
   })
 })
 
@@ -94,20 +101,20 @@ describe('thread (D3)', () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    fireEvent.click(screen.getByRole('button', { name: /^Iris\./ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Notes bot\./ }))
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Iris' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Notes bot' })
     expect(within(thread).getByText("Summarise last week's builds.")).toBeInTheDocument()
     expect(within(thread).getByText('build-log.txt')).toBeInTheDocument()
     expect(within(thread).getByLabelText('Attachments')).toBeInTheDocument()
-    expect(within(thread).getByRole('textbox', { name: 'Message Iris' })).toBeInTheDocument()
+    expect(within(thread).getByRole('textbox', { name: 'Message Notes bot' })).toBeInTheDocument()
   })
 
-  it('shows the task strip for the selected bot inside the thread', async () => {
+  it('shows the task card for the selected bot inside the thread', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
     expect(await within(thread).findByText('1 of 4 steps')).toBeInTheDocument()
     expect(within(thread).getAllByText('Waiting for approval').length).toBeGreaterThan(0)
     expect(within(thread).getByText('Review package.json')).toBeInTheDocument()
@@ -121,7 +128,7 @@ describe('thread (D3)', () => {
     const dialog = screen.getByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Newcomer' } })
     fireEvent.change(within(dialog).getByLabelText('Workspace folder'), {
-      target: { value: 'C:\\Users\\ada\\Projects\\newcomer' },
+      target: { value: 'C:\\Users\\preview\\Projects\\newcomer' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create bot' }))
 
@@ -131,78 +138,78 @@ describe('thread (D3)', () => {
   })
 })
 
-describe('bot tools pane (D4)', () => {
-  it('starts on Browser with an honest empty state', async () => {
+describe('work panel (D4)', () => {
+  it('opens on Automation with schedule cards and honest sections', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    expect(within(side).getByRole('tab', { name: 'Browser' })).toHaveAttribute('aria-selected', 'true')
-    expect(within(side).getByText('No browser session yet')).toBeInTheDocument()
+    const panel = openPanel()
+    expect(within(panel).getByRole('tab', { name: 'Automation' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(panel).getByText('Morning build sweep')).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: 'Scheduled' })).toBeInTheDocument()
+    expect(within(panel).getByText('The local runtime does not report triggers yet.')).toBeInTheDocument()
   })
 
   it('renders real tool output in the Terminal tab', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    fireEvent.click(within(side).getByRole('tab', { name: 'Terminal' }))
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Terminal' }))
 
-    expect(within(side).getByText(/Read package\.json/)).toBeInTheDocument()
-    expect(within(side).getByText(/0\.4s/)).toBeInTheDocument()
-    expect(within(side).getByText(/"react": "19.3.1"/)).toBeInTheDocument()
+    expect(within(panel).getByText(/Read package\.json/)).toBeInTheDocument()
+    expect(within(panel).getByText(/0\.4s/)).toBeInTheDocument()
+    expect(within(panel).getByText(/"react": "19.3.1"/)).toBeInTheDocument()
   })
 
-  it('explains the missing Files and Integrations routes instead of inventing data', async () => {
+  it('explains the missing Browser and Review routes instead of inventing data', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    fireEvent.click(within(side).getByRole('tab', { name: 'Files' }))
-    expect(within(side).getByText('Workspace files are not available yet')).toBeInTheDocument()
-    expect(within(side).getByText('C:\\Users\\ada\\Projects\\acme-site')).toBeInTheDocument()
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Browser' }))
+    expect(within(panel).getByText('No browser session yet')).toBeInTheDocument()
 
-    fireEvent.click(within(side).getByRole('tab', { name: 'Integrations' }))
-    expect(within(side).getByText('No integrations configured')).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Review' }))
+    expect(within(panel).getByText('No changes to review')).toBeInTheDocument()
+    expect(within(panel).getByText(/does not report diffs yet/)).toBeInTheDocument()
   })
 
   it('lists scheduled and paused routines and toggles them', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    fireEvent.click(within(side).getByRole('tab', { name: 'Routines' }))
+    const panel = openPanel()
 
-    expect(within(side).getByText('Morning inbox sweep')).toBeInTheDocument()
-    expect(within(side).getByRole('heading', { name: 'Scheduled' })).toBeInTheDocument()
+    expect(within(panel).getByText('Morning build sweep')).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: 'Scheduled' })).toBeInTheDocument()
 
-    fireEvent.click(within(side).getByRole('button', { name: 'Pause Morning inbox sweep' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Pause Morning build sweep' }))
 
     expect(await screen.findByText('Routine paused')).toBeInTheDocument()
-    expect(within(side).getByRole('button', { name: 'Resume Morning inbox sweep' })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Resume Morning build sweep' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /^Atlas\./ }))
-    expect(within(side).getByRole('button', { name: 'Resume Weekly report audit' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Report bot\./ }))
+    expect(within(panel).getByRole('button', { name: 'Resume Weekly report audit' })).toBeInTheDocument()
   })
 
-  it('explains that routines need a paid plan', async () => {
+  it('explains that automation needs a paid plan', async () => {
     const deps = await makeDeps({ entitlement: { features: { automation: false, integrations: false } } })
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    fireEvent.click(within(side).getByRole('tab', { name: 'Routines' }))
+    const panel = openPanel()
 
-    expect(within(side).getByText(/Routines need a paid plan/)).toBeInTheDocument()
-    expect(within(side).getByRole('button', { name: /Manage plan/ })).toBeInTheDocument()
+    expect(within(panel).getByText(/Automation needs a paid plan/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: /Manage plan/ })).toBeInTheDocument()
   })
 
   it('moves between tabs with the arrow keys', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const side = screen.getByRole('complementary', { name: 'Bot tools' })
-    fireEvent.keyDown(within(side).getByRole('tablist'), { key: 'ArrowRight' })
+    const panel = openPanel()
+    fireEvent.keyDown(within(panel).getByRole('tablist'), { key: 'ArrowRight' })
 
-    expect(within(side).getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(panel).getByRole('tab', { name: 'Browser' })).toHaveAttribute('aria-selected', 'true')
   })
 })

@@ -149,12 +149,11 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
 
   return (
     <WindowShell>
-      {(controls) => {
+      {() => {
         if (screen === 'signin') {
           return (
             <SignInPage
               state={signInState}
-              controls={controls}
               copied={copied}
               notice={notice}
               onContinue={startSignIn}
@@ -181,7 +180,6 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
             <DeviceAuthorizationPage
               code={shownCode}
               state={deviceState}
-              controls={controls}
               copied={copied}
               onCopyCode={() => {
                 if (shownCode !== null) {
@@ -210,7 +208,6 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
             deps={deps}
             entitlement={deps.entitlement}
             connectivity={deps.connectivity}
-            windowControls={controls}
             onSignOut={signOut}
           />
         )
