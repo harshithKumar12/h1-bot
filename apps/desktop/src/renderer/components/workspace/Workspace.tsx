@@ -746,10 +746,13 @@ export function Workspace({
           entitlement={entitlement}
           tab={panelTab}
           activityDot={hasToolActivity}
+          backend={deps.backend}
+          taskId={task?.id}
           onTabChange={setPanelTab}
           onToggleRoutine={toggleRoutine}
           onManagePlan={managePlan}
           onCreateRoutine={createRoutine}
+          onNotify={pushToast}
           onClose={() => setPanelOpen(false)}
         />
       ) : null}

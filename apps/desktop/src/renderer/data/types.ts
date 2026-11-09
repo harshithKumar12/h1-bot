@@ -145,6 +145,59 @@ export interface DesktopSnapshot {
 }
 
 /**
+ * Work-panel views. They are declared here rather than imported from the
+ * bridge so `data/types.ts` never imports `bridge/live.ts` (which imports this
+ * file). The shapes stay structurally compatible with the bridge's view types.
+ */
+export interface CheckpointSummary {
+  readonly id: string
+  readonly label?: string
+  readonly stepId?: string
+  readonly createdAt: number
+  readonly hasSnapshot: boolean
+  readonly files?: number
+  readonly bytes?: number
+}
+
+export type CheckpointFileStatus = 'added' | 'modified' | 'removed'
+
+export interface CheckpointFileChange {
+  readonly path: string
+  readonly status: CheckpointFileStatus
+  readonly beforeBytes: number | null
+  readonly afterBytes: number | null
+}
+
+export interface CheckpointDiff {
+  readonly checkpointId: string
+  readonly files: readonly CheckpointFileChange[]
+  readonly truncated: boolean
+}
+
+export interface CheckpointRevert {
+  readonly restored: readonly string[]
+  readonly removed: readonly string[]
+}
+
+export interface TriggerSummary {
+  readonly id: string
+  readonly kind: string
+  readonly enabled: boolean
+}
+
+export interface WorkflowSummary {
+  readonly id: string
+  readonly name: string
+  readonly enabled: boolean
+}
+
+export interface McpServerSummary {
+  readonly id: string
+  readonly tools: readonly { readonly name: string }[]
+  readonly info?: { readonly name: string }
+}
+
+/**
  * Optional live backend. `mock-workspace.ts` leaves it undefined; the local
  * server bridge supplies it so bot CRUD and threads persist. All new work is
  * gated by the entitlement checks before it reaches the runtime (A7).
@@ -162,6 +215,18 @@ export interface DesktopBackend {
   exportDiagnostics(): Promise<Record<string, unknown>>
   /** Live runtime events, already filtered down to what the workspace needs. */
   subscribe(listener: (event: { readonly botId: string; readonly taskId: string }) => void): () => void
+  /** Review tab: checkpoints recorded for a task (L6 route). */
+  listCheckpoints?(taskId: string): Promise<CheckpointSummary[]>
+  /** Review tab: the file changes one checkpoint recorded. */
+  checkpointDiff?(taskId: string, checkpointId: string): Promise<CheckpointDiff>
+  /** Review tab: restore a checkpoint; callers confirm before this runs. */
+  revertCheckpoint?(taskId: string, checkpointId: string): Promise<CheckpointRevert>
+  /** Automation tab: trigger rows (L6 route). */
+  listTriggers?(): Promise<TriggerSummary[]>
+  /** Automation tab: workflow definitions (L6 route). */
+  listWorkflows?(): Promise<WorkflowSummary[]>
+  /** Automation tab: connected MCP servers (L6 route). */
+  listMcpServers?(): Promise<McpServerSummary[]>
 }
 
 export interface DesktopDeps {
