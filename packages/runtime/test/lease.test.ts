@@ -71,7 +71,7 @@ describe('R12 lease ownership', () => {
     // the 250 ms step, so A reached `done` before B ever took the lease. With
     // a barrier the ordering is guaranteed: A cannot finish until B owns the
     // lease.
-    let releaseStep: () => void = () => undefined
+    let releaseStep!: () => void
     const stepHeld = new Promise<void>((resolve) => {
       releaseStep = resolve
     })
