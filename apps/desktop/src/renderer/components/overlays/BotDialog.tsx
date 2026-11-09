@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { PermissionLevel } from '@h1bot/contracts'
-import { PERMISSION_LABELS, modelLabel, type BotRecord } from '../../data/types'
+import { PERMISSION_LABELS, DEFAULT_MODEL, modelLabel, type BotRecord } from '../../data/types'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 
@@ -72,7 +72,7 @@ export function BotDialog({
       footer={
         <>
           {onDelete === undefined ? null : (
-            <button type="button" className="btn btn--danger-ghost" onClick={onDelete}>
+            <button type="button" className="btn btn--danger-quiet" onClick={onDelete}>
               <Icon name="trash" size={15} />
               Delete bot
             </button>
@@ -81,7 +81,7 @@ export function BotDialog({
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn btn--white" onClick={submit} disabled={blocked}>
+          <button type="button" className="btn btn--primary" onClick={submit} disabled={blocked}>
             {mode === 'create' ? 'Create bot' : 'Save changes'}
           </button>
         </>
@@ -120,7 +120,7 @@ export function BotDialog({
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Ledger"
+            placeholder="Bot name"
             autoFocus
           />
         </label>
@@ -161,8 +161,8 @@ export function BotDialog({
           <span className="field__label">Model</span>
           <p className="field__readonly">
             <Icon name="key" size={14} />
-            {modelLabel(bot?.model ?? { provider: 'deepseek', model: 'deepseek-v4.1-flash' })}
-            <span className="field__hint">Change the key in Settings.</span>
+            {modelLabel(bot?.model ?? DEFAULT_MODEL)}
+            <span className="field__hint">Change the endpoint in Settings.</span>
           </p>
         </div>
 

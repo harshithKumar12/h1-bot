@@ -1,7 +1,5 @@
 import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
-import { TrafficLights } from '../ui/TrafficLights'
-import type { WindowControls } from '../window/WindowShell'
 
 export type SignInState =
   | 'idle'
@@ -15,8 +13,6 @@ export type SignInState =
   | 'trial_unavailable'
   | 'offline'
 
-type StepStatus = 'pending' | 'active' | 'done'
-
 export interface Props {
   readonly state: SignInState
   readonly onContinue: () => void
@@ -29,142 +25,81 @@ export interface Props {
   readonly onPairWithCode: () => void
   readonly copied: boolean
   readonly notice?: string | null
-  readonly controls?: WindowControls
+}
+
+const TITLE: Readonly<Record<SignInState, string>> = {
+  idle: '',
+  waiting_for_browser: 'Waiting for the browser',
+  email_unverified: 'Check your inbox',
+  pairing: 'Waiting for the browser',
+  success: 'This computer is paired',
+  browser_failed: 'The browser did not open',
+  timed_out: 'Sign-in timed out',
+  device_limit: 'Too many computers',
+  trial_unavailable: 'Trial already used',
+  offline: 'You are offline',
 }
 
 const STATUS: Readonly<Record<SignInState, string>> = {
-  idle: 'Ready when you are. Sign-in happens in your browser.',
-  waiting_for_browser: 'Waiting for your browser. This window updates by itself.',
-  email_unverified: 'Check your inbox and select the link we sent. This page updates by itself.',
-  pairing: 'Pairing this computer...',
-  success: "You're in",
-  browser_failed: "We couldn't open your browser. Copy the link and paste it into one.",
-  timed_out: 'That took too long. Start again.',
+  idle: 'Sign-in happens in your browser. This window waits here.',
+  waiting_for_browser: 'Waiting for your browser. Finish signing in there, then come back.',
+  email_unverified: 'Check your inbox and open the link we sent.',
+  pairing: 'Pairing this computer…',
+  success: 'This computer is paired.',
+  browser_failed: 'The browser did not open. Open the page again, or enter a code.',
+  timed_out: 'That took too long. Start again when you are ready.',
   device_limit: 'This account already has the maximum number of computers. Remove one, then try again.',
   trial_unavailable: 'A trial was already used on this account. Choose a plan to continue.',
-  offline: "You're offline. Connect to the internet to sign in for the first time.",
+  offline: 'You are offline. Connect to the internet to sign in for the first time.',
 }
 
-function stepsFor(state: SignInState): readonly [StepStatus, StepStatus, StepStatus] {
-  switch (state) {
-    case 'idle':
-    case 'browser_failed':
-    case 'timed_out':
-    case 'device_limit':
-    case 'trial_unavailable':
-    case 'offline':
-      return ['pending', 'pending', 'pending']
-    case 'waiting_for_browser':
-      return ['active', 'pending', 'pending']
-    case 'email_unverified':
-      return ['done', 'active', 'pending']
-    case 'pairing':
-      return ['done', 'done', 'active']
-    case 'success':
-      return ['done', 'done', 'done']
-  }
-}
+const STRIP = ['Local-first', 'Bring your own key', 'Resumes after a crash', 'Asks before it acts'] as const
 
-const STEP_LABELS = [
-  'Sign in or create an account in your browser.',
-  'Verify your email.',
-  'This computer is paired with your account.',
-] as const
-
-function Steps({ state }: { state: SignInState }) {
-  const statuses = stepsFor(state)
-  return (
-    <ol className="steps" aria-label="Sign-in progress">
-      {STEP_LABELS.map((label, index) => {
-        const status = statuses[index] ?? 'pending'
-        return (
-          <li key={label} className={`step step--${status}`}>
-            <span className="step__marker" aria-hidden="true">
-              {status === 'done' ? (
-                <Icon name="check" size={13} />
-              ) : status === 'active' ? (
-                <span className="step__pulse" />
-              ) : (
-                <span className="step__number">{index + 1}</span>
-              )}
-            </span>
-            <span className="step__label">
-              {label}
-              <span className="visually-hidden">
-                {status === 'done' ? ' (done)' : status === 'active' ? ' (in progress)' : ' (pending)'}
-              </span>
-            </span>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
+/**
+ * Signed-out screen (design-desktop §7). A full hero, one action that opens the
+ * website in the system browser, and a text link for code entry. Once a handoff
+ * is in flight the hero gains one glass card with the state and its recovery
+ * actions. No panes, no sample workspace.
+ */
 export function SignInPage(props: Props) {
   const { state } = props
-  const busy = state === 'waiting_for_browser' || state === 'pairing' || state === 'success'
-  const disabled = busy || state === 'offline'
-  const buttonLabel =
-    state === 'waiting_for_browser'
-      ? 'Waiting for browser'
-      : state === 'pairing'
-        ? 'Pairing this computer'
-        : state === 'success'
-          ? "You're in"
-          : 'Continue in browser'
+  const active = state !== 'idle'
+  const waiting = state === 'waiting_for_browser' || state === 'pairing'
+  const canContinue = !waiting && state !== 'success' && state !== 'offline'
 
   return (
-    <div className="signin">
-      <div className="scene" aria-hidden="true">
-        <span className="scene__figure" />
-      </div>
-      <div className="flutes-blur" aria-hidden="true" />
-      <div className="flutes-light" aria-hidden="true" />
+    <div className={`signin${active ? ' signin--active' : ''}`}>
+      <header className="signin__head">
+        <Logo />
+      </header>
 
-      <div className="signin__content">
-        <header className="signin__head">
-          <Logo />
-          <span className="signin__badge">10-day free trial</span>
-          <span className="signin__head-spacer" />
-          {props.controls === undefined ? null : <TrafficLights controls={props.controls} floating />}
-        </header>
+      <div className="signin__body">
+        <div className="signin__intro">
+          <h1 className="signin__title">Your agents. Your keys. Your machine.</h1>
+          <p className="signin__lede">
+            H1bot runs on this computer, keeps your key local, and asks before it acts.
+          </p>
 
-        <div className="signin__grid">
-          <div className="signin__lede">
-            <h1 className="signin__headline">
-              Sign in to keep
-              <br />
-              your agents working.
-            </h1>
-            <p className="signin__paragraph">
-              Sign in opens your browser. When you come back, this computer is paired and your agents are ready.
-            </p>
-            <p className="signin__note">10-day free trial. Your model key stays on this computer.</p>
-          </div>
-
-          <section className="signin__panel glass glass--text" aria-labelledby="signin-title">
-            <h2 id="signin-title" className="signin__panel-title">
-              Sign in to H1Bot
-            </h2>
-
-            <button
-              type="button"
-              className="btn btn--white btn--wide"
-              onClick={props.onContinue}
-              disabled={disabled}
-              aria-describedby="signin-status"
-            >
-              {busy ? <span className="spinner" aria-hidden="true" /> : null}
-              {buttonLabel}
-              {state === 'idle' || state === 'browser_failed' || state === 'timed_out' ? (
+          {active ? null : (
+            <div className="signin__actions">
+              <button type="button" className="btn btn--primary" onClick={props.onContinue}>
+                Continue in browser
                 <Icon name="external" size={15} />
-              ) : null}
-            </button>
+              </button>
+              <button type="button" className="link-btn" onClick={props.onPairWithCode}>
+                Enter a code
+              </button>
+            </div>
+          )}
+        </div>
 
-            <Steps state={state} />
-
-            <p id="signin-status" className="signin__status" role="status">
+        {active ? (
+          <section className="signin__panel" aria-labelledby="signin-title">
+            <h2 id="signin-title" className="signin__panel-title">
+              {TITLE[state]}
+            </h2>
+            <p className="signin__status" role="status">
+              {waiting ? <span className="spinner" aria-hidden="true" /> : null}
               {STATUS[state]}
             </p>
 
@@ -183,55 +118,54 @@ export function SignInPage(props: Props) {
                 <button type="button" className="link-btn" onClick={props.onCopyLink}>
                   {props.copied ? 'Link copied' : 'Copy sign-in link'}
                 </button>
-                <button type="button" className="link-btn" onClick={props.onCancel}>
-                  Cancel
-                </button>
               </div>
             ) : null}
 
             {state === 'email_unverified' ? (
-              <div className="signin__links">
-                <button type="button" className="link-btn" onClick={props.onResendEmail}>
-                  Resend email
-                </button>
-              </div>
+              <button type="button" className="link-btn" onClick={props.onResendEmail}>
+                Resend email
+              </button>
             ) : null}
 
             {state === 'device_limit' ? (
-              <div className="signin__links">
-                <button type="button" className="link-btn" onClick={props.onManageComputers}>
-                  Manage computers
-                </button>
-              </div>
+              <button type="button" className="link-btn" onClick={props.onManageComputers}>
+                Manage computers
+              </button>
             ) : null}
 
             {state === 'trial_unavailable' ? (
-              <div className="signin__links">
-                <button type="button" className="link-btn" onClick={props.onManagePlan}>
-                  Manage plan
-                </button>
-              </div>
+              <button type="button" className="link-btn" onClick={props.onManagePlan}>
+                Manage plan
+              </button>
             ) : null}
 
             {state === 'browser_failed' ? (
-              <div className="signin__links">
-                <button type="button" className="link-btn" onClick={props.onCopyLink}>
-                  {props.copied ? 'Link copied' : 'Copy sign-in link'}
-                </button>
-              </div>
+              <button type="button" className="link-btn" onClick={props.onCopyLink}>
+                {props.copied ? 'Link copied' : 'Copy sign-in link'}
+              </button>
             ) : null}
 
-            {state === 'offline' ? null : (
-              <div className="signin__foot">
-                <span>Have a pairing code?</span>
-                <button type="button" className="link-btn" onClick={props.onPairWithCode}>
-                  Pair with a code
+            <div className="signin__panel-actions">
+              {canContinue ? (
+                <button type="button" className="btn btn--primary" onClick={props.onContinue}>
+                  Continue in browser
                 </button>
-              </div>
-            )}
+              ) : null}
+              {waiting || state === 'email_unverified' || state === 'browser_failed' ? (
+                <button type="button" className="btn btn--ghost" onClick={props.onCancel}>
+                  Cancel
+                </button>
+              ) : null}
+            </div>
           </section>
-        </div>
+        ) : null}
       </div>
+
+      <ul className="signin__strip" aria-label="What H1bot does">
+        {STRIP.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
     </div>
   )
 }

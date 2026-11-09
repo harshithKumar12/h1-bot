@@ -190,6 +190,59 @@ from this backlog to make room for it.
 
 ---
 
+## Read-only workspace file tree for the desktop Files tab
+
+- **Requested by:** S3
+- **Date:** 2026-11-08
+- **Contract:** new local-API operation, e.g. `GET /workspace/files?botId=…&path=…`
+  returning directories and files (name, relative path, kind, size, modified-at),
+  roots limited to the bot's `workspaceDir`.
+- **Change:** add the operation and its response type so the renderer can list a bot's
+  workspace. Read-only, no content fetch is needed yet.
+- **Why:** the desktop's right pane has a Files tab that should show what the bot can
+  see. Without the route the tab can only explain that the runtime does not report
+  files, which makes the pane look unfinished.
+- **Current workaround:** `apps/desktop/src/renderer/components/workspace/SidePanel.tsx`
+  renders an honest empty state ("Workspace files are not available yet") plus the
+  workspace path. No guessed tree and no client-side `fs` access.
+- **Breaking?** No. Additive operation; S7 owns the implementation. The path guard must
+  stay server-side (no renderer filesystem access).
+
+## MCP server list for the desktop Integrations tab
+
+- **Requested by:** S3
+- **Date:** 2026-11-08
+- **Contract:** new local-API operation, e.g. `GET /mcp/servers` returning
+  `{ id, name, transport, status, tools }` for configured MCP servers, plus the existing
+  plan gate on the server.
+- **Change:** expose the configured server list (and connection state) for read-only
+  display.
+- **Why:** the desktop's Integrations tab is meant to show connected servers. The
+  runtime currently reports only the count of plugins, so the tab has nothing real to
+  render.
+- **Current workaround:** `SidePanel.tsx` renders "No integrations configured" (or the
+  paid-plan lock) and explains that the runtime does not report servers yet. The
+  `Plugins` dialog still shows the real plugin count.
+- **Breaking?** No. Additive operation; S7 owns the implementation.
+
+## Device-pairing status for the browser hand-off
+
+- **Requested by:** S3
+- **Date:** 2026-11-08
+- **Contract:** a read operation for a pairing code's state, e.g.
+  `GET /devices/pairing-codes/{code}` returning `pending | approved | expired | used`,
+  or an SSE/event notification on the local service.
+- **Change:** let the desktop observe approval instead of asking the user to confirm it.
+- **Why:** after sign-in the desktop opens the account page in the browser, but it cannot
+  see whether the browser finished pairing. `POST /devices/pairing-codes` only mints the
+  code, so `DeviceAuthorizationPage` has to offer a manual "I approved it" button. That
+  is a workaround for a missing read, not a design choice.
+- **Current workaround:** the manual confirmation button and the code's `expiresAt`
+  countdown; the desktop never claims pairing succeeded on its own.
+- **Breaking?** No. Additive read operation or event; S2/S7 own it.
+
+---
+
 ## Add `automation_templates` to `SQLITE_TABLES`
 
 - **Requested by:** L2

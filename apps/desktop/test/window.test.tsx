@@ -2,6 +2,7 @@ import { act } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../src/renderer/App'
+import { WindowShell } from '../src/renderer/components/window/WindowShell'
 import { makeDeps } from './helpers'
 
 describe('window chrome (D5)', () => {
@@ -39,19 +40,24 @@ describe('window chrome (D5)', () => {
       vi.advanceTimersByTime(400)
     })
 
-    expect(screen.getByRole('heading', { name: 'H1Bot is closed' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'H1bot is closed' })).toBeInTheDocument()
     expect(screen.getByText('Your bots and task history stay on this computer.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reopen window' }))
-    expect(screen.getByRole('heading', { name: /Sign in to keep/ })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Your agents. Your keys. Your machine.' }),
+    ).toBeInTheDocument()
   })
 
   it('replays the open and close animation from the dev preview control', async () => {
-    const deps = await makeDeps()
     vi.useFakeTimers()
-    render(<App deps={deps} />)
+    render(
+      <WindowShell devTools>
+        {() => <p>content</p>}
+      </WindowShell>,
+    )
 
-    const windowEl = screen.getByLabelText('H1Bot window')
+    const windowEl = screen.getByLabelText('H1bot window')
     act(() => {
       vi.advanceTimersByTime(500)
     })
@@ -69,7 +75,17 @@ describe('window chrome (D5)', () => {
     act(() => {
       vi.advanceTimersByTime(400)
     })
-    expect(screen.getByRole('heading', { name: 'H1Bot is closed' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'H1bot is closed' })).toBeInTheDocument()
+  })
+
+  it('hides the motion preview unless dev tools are enabled', () => {
+    render(
+      <WindowShell>
+        {() => <p>content</p>}
+      </WindowShell>,
+    )
+
+    expect(screen.queryByLabelText('Developer window-motion preview')).not.toBeInTheDocument()
   })
 
   it('cuts straight to the closed state under reduced motion', async () => {
@@ -89,6 +105,6 @@ describe('window chrome (D5)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close window' }))
 
     // No timer advance: the reduced-motion path closes synchronously.
-    expect(screen.getByRole('heading', { name: 'H1Bot is closed' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'H1bot is closed' })).toBeInTheDocument()
   })
 })

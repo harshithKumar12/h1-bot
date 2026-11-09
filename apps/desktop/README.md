@@ -7,22 +7,31 @@
 Desktop application. Reuses the vendored Electron desktop from packages/opencode-core (framework preserved); S3 owns renderer UI, S9 owns packaging. UI talks to the runtime only through RuntimePort.
 
 ## Status
-S3 renderer UI is implemented against ports and mocks:
+S3 renderer UI is implemented against ports; the desktop theme is specified in
+[`docs/design-desktop.md`](../../docs/design-desktop.md):
 
-- Three-pane workspace (bots, thread, live view/routines), Mac-style window shell and motion.
-- Sign-in, device authorization, workspace, plan/trial/expiry and offline/lease states.
-- Bot management (create, edit, delete, limits), new-task dialog, standing instructions.
-- Composer with attachments, approval prompts, command palette, settings (keys through `SecretsPort`).
+- Three-pane workspace (bots rail, thread with task strip, bot tools pane) with
+  Mac-style window chrome and motion.
+- Sign-in, device authorization, workspace, plan/trial/expiry and offline/lease
+  states, plus a blocking startup error page.
+- Bot management (create, edit, delete, limits), new-task dialog, standing
+  instructions.
+- Composer with attachments, approval prompts, command palette, settings
+  (endpoint config locally, keys through `SecretsPort`).
 - Keyboard shortcuts: `Ctrl/Cmd+K`, `Ctrl/Cmd+N`, `Ctrl/Cmd+,`, `F6`/`Shift+F6`, `Esc`.
 
-The runtime is still the in-memory mock (`InMemoryRuntime`) until S7 merges.
+Boot talks to the real local service through `src/bridge/live.ts`: the account,
+entitlement, bots, tasks, events, routines, tasks/approvals, secrets and pairing
+codes all come from the local API. There is no mock fallback — if the service is
+missing or does not answer, the window blocks with Retry and a redacted
+diagnostics export. Sample data exists only in
+`src/renderer/data/mock-workspace.ts`, loaded by tests and by the dev preview
+switch below.
+
 Packaging, signing and the update feed are S9's; see `RELEASE.md`. Placeholder
-URLs live only in `src/renderer/config/links.ts`; device
-pairing codes come from `POST /devices/pairing-codes` via
-`src/renderer/data/pairing-client.ts` (an `InMemoryPairing` mock until S7).
-Bot, thread and routine data is explicitly mocked in
-`src/renderer/data/mock-workspace.ts`; tasks, approvals and secrets use the real
-in-memory ports. Do not edit root config or `packages/contracts` (file a request in
+URLs live only in `src/renderer/config/links.ts`; device pairing codes come from
+`POST /devices/pairing-codes` via `src/renderer/data/pairing-client.ts`.
+Do not edit root config or `packages/contracts` (file a request in
 `docs/CONTRACT-REQUESTS.md` instead).
 
 ## Window animation
@@ -72,10 +81,20 @@ pairing page. S7 (with S1/S9 for the published pages) replaces that file in one 
 no other renderer module contains an `https://` literal.
 
 ## Dev preview states
-`bun run dev` and append `?preview=<name>`:
 
-`workspace`, `trial`, `trial-ended`, `free`, `offline`, `lease-expired`, `empty`,
-`device`, `signin:offline`. Any other value falls back to the signed-in workspace.
+`bun run dev` renders the real service. Append `?preview=<name>` to load the
+sample workspace instead; without a value the renderer stays live:
+
+`workspace` (or `approval`), `empty`, `trial`, `trial-ended` (or `expired`),
+`free`, `offline`, `lease-expired`, `device`, `signed-out`, and any
+`signin:<state>` (`idle`, `waiting_for_browser`, `email_unverified`, `pairing`,
+`success`, `browser_failed`, `timed_out`, `device_limit`, `trial_unavailable`,
+`offline`). An unknown value is ignored and the live service is used.
+
+The preview module is imported dynamically and only when `import.meta.env.DEV`
+is true, so production builds never contain the fixtures. The dev server also
+aliases `node:crypto` to `src/renderer/dev/node-crypto.ts` because the contracts
+mock doubles import it and the renderer runs in a browser context.
 
 ## Commands
 ```bash

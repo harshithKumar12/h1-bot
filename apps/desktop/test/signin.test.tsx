@@ -21,56 +21,61 @@ describe('sign-in states (D11)', () => {
   it('starts idle with the browser handoff explained', () => {
     renderSignIn('idle')
 
+    expect(screen.getByRole('heading', { name: 'Your agents. Your keys. Your machine.' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeEnabled()
-    expect(screen.getByRole('status')).toHaveTextContent('Ready when you are. Sign-in happens in your browser.')
-    expect(screen.getAllByText('(pending)')).toHaveLength(3)
-    expect(screen.getByText('10-day free trial')).toBeInTheDocument()
+    expect(
+      screen.getByText('H1bot runs on this computer, keeps your key local, and asks before it acts.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enter a code' })).toBeInTheDocument()
+    expect(screen.queryByText('(pending)')).not.toBeInTheDocument()
   })
 
   it('waits for the browser with recovery links', () => {
     renderSignIn('waiting_for_browser')
 
-    expect(screen.getByRole('button', { name: /Waiting for browser/ })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'Waiting for the browser' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for your browser.')
     expect(screen.getByRole('button', { name: 'Open the page again' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy sign-in link' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
-    expect(screen.getAllByText('(in progress)')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Continue in browser' })).not.toBeInTheDocument()
   })
 
   it('asks the user to verify their email', () => {
     renderSignIn('email_unverified')
 
-    expect(screen.getByRole('status')).toHaveTextContent('Check your inbox and select the link we sent.')
+    expect(screen.getByRole('status')).toHaveTextContent('Check your inbox and open the link we sent.')
     expect(screen.getByRole('button', { name: 'Resend email' })).toBeInTheDocument()
-    expect(screen.getAllByText('(done)')).toHaveLength(1)
   })
 
-  it('shows pairing progress', () => {
+  it('reports pairing progress', () => {
     renderSignIn('pairing')
 
-    expect(screen.getByRole('status')).toHaveTextContent('Pairing this computer...')
-    expect(screen.getAllByText('(done)')).toHaveLength(2)
-    expect(screen.getAllByText('(in progress)')).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'Waiting for the browser' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Pairing this computer')
+    expect(screen.queryByRole('button', { name: 'Continue in browser' })).not.toBeInTheDocument()
   })
 
-  it('confirms success with every step done', () => {
+  it('confirms success', () => {
     renderSignIn('success')
 
-    expect(screen.getByRole('button', { name: /You're in/ })).toBeDisabled()
-    expect(screen.getAllByText('(done)')).toHaveLength(3)
+    expect(screen.getByRole('heading', { name: 'This computer is paired' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('This computer is paired.')
+    expect(screen.queryByRole('button', { name: 'Continue in browser' })).not.toBeInTheDocument()
   })
 
   it('offers the link again when the browser did not open', () => {
     renderSignIn('browser_failed')
 
-    expect(screen.getByRole('status')).toHaveTextContent("We couldn't open your browser.")
+    expect(screen.getByRole('status')).toHaveTextContent('The browser did not open.')
     expect(screen.getByRole('button', { name: 'Copy sign-in link' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeEnabled()
   })
 
   it('returns to the start after a timeout', () => {
     renderSignIn('timed_out')
 
-    expect(screen.getByRole('status')).toHaveTextContent('That took too long. Start again.')
+    expect(screen.getByRole('status')).toHaveTextContent('That took too long. Start again when you are ready.')
     expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeEnabled()
   })
 
@@ -93,8 +98,10 @@ describe('sign-in states (D11)', () => {
   it('blocks first sign-in while offline', () => {
     renderSignIn('offline')
 
-    expect(screen.getByRole('button', { name: /Continue in browser/ })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: 'Pair with a code' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'You are offline' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('You are offline.')
+    expect(screen.queryByRole('button', { name: /Continue in browser/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enter a code' })).not.toBeInTheDocument()
   })
 
   it('hands off to the browser and to pairing', () => {
@@ -103,7 +110,7 @@ describe('sign-in states (D11)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Continue in browser/ }))
     expect(handlers.onContinue).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pair with a code' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enter a code' }))
     expect(handlers.onPairWithCode).toHaveBeenCalledTimes(1)
   })
 })

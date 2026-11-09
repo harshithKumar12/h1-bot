@@ -20,7 +20,7 @@ describe('bot management (G1)', () => {
     const dialog = await openBotDialog('New bot')
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Nova' } })
     fireEvent.change(within(dialog).getByLabelText('Workspace folder'), {
-      target: { value: 'C:\\Users\\ada\\Projects\\nova' },
+      target: { value: 'C:\\Users\\preview\\Projects\\nova' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create bot' }))
 
@@ -45,31 +45,31 @@ describe('bot management (G1)', () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const dialog = await openBotDialog(/More actions for Ledger/)
+    const dialog = await openBotDialog(/More actions for Build bot/)
     const name = within(dialog).getByLabelText('Name')
-    expect(name).toHaveValue('Ledger')
+    expect(name).toHaveValue('Build bot')
 
-    fireEvent.change(name, { target: { value: 'Ledger Prime' } })
+    fireEvent.change(name, { target: { value: 'Build Prime' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
 
     expect(await screen.findByText('Bot updated')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Ledger Prime\./ })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Conversation with Ledger Prime' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Build Prime\./ })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Conversation with Build Prime' })).toBeInTheDocument()
   })
 
   it('deletes a bot after confirmation', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for Ledger' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Build bot' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete bot' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Delete Ledger?' })
+    const dialog = screen.getByRole('dialog', { name: 'Delete Build bot?' })
     expect(within(dialog).getByText(/Task history stored by the local runtime is not deleted/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete bot' }))
 
     expect(await screen.findByText('Bot deleted')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Ledger\./ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Build bot\./ })).not.toBeInTheDocument()
   })
 
   it('explains the bot limit instead of silently failing', async () => {
@@ -100,10 +100,11 @@ describe('tasks and standing instructions (G2)', () => {
     const createTask = vi.spyOn(deps.runtime, 'createTask')
     renderWorkspace(deps)
 
-    fireEvent.click(screen.getByRole('button', { name: /^Iris\./ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Iris' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Notes bot\./ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bot actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit bot' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Edit Iris' })
+    const dialog = screen.getByRole('dialog', { name: 'Edit Notes bot' })
     fireEvent.change(within(dialog).getByRole('textbox', { name: /Standing instructions/ }), {
       target: { value: 'Always cite the run id.' },
     })
@@ -113,8 +114,8 @@ describe('tasks and standing instructions (G2)', () => {
     expect(screen.getByText('Standing instructions')).toBeInTheDocument()
     expect(screen.getByText('Always cite the run id.')).toBeInTheDocument()
 
-    const thread = screen.getByRole('region', { name: 'Conversation with Iris' })
-    fireEvent.change(within(thread).getByRole('textbox', { name: 'Message Iris' }), {
+    const thread = screen.getByRole('region', { name: 'Conversation with Notes bot' })
+    fireEvent.change(within(thread).getByRole('textbox', { name: 'Message Notes bot' }), {
       target: { value: 'Summarise the week' },
     })
     fireEvent.click(within(thread).getByRole('button', { name: 'Send' }))
@@ -122,10 +123,10 @@ describe('tasks and standing instructions (G2)', () => {
     await waitFor(() => {
       expect(createTask).toHaveBeenCalledWith(
         expect.objectContaining({
-          botId: 'bot_iris',
+          botId: 'bot_notes',
           goal: 'Summarise the week',
           instructions: 'Always cite the run id.',
-          workspaceDir: 'C:\\Users\\ada\\Projects\\build-notes',
+          workspaceDir: 'C:\\Users\\preview\\Projects\\notes',
         }),
       )
     })
@@ -138,7 +139,7 @@ describe('tasks and standing instructions (G2)', () => {
     const createTask = vi.spyOn(deps.runtime, 'createTask')
     renderWorkspace(deps)
 
-    fireEvent.click(screen.getByRole('button', { name: /^Iris\./ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Notes bot\./ }))
     fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
 
     const dialog = screen.getByRole('dialog', { name: 'New task' })
@@ -150,13 +151,13 @@ describe('tasks and standing instructions (G2)', () => {
     expect(await screen.findByText('Task started')).toBeInTheDocument()
     await waitFor(() => {
       expect(createTask).toHaveBeenCalledWith(
-        expect.objectContaining({ botId: 'bot_iris', goal: 'Draft the weekly summary' }),
+        expect.objectContaining({ botId: 'bot_notes', goal: 'Draft the weekly summary' }),
       )
     })
     expect(
-      await within(screen.getByRole('region', { name: 'Conversation with Iris' })).findByText(
+      await within(screen.getByRole('region', { name: 'Conversation with Notes bot' })).findAllByText(
         'Draft the weekly summary',
       ),
-    ).toBeInTheDocument()
+    ).not.toHaveLength(0)
   })
 })

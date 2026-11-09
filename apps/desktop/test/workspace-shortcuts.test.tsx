@@ -7,34 +7,44 @@ function press(key: string, options: KeyboardEventInit = {}): void {
 }
 
 describe('keyboard shortcuts (D6–D10)', () => {
-  it('Ctrl+K opens the command palette and searches bots', async () => {
+  it('Ctrl+K focuses the bot search field', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
     press('k', { ctrlKey: true })
+
+    expect(screen.getByRole('searchbox', { name: 'Search bots' })).toHaveFocus()
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument()
+  })
+
+  it('Ctrl+Shift+P opens the command palette and searches bots', async () => {
+    const deps = await makeDeps()
+    renderWorkspace(deps)
+
+    press('p', { ctrlKey: true, shiftKey: true })
 
     const palette = screen.getByRole('dialog', { name: 'Command palette' })
     expect(within(palette).getByRole('textbox', { name: 'Search bots and commands' })).toHaveFocus()
     expect(within(palette).getByText('New task')).toBeInTheDocument()
-    expect(within(palette).getByText('Open Ledger')).toBeInTheDocument()
+    expect(within(palette).getByText('Open Build bot')).toBeInTheDocument()
 
     const search = within(palette).getByRole('textbox', { name: 'Search bots and commands' })
-    fireEvent.change(search, { target: { value: 'scout' } })
-    expect(within(palette).queryByText('Open Ledger')).not.toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'research' } })
+    expect(within(palette).queryByText('Open Build bot')).not.toBeInTheDocument()
 
     fireEvent.keyDown(search, { key: 'Enter' })
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Conversation with Scout' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Conversation with Research bot' })).toBeInTheDocument()
   })
 
-  it('Ctrl+K toggles the palette closed again', async () => {
+  it('Ctrl+Shift+P toggles the palette closed again', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    press('k', { ctrlKey: true })
+    press('p', { ctrlKey: true, shiftKey: true })
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
 
-    press('k', { ctrlKey: true })
+    press('p', { ctrlKey: true, shiftKey: true })
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument()
   })
 
@@ -67,28 +77,33 @@ describe('keyboard shortcuts (D6–D10)', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
   })
 
-  it('F6 and Shift+F6 move focus through the four regions', async () => {
+  it('F6 and Shift+F6 move focus through the available regions', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const topbar = document.querySelector<HTMLElement>('[data-region="topbar"]')
     const bots = screen.getByRole('complementary', { name: 'Bots' })
-    const thread = screen.getByRole('region', { name: 'Conversation with Ledger' })
-    const side = screen.getByRole('complementary', { name: 'Live view and routines' })
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
 
-    press('F6')
-    expect(topbar).toHaveFocus()
     press('F6')
     expect(bots).toHaveFocus()
     press('F6')
     expect(thread).toHaveFocus()
     press('F6')
-    expect(side).toHaveFocus()
+    expect(bots).toHaveFocus()
+
+    // The closed panel is not a focus stop.
+    press('j', { ctrlKey: true })
+    const panel = screen.getByRole('complementary', { name: 'Work panel' })
+
     press('F6')
-    expect(topbar).toHaveFocus()
+    expect(thread).toHaveFocus()
+    press('F6')
+    expect(panel).toHaveFocus()
+    press('F6')
+    expect(bots).toHaveFocus()
 
     press('F6', { shiftKey: true })
-    expect(side).toHaveFocus()
+    expect(panel).toHaveFocus()
     press('F6', { shiftKey: true })
     expect(thread).toHaveFocus()
   })
@@ -97,7 +112,7 @@ describe('keyboard shortcuts (D6–D10)', () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    press('k', { ctrlKey: true })
+    press('p', { ctrlKey: true, shiftKey: true })
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
 
     press('Escape')

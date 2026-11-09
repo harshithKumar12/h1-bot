@@ -115,10 +115,11 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
     clearTimers()
     setNotice(null)
     setSignInState('waiting_for_browser')
-    schedule(() => setSignInState('email_unverified'), 900)
-    schedule(() => setSignInState('pairing'), 1600)
-    schedule(() => setSignInState('success'), 2100)
-    schedule(() => setScreen('workspace'), 2600)
+    try {
+      deps.openExternal(LINKS.account)
+    } catch {
+      setSignInState('browser_failed')
+    }
   }
 
   const cancelSignIn = (): void => {
@@ -148,12 +149,11 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
 
   return (
     <WindowShell>
-      {(controls) => {
+      {() => {
         if (screen === 'signin') {
           return (
             <SignInPage
               state={signInState}
-              controls={controls}
               copied={copied}
               notice={notice}
               onContinue={startSignIn}
@@ -180,7 +180,6 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
             <DeviceAuthorizationPage
               code={shownCode}
               state={deviceState}
-              controls={controls}
               copied={copied}
               onCopyCode={() => {
                 if (shownCode !== null) {
@@ -209,7 +208,6 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
             deps={deps}
             entitlement={deps.entitlement}
             connectivity={deps.connectivity}
-            windowControls={controls}
             onSignOut={signOut}
           />
         )

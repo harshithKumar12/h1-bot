@@ -47,11 +47,21 @@ export function ApprovalCard({ row, busy, onDecision }: Props) {
       </dl>
 
       <div className="approval__actions">
-        <button type="button" className="btn btn--white btn--sm" disabled={busy} onClick={() => onDecision(row, 'approved')}>
+        <button
+          type="button"
+          className="btn btn--primary btn--sm"
+          disabled={busy}
+          onClick={() => onDecision(row, 'approved')}
+        >
           <Icon name="check" size={15} />
           Approve
         </button>
-        <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => onDecision(row, 'rejected')}>
+        <button
+          type="button"
+          className="btn btn--glass btn--sm"
+          disabled={busy}
+          onClick={() => onDecision(row, 'rejected')}
+        >
           <Icon name="close" size={15} />
           Reject
         </button>

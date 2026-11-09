@@ -23,17 +23,19 @@ const SIGN_IN_STATES: readonly SignInState[] = [
 ]
 
 const HOUR = 3_600_000
-const DAY = 24 * HOUR
 
 /**
- * Dev-only preview switch for screenshots of the state matrix (design.md B12).
- * Disabled in production builds; /dev/states is intentionally not shipped.
+ * Dev-only screenshot switch (`?preview=…`). It needs an explicit value; an
+ * unknown or missing value returns null so the renderer still talks to the real
+ * local service. Production builds never import this module.
  */
-export function readPreview(search: string, now: number): Preview {
-  if (!import.meta.env.DEV) return { screen: 'signin', deps: { now } }
-  const value = new URLSearchParams(search).get('preview') ?? ''
+export function readPreview(search: string, now: number): Preview | null {
+  const value = new URLSearchParams(search).get('preview')
+  if (value === null || value === '') return null
 
   if (value === 'device') return { screen: 'device', deps: { now } }
+
+  if (value === 'signed-out') return { screen: 'signin', deps: { now } }
 
   if (value.startsWith('signin:')) {
     const state = value.slice('signin:'.length)
@@ -46,7 +48,7 @@ export function readPreview(search: string, now: number): Preview {
   if (value === 'trial') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('trial', now) } }
   }
-  if (value === 'trial-ended') {
+  if (value === 'trial-ended' || value === 'expired') {
     return { screen: 'workspace', deps: { now, entitlement: previewEntitlement('trial-ended', now) } }
   }
   if (value === 'free') {
@@ -75,5 +77,5 @@ export function readPreview(search: string, now: number): Preview {
   }
   if (value === 'workspace' || value === 'approval') return { screen: 'workspace', deps: { now } }
 
-  return { screen: 'signin', deps: { now } }
+  return null
 }

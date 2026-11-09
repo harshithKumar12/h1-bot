@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApprovalOutcome, Task } from '@h1bot/contracts'
 import type { BannerModel } from '../../lib/plan'
-import { PERMISSION_LABELS, modelLabel, type BotRecord, type ThreadItem } from '../../data/types'
+import {
+  PERMISSION_LABELS,
+  type BotRecord,
+  type LiveStep,
+  type ThreadItem,
+} from '../../data/types'
 import { Icon } from '../ui/Icon'
 import { Avatar } from '../ui/Avatar'
 import { StatusPill } from '../ui/StatusPill'
@@ -13,41 +18,110 @@ export interface Props {
   readonly bot: BotRecord
   readonly items: readonly ThreadItem[]
   readonly task: Task | null
+  readonly liveSteps: readonly LiveStep[]
+  readonly pendingApprovals: number
   readonly banners: readonly BannerModel[]
   readonly locked: boolean
   readonly lockedReason: string | null
+  readonly readOnly: boolean
   readonly decidingId: string | null
+  readonly panelOpen: boolean
+  readonly hasToolActivity: boolean
   readonly onDecision: (row: Extract<ThreadItem, { kind: 'approval' }>, outcome: ApprovalOutcome) => void
   readonly onSend: (input: SendInput) => Promise<boolean>
   readonly onEditBot: () => void
-  readonly onNewTask: () => void
+  readonly onDeleteBot: () => void
   readonly onManagePlan: () => void
   readonly onOpenSettings: () => void
+  readonly onTogglePanel: () => void
+}
+
+/** One-line status for the thread header (design-desktop §5). */
+function statusLine(bot: BotRecord, task: Task | null, pending: number): string {
+  if (pending > 0 || task?.state === 'waiting_approval') return 'Waiting for approval'
+  if (task?.state === 'running' || bot.status === 'running') return 'Working'
+  if (task?.state === 'queued') return 'Queued'
+  if (task?.state === 'paused' || bot.status === 'paused') return 'Paused'
+  if (task?.state === 'failed') return 'Failed'
+  if (task?.state === 'cancelled') return 'Cancelled'
+  if (task?.state === 'done' || bot.status === 'idle') return 'Idle'
+  return 'Idle'
+}
+
+/** Inline task card: goal, collapsible todo list, step counter. */
+function TaskCard({
+  task,
+  liveSteps,
+  pendingApprovals,
+}: {
+  task: Task
+  liveSteps: readonly LiveStep[]
+  pendingApprovals: number
+}) {
+  const done = liveSteps.filter((step) => step.done).length
+  return (
+    <details className="task-card" open={pendingApprovals > 0}>
+      <summary className="task-card__head">
+        <Icon name="list-check" size={15} />
+        <StatusPill status={task.state} />
+        <span className="task-card__goal">{task.goal}</span>
+        <span className="task-card__count">
+          {liveSteps.length === 0 ? 'No steps yet' : `${done} of ${liveSteps.length} steps`}
+        </span>
+        <Icon name="chevron-down" size={14} className="task-card__chevron" />
+      </summary>
+      <div className="task-card__body">
+        {liveSteps.length === 0 ? (
+          <p className="muted">This task has not reported any steps.</p>
+        ) : (
+          <ol className="todo">
+            {liveSteps.map((step) => (
+              <li key={step.id} className={`todo__item${step.done ? ' todo__item--done' : ''}`}>
+                <span className="todo__marker" aria-hidden="true">
+                  {step.done ? <Icon name="check" size={11} /> : null}
+                </span>
+                <span>{step.label}</span>
+                <span className="visually-hidden">{step.done ? 'done' : 'not done yet'}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </details>
+  )
 }
 
 export function Thread({
   bot,
   items,
   task,
+  liveSteps,
+  pendingApprovals,
   banners,
   locked,
   lockedReason,
+  readOnly,
   decidingId,
+  panelOpen,
+  hasToolActivity,
   onDecision,
   onSend,
   onEditBot,
-  onNewTask,
+  onDeleteBot,
   onManagePlan,
   onOpenSettings,
+  onTogglePanel,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [unseen, setUnseen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const lastCount = useRef(items.length)
 
   useEffect(() => {
     setAtBottom(true)
     setUnseen(false)
+    setMenuOpen(false)
     lastCount.current = items.length
     const element = scrollRef.current
     if (element !== null) element.scrollTop = element.scrollHeight
@@ -72,6 +146,17 @@ export function Thread({
     setUnseen(false)
   }
 
+  const jumpToApproval = (): void => {
+    const row = scrollRef.current?.querySelector<HTMLElement>('.approval')
+    row?.scrollIntoView?.({ block: 'center' })
+    row?.querySelector<HTMLElement>('button')?.focus()
+  }
+
+  const runMenu = (action: () => void): void => {
+    setMenuOpen(false)
+    action()
+  }
+
   return (
     <section className="pane thread" aria-label={`Conversation with ${bot.name}`} tabIndex={-1} data-region="thread">
       <header className="thread__head">
@@ -80,7 +165,13 @@ export function Thread({
           <div className="thread__titles">
             <div className="thread__title-row">
               <h1 className="thread__title">{bot.name}</h1>
-              <StatusPill status={task?.state ?? bot.status} />
+              <span className="thread__status">{statusLine(bot, task, pendingApprovals)}</span>
+              {pendingApprovals > 0 ? (
+                <button type="button" className="chip chip--needs chip--interactive" onClick={jumpToApproval}>
+                  <Icon name="alert" size={13} />
+                  {pendingApprovals === 1 ? '1 approval needed' : `${pendingApprovals} approvals needed`}
+                </button>
+              ) : null}
             </div>
             <p className="thread__meta">
               <span className="thread__meta-item" title={bot.workspaceDir}>
@@ -91,21 +182,51 @@ export function Thread({
                 <Icon name="shield" size={13} />
                 {PERMISSION_LABELS[bot.permissionLevel]}
               </span>
-              <span className="thread__meta-item">
-                <Icon name="key" size={13} />
-                {modelLabel(bot.model)}
-              </span>
             </p>
           </div>
         </div>
         <div className="thread__actions">
-          <button type="button" className="icon-btn" onClick={onEditBot} aria-label={`Edit ${bot.name}`} title="Edit bot">
-            <Icon name="pencil" size={17} />
+          <button
+            type="button"
+            className="icon-btn panel-toggle"
+            onClick={onTogglePanel}
+            aria-label={panelOpen ? 'Hide work panel' : 'Show work panel'}
+            aria-pressed={panelOpen}
+            title={panelOpen ? 'Hide work' : 'Show work'}
+          >
+            <Icon name="panel" size={16} />
+            {!panelOpen && hasToolActivity ? (
+              <span className="dot dot--running panel-toggle__dot" role="img" aria-label="Tool activity" />
+            ) : null}
           </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={onNewTask}>
-            <Icon name="plus" size={15} />
-            New task
-          </button>
+          <div className="menu-wrap" data-keep-overlay="true">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Bot actions"
+              aria-expanded={menuOpen}
+              title="Bot actions"
+              onClick={() => setMenuOpen((value) => !value)}
+            >
+              <Icon name="more" size={16} />
+            </button>
+            {menuOpen ? (
+              <div className="menu thread-menu" role="menu" aria-label="Bot actions">
+                <button type="button" role="menuitem" className="menu__item" onClick={() => runMenu(onEditBot)}>
+                  <Icon name="pencil" size={14} />
+                  Edit bot
+                </button>
+                <button type="button" role="menuitem" className="menu__item" onClick={() => runMenu(onEditBot)}>
+                  <Icon name="list-check" size={14} />
+                  Standing instructions
+                </button>
+                <button type="button" role="menuitem" className="menu__item" onClick={() => runMenu(onDeleteBot)}>
+                  <Icon name="trash" size={14} />
+                  Delete bot
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </header>
 
@@ -117,6 +238,10 @@ export function Thread({
         </div>
       ) : null}
 
+      {task === null ? null : (
+        <TaskCard task={task} liveSteps={liveSteps} pendingApprovals={pendingApprovals} />
+      )}
+
       {bot.standingInstructions.trim() === '' ? null : (
         <details className="instructions">
           <summary>Standing instructions</summary>
@@ -124,12 +249,16 @@ export function Thread({
         </details>
       )}
 
-      <div className="thread__scroll" ref={scrollRef} onScroll={(event) => {
-        const element = event.currentTarget
-        const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 48
-        setAtBottom(nearBottom)
-        if (nearBottom) setUnseen(false)
-      }}>
+      <div
+        className="thread__scroll"
+        ref={scrollRef}
+        onScroll={(event) => {
+          const element = event.currentTarget
+          const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 48
+          setAtBottom(nearBottom)
+          if (nearBottom) setUnseen(false)
+        }}
+      >
         <div className="thread__column">
           <MessageList items={items} decidingId={decidingId} onDecision={onDecision} />
         </div>
@@ -142,15 +271,25 @@ export function Thread({
         </button>
       ) : null}
 
-      <div className="thread__composer">
-        <Composer
-          bot={bot}
-          locked={locked}
-          lockedReason={lockedReason}
-          onSend={onSend}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
+      {readOnly ? (
+        <div className="readonly-notice" role="status">
+          <Icon name="lock" size={15} />
+          <p>This bot is read-only on your current plan</p>
+          <button type="button" className="btn btn--primary btn--sm" onClick={onManagePlan}>
+            Upgrade
+          </button>
+        </div>
+      ) : (
+        <div className="thread__composer">
+          <Composer
+            bot={bot}
+            locked={locked}
+            lockedReason={lockedReason}
+            onSend={onSend}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+      )}
     </section>
   )
 }

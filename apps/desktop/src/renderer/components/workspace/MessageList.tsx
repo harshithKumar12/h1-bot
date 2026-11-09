@@ -54,18 +54,8 @@ function ToolRow({ item }: { item: Extract<ThreadItem, { kind: 'tool' }> }) {
 }
 
 function MessageItem({ item }: { item: Extract<ThreadItem, { kind: 'message' }> }) {
-  if (item.role === 'agent') {
-    return (
-      <article className="msg msg--agent">
-        <p className="msg__text">{item.text}</p>
-        <Attachments items={item.attachments} />
-        <span className="msg__time">{formatTime(item.ts)}</span>
-      </article>
-    )
-  }
   return (
-    <article className="msg msg--user">
-      <span className="msg__label">You</span>
+    <article className={`msg msg--${item.role === 'user' ? 'user' : 'agent'}`}>
       <div className="msg__bubble">
         <p className="msg__text">{item.text}</p>
         <Attachments items={item.attachments} />

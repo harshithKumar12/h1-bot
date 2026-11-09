@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usePrefersReducedMotion } from '../../lib/motion'
-import { getNativeBridge } from '../../shell/native-window'
+import { currentPlatform, devToolsEnabled } from '../../lib/platform'
+import { getNativeBridge, readNativeWindowControls } from '../../shell/native-window'
 import { Logo } from '../ui/Logo'
 import { Icon } from '../ui/Icon'
 
@@ -16,28 +17,43 @@ export interface WindowControls {
 export interface Props {
   readonly children: (controls: WindowControls) => ReactNode
   readonly title?: string
+  /** Test seam; production reads H1BOT_DEV_TOOLS only. */
+  readonly devTools?: boolean
 }
 
 type Motion = 'opening' | 'idle' | 'closing'
+type ChromeMode = 'mac' | 'native' | 'fallback'
 
 /**
- * The Mac-style window moment (D5): the frame scales and fades in on open and
- * back out on close. Motion is transform/opacity only and is removed entirely
- * under prefers-reduced-motion (design.md §8, B9).
+ * Window moment (D5) and the platform chrome (design-desktop §4).
  *
- * In the packaged app the shell animates the real OS window (S9) and this
- * component drives it through the preload bridge; the CSS animation is the
- * fallback for the browser dev server and tests, where no bridge exists.
+ * The shell creates the window. On macOS the native traffic lights are used and
+ * the renderer draws nothing. On Windows a shell that reports
+ * `nativeWindowControls` keeps its native caption buttons and the renderer only
+ * reserves their space; without that flag the renderer draws plain white glyph
+ * buttons so the window can still be closed (hard requirement 2).
+ *
+ * Motion is transform/opacity only and is removed under prefers-reduced-motion.
  */
-export function WindowShell({ children, title = 'H1Bot' }: Props) {
+export function WindowShell({ children, title = 'H1bot', devTools }: Props) {
   const reduced = usePrefersReducedMotion()
   const bridge = useMemo(() => getNativeBridge(), [])
+  const chrome = useMemo<ChromeMode>(() => {
+    const platform = currentPlatform()
+    if (platform === 'mac') return 'mac'
+    return readNativeWindowControls(bridge) ? 'native' : 'fallback'
+  }, [bridge])
+  const showDevRail = import.meta.env.DEV && (devTools ?? devToolsEnabled())
   const [motion, setMotion] = useState<Motion>(() =>
     bridge !== null || reduced ? 'idle' : 'opening',
   )
   const [closed, setClosed] = useState(false)
   const [minimized, setMinimized] = useState(false)
   const [maximized, setMaximized] = useState(false)
+
+  useEffect(() => {
+    document.title = title
+  }, [title])
 
   useEffect(() => {
     if (bridge === null) return
@@ -92,7 +108,7 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
           <Logo size="md" />
           <h1 className="closed-card__title">{title} is closed</h1>
           <p className="closed-card__text">Your bots and task history stay on this computer.</p>
-          <button type="button" className="btn btn--white" onClick={reopen}>
+          <button type="button" className="btn btn--primary" onClick={reopen}>
             Reopen window
           </button>
         </div>
@@ -126,17 +142,53 @@ export function WindowShell({ children, title = 'H1Bot' }: Props) {
       <div
         className={`window${maximized ? ' window--maximized' : ''}${minimized ? ' window--minimized' : ''}`}
         data-motion={motion}
+        data-window-controls={chrome}
         aria-label={`${title} window`}
       >
+        <div className="window__chrome">
+          {chrome === 'fallback' ? (
+            <div className="window__buttons" role="group" aria-label="Window controls">
+              <button
+                type="button"
+                className="window__button"
+                onClick={controls.minimize}
+                aria-label="Minimize window"
+                title="Minimize window"
+              >
+                <Icon name="minimize" size={12} />
+              </button>
+              <button
+                type="button"
+                className="window__button"
+                onClick={controls.toggleMaximize}
+                aria-label={controls.maximized ? 'Restore window size' : 'Maximize window'}
+                aria-pressed={controls.maximized}
+                title={controls.maximized ? 'Restore window size' : 'Maximize window'}
+              >
+                <Icon name={controls.maximized ? 'restore' : 'maximize'} size={11} />
+              </button>
+              <button
+                type="button"
+                className="window__button window__button--close"
+                onClick={controls.close}
+                aria-label="Close window"
+                title="Close window"
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          ) : null}
+        </div>
+
         <div className="window__content">{children(controls)}</div>
         {minimized ? (
-          <button type="button" className="window__restore btn btn--white" onClick={controls.restore}>
+          <button type="button" className="window__restore btn btn--primary" onClick={controls.restore}>
             <Icon name="maximize" size={16} />
             Restore window
           </button>
         ) : null}
       </div>
-      {import.meta.env.DEV ? (
+      {showDevRail ? (
         <div className="dev-rail" aria-label="Developer window-motion preview">
           <span className="dev-rail__label">Motion preview</span>
           <button

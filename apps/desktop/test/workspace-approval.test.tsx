@@ -9,7 +9,7 @@ describe('approval prompts (D14)', () => {
 
     const card = screen.getByRole('region', { name: 'Approval needed' })
     expect(within(card).getByText('npm install --save-dev @types/node@22.7.5')).toBeInTheDocument()
-    expect(within(card).getByText('C:\\Users\\ada\\Projects\\acme-site')).toBeInTheDocument()
+    expect(within(card).getByText('C:\\Users\\preview\\Projects\\build')).toBeInTheDocument()
     expect(within(card).getByText(/lifecycle scripts/)).toBeInTheDocument()
   })
 
@@ -21,11 +21,11 @@ describe('approval prompts (D14)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
     await waitFor(() => {
-      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_ledger_1', 'approved')
+      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_build_1', 'approved')
     })
 
     const settled = await within(
-      screen.getByRole('region', { name: 'Conversation with Ledger' }),
+      screen.getByRole('region', { name: 'Conversation with Build bot' }),
     ).findByRole('status')
     expect(settled).toHaveTextContent(/Approved at/)
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
@@ -41,20 +41,24 @@ describe('approval prompts (D14)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
 
     await waitFor(() => {
-      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_ledger_1', 'rejected')
+      expect(approve).toHaveBeenCalledWith(expect.any(String), 'req_mock_build_1', 'rejected')
     })
 
     expect(await screen.findByText(/Rejected at/)).toBeInTheDocument()
     expect(await screen.findByText('Rejected')).toBeInTheDocument()
   })
 
-  it('counts pending approvals in the top bar and jumps to the bot', async () => {
+  it('counts pending approvals on the bot row and in the thread header', async () => {
     const deps = await makeDeps()
     renderWorkspace(deps)
 
-    const badge = screen.getByRole('button', { name: '1 approval waiting' })
-    fireEvent.click(badge)
+    const bots = screen.getByRole('complementary', { name: 'Bots' })
+    expect(within(bots).getByRole('button', { name: /1 approval needed/ })).toBeInTheDocument()
 
-    expect(screen.getByRole('region', { name: 'Conversation with Ledger' })).toBeInTheDocument()
+    const thread = screen.getByRole('region', { name: 'Conversation with Build bot' })
+    const chip = within(thread).getByRole('button', { name: '1 approval needed' })
+    fireEvent.click(chip)
+
+    expect(within(thread).getByRole('region', { name: 'Approval needed' })).toBeInTheDocument()
   })
 })
