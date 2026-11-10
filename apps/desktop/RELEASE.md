@@ -11,7 +11,7 @@ machine. The version stays `0.0.0` until the release owner bumps
 cd apps/desktop
 bun run build          # tsc (renderer + shell) and vite build -> dist/renderer, dist/shell
 bun run package:win    # NSIS installer, x64
-bun run package:mac    # universal .app, .dmg and .zip (macOS host only)
+bun run package:mac    # .app, .dmg and .zip for the host arch (macOS host only)
 bun run package        # electron-builder for the current host
 bun run dev:app        # Electron against the Vite dev server on :5273
 ```
@@ -105,14 +105,23 @@ overlay.
 
 ## macOS installer (K2)
 
-- Universal (`x64` + `arm64`) `.app`, `.dmg` and `.zip`. The `.zip` is what
+- `.app`, `.dmg` and `.zip` for the host architecture. The `.zip` is what
   `electron-updater` downloads; the `.dmg` is what the website serves.
+- **Not universal yet.** `package:mac` asks electron-builder for a universal
+  (`x64` + `arm64`) app, but `scripts/build-runtime.mjs` bundles the host Bun
+  binary and the host `@opencode/pty-<platform>-<arch>` package, both
+  single-arch, so the lipo merge cannot succeed. CI therefore builds the
+  runner's own arch with the same steps as `package:mac` and uploads that
+  `.dmg`. Making it true universal needs both Bun binaries and both PTY
+  packages shipped side by side and chosen at run time from the manifest.
 - Hardened runtime with `resources/entitlements.mac.plist` (JIT and unsigned
   executable memory, both required by V8). The app is not sandboxed.
-- Artifact: `h1bot-<version>-macos-universal.dmg`, matching `.zip`, blockmaps and
+- Artifact: `h1bot-<version>-macos-<arch>.dmg`, matching `.zip`, blockmaps and
   `latest-mac.yml`.
 - Signing: `MACOS_CERTIFICATE` + `MACOS_CERTIFICATE_PASSWORD` map to
-  `CSC_LINK` / `CSC_KEY_PASSWORD` in CI.
+  `CSC_LINK` / `CSC_KEY_PASSWORD` in CI. Without them the build is unsigned on
+  purpose and `CSC_IDENTITY_AUTO_DISCOVERY` is off, so a stray keychain
+  identity on the runner cannot half-sign it.
 - Notarization runs from `scripts/notarize.mjs` as the electron-builder
   `afterSign` hook (`notarize: false` in the config, so builder does not try its
   own). It supports, in order:
@@ -210,11 +219,17 @@ requests: `bun install --frozen-lockfile` with `ELECTRON_SKIP_BINARY_DOWNLOAD=1`
 then `lint`, `typecheck`, `test`, `build`.
 
 `.github/workflows/release-desktop.yml` runs on `v*` tags or by hand
-(`channel`, `require_notarize` inputs):
+(`channel`, `require_notarize` inputs). Both build jobs install the root
+workspace **and** the nested `packages/opencode-core` workspace before packaging:
+the vendored tree is not in the root workspaces, so the root install alone leaves
+it without `node_modules` and `build:runtime` cannot resolve `effect`, `ws` or the
+PTY packages.
 
-1. `windows` builds the NSIS installer and uploads it with `<channel>.yml`;
-2. `macos` builds the universal app/DMG/ZIP, signs and notarizes, and uploads
-   them with `<channel>-mac.yml`;
+1. `windows` builds the NSIS installer, writes its SHA-256 next to it
+   (`<installer>.exe.sha256`, `sha256sum` format) and uploads both with
+   `<channel>.yml`;
+2. `macos` builds the DMG/ZIP for the runner's arch, signs and notarizes when the
+   secrets exist, and uploads them with `<channel>-mac.yml` and a `.dmg.sha256`;
 3. `publish` merges both, writes the download manifest, attaches everything to a
    tagged GitHub release, and mirrors to the download host when
    `H1BOT_DOWNLOAD_SSH_KEY` (secret) and `H1BOT_DOWNLOAD_HOST` (variable) exist.

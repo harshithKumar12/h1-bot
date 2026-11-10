@@ -764,6 +764,39 @@ Each session edits only its own row and its own notes block. Status: not started
   `H1BOT_DOWNLOAD_SSH_KEY` and `H1BOT_DOWNLOAD_HOST` exist; otherwise the
   installers and manifest still land on the GitHub release. No contract changes
   were needed.
+
+#### S9 follow-up: the release workflow actually builds
+
+The first `release-desktop` run (42767621785) cancelled in
+`Build the NSIS installer` about 25 s in. Reproduced locally: `bun run
+build:runtime` fails with `Could not resolve: "effect"` when
+`packages/opencode-core/node_modules` is missing. The vendored tree is a nested
+workspace with its own lockfile and is **not** in the root `workspaces` list, so
+the root `bun install` never touches it. `build-runtime.mjs` bundles the SDK and
+the server out of that tree and copies `ws`, `bun-pty` and the native PTY
+package from it.
+
+- Both build jobs now run `bun install --frozen-lockfile` inside
+  `packages/opencode-core` before packaging. No root workspace config changed;
+  the nested install is the documented step in `OWNERSHIP.md`.
+- Windows: the NSIS installer is built in CI, its SHA-256 is written to
+  `h1bot-<version>-windows-<arch>.exe.sha256` in `sha256sum` format (the
+  `.__uninstaller.exe` sibling is excluded) and uploaded with the artifact.
+  Verified locally: the hash matches `certutil -hashfile` independently, and
+  `bun run package:win` produced `h1bot-0.0.0-windows-x64.exe` (170 MB) plus
+  `exe.blockmap` and `stable.yml`.
+- macOS: `scripts/build-runtime.mjs` hardcoded the Windows PTY package
+  (`@opencode/pty-win32-x64`) and the `.exe` runtime name, so a macOS build would
+  have packaged a win32 PTY binary and spawned a nonexistent
+  `h1bot-runtime.exe`. Both are now derived from `process.platform`/`arch`; the
+  manifest carries the real `runtime` name the shell spawns. `macos-latest`
+  builds the runner's arch unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`, no
+  `CSC_LINK`) and uploads the `.dmg` and its `.sha256`.
+- Still not universal: the bundled runtime is the host Bun binary plus one
+  host PTY package, so `--mac --universal` cannot lipo-merge. `package:mac`
+  keeps its universal flag for a future fix; CI uses the equivalent explicit
+  steps for the host arch. `apps/desktop/RELEASE.md` records the reason and what
+  a real universal build would need.
 ### L1
 - Scope: W5/W7/D11/D13/G1/G2 re-verified against the real code, DECISIONS
   (1) trial/lapse → Free 2 bots with read-only extras, a cancel/change plan
