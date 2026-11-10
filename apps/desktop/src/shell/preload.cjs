@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Sandboxed preload: the only surface the renderer gets. It forwards the shell
  * features S9 owns (native window motion, deep-link hand-off, update status) and
  * the handle to the local runtime server, and nothing else — no Node, no

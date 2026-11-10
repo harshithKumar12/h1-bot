@@ -1,11 +1,14 @@
 import { planLimits } from '../domain/entitlement.js'
 import { badRequest, conflict, notFound } from '../http/errors.js'
 import type { DeviceRecord, Platform } from '../ports/store.js'
-import type { AuthContext } from './auth.js'
+import type { TokenService } from '../security/tokens.js'
+import type { AccountAuthContext } from './auth.js'
 import { redeemPairingCode, type PairingDeps } from './pairing.js'
 
 /** Device pairing, listing and revocation (A2). */
-export type DeviceDeps = PairingDeps
+export interface DeviceDeps extends PairingDeps {
+  readonly tokens: TokenService
+}
 
 export interface DeviceResponse {
   readonly id: string
@@ -13,6 +16,16 @@ export interface DeviceResponse {
   readonly platform?: Platform
   readonly createdAt: number
   readonly lastSeenAt?: number
+}
+
+/**
+ * The pair response is `Device` plus the credential the app stores. The extra
+ * fields are an additive contract request (see docs/CONTRACT-REQUESTS.md); the
+ * device credential is the only secret this endpoint ever returns.
+ */
+export interface PairedDeviceResponse extends DeviceResponse {
+  readonly credential: string
+  readonly credentialExpiresAt: number
 }
 
 const PLATFORMS = new Set<Platform>(['windows', 'macos', 'linux'])
@@ -56,33 +69,38 @@ function readPairRequest(body: unknown): { code: string; deviceName: string; pla
 }
 
 /**
- * `POST /device/pair` — redeems a one-time code and creates the device row in
- * one transaction.
+ * `POST /device/pair` — redeems a one-time code, creates the device row and
+ * issues that device's own credential in one transaction.
+ *
+ * The caller is normally the freshly installed app and presents no session: the
+ * single-use code is the proof. A signed-in browser may still call it (the old
+ * flow), but then the code must belong to the same account.
  *
  * The plan/limit and duplicate-name checks and the insert happen inside the same
  * unit of work as the code consumption, so a conflict rolls the consumption back:
- * the user fixes the problem and retries with the same code. A malformed body is
- * rejected before redemption. Parallel attempts still produce exactly one
- * device, because `consumePairingCode` is a single conditional update.
+ * the user fixes the problem and retries with the same code. Parallel attempts
+ * still produce exactly one device, because the code consumption is a single
+ * conditional update.
  */
 export async function pairDevice(
   deps: DeviceDeps,
-  auth: AuthContext,
+  auth: AccountAuthContext | null,
   body: unknown,
   clientIp: string | null,
-): Promise<DeviceResponse> {
+): Promise<PairedDeviceResponse> {
   const input = readPairRequest(body)
 
   return deps.store.transaction(async (tx) => {
-    await redeemPairingCode(deps, tx, auth, input.code, clientIp)
+    const code = await redeemPairingCode(deps, tx, auth?.accountId ?? null, input.code, clientIp)
+    const accountId = code.accountId
 
-    const entitlement = await tx.getEntitlement(auth.accountId)
+    const entitlement = await tx.getEntitlement(accountId)
     if (entitlement === null) {
       throw notFound('entitlement_not_found', 'No entitlement exists for this account.')
     }
     const limits = planLimits(entitlement.plan)
 
-    const activeDevices = await tx.countActiveDevices(auth.accountId)
+    const activeDevices = await tx.countActiveDevices(accountId)
     if (activeDevices >= limits.deviceLimit) {
       throw conflict(
         'device_limit_reached',
@@ -90,7 +108,7 @@ export async function pairDevice(
       )
     }
 
-    const sameName = await tx.findActiveDeviceByName(auth.accountId, input.deviceName)
+    const sameName = await tx.findActiveDeviceByName(accountId, input.deviceName)
     if (sameName !== null) {
       throw conflict('device_exists', 'A computer with this name is already paired.')
     }
@@ -98,7 +116,7 @@ export async function pairDevice(
     const now = deps.now()
     const device: DeviceRecord = {
       id: deps.newId(),
-      accountId: auth.accountId,
+      accountId,
       name: input.deviceName,
       platform: input.platform,
       createdAt: now,
@@ -106,18 +124,35 @@ export async function pairDevice(
       revokedAt: null,
     }
     await tx.createDevice(device)
-    return toResponse(device)
+
+    const credential = deps.tokens.signDevice({
+      accountId,
+      deviceId: device.id,
+      ttlSeconds: deps.config.deviceTokenTtlSeconds,
+    })
+    return {
+      ...toResponse(device),
+      credential: credential.token,
+      credentialExpiresAt: credential.expiresAt,
+    }
   })
 }
 
 /** `GET /device` — active devices only. */
-export async function listDevices(deps: DeviceDeps, auth: AuthContext): Promise<DeviceResponse[]> {
+export async function listDevices(
+  deps: DeviceDeps,
+  auth: AccountAuthContext,
+): Promise<DeviceResponse[]> {
   const devices = await deps.store.listDevices(auth.accountId)
   return devices.map(toResponse)
 }
 
 /** `DELETE /device/{deviceId}` */
-export async function revokeDevice(deps: DeviceDeps, auth: AuthContext, deviceId: string): Promise<void> {
+export async function revokeDevice(
+  deps: DeviceDeps,
+  auth: AccountAuthContext,
+  deviceId: string,
+): Promise<void> {
   const revoked = await deps.store.revokeDevice(auth.accountId, deviceId, deps.now())
   if (!revoked) throw notFound('device_not_found', 'That computer is not paired with this account.')
 }

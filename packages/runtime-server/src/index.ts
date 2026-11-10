@@ -30,7 +30,7 @@ export {
   type LoadDevEnvOptions,
 } from './dev-env.js'
 export { createRequestHandler, type LocalServerOptions } from './server.js'
-export { loadServerConfig, linkConfig, type LinkConfig, type ServerConfig } from './config.js'
+export { loadServerConfig, linkConfig, DEFAULT_API_BASE_URL, type LinkConfig, type ServerConfig } from './config.js'
 export { LocalServerError, badRequest, conflict, notFound, planBlocked, serviceUnavailable } from './errors.js'
 export {
   InstanceLock,
@@ -40,8 +40,22 @@ export {
   type LockRecord,
   type LockStatus,
 } from './instance-lock.js'
-export { ControlPlaneClient, ControlPlaneError, type ControlPlaneAccount } from './control-plane.js'
+export {
+  ControlPlaneClient,
+  ControlPlaneError,
+  type ControlPlaneAccount,
+  type ControlPlanePairedDevice,
+  type ControlPlanePairInput,
+} from './control-plane.js'
 export { EntitlementService, type EntitlementCheck, type PlanSnapshot } from './entitlement.js'
+export {
+  DevicePairingService,
+  type PairDeviceInput,
+  type PairingServiceOptions,
+  type PairingState,
+  type PairingStatus,
+} from './pairing-service.js'
+export { SETTING_KEYS, SettingsStore, type RuntimeSettings } from './settings.js'
 export { ApprovalBroker, type ApprovalBrokerOptions, type ApprovalView } from './approvals.js'
 export { RuntimeEventHub, type EventFilter, type EventListener } from './event-hub.js'
 export {

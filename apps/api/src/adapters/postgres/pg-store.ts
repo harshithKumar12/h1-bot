@@ -87,8 +87,7 @@ function mapEntitlement(row: Record<string, unknown>): EntitlementRecord {
   }
 }
 
-function mapSubscription(row: Record<string, unknown>): SubscriptionRecord {
-  return {
+function mapSubscription(row: Record<string, unknown>): SubscriptionRecord {  return {
     id: str(row.id),
     accountId: str(row.account_id),
     plan: str(row.plan) as SubscriptionRecord['plan'],
@@ -98,6 +97,17 @@ function mapSubscription(row: Record<string, unknown>): SubscriptionRecord {
     currentPeriodEnd: num(row.current_period_end),
     createdAt: num(row.created_at),
     updatedAt: num(row.updated_at),
+  }
+}
+
+function mapPairingCode(row: Record<string, unknown>): PairingCodeRecord {
+  return {
+    id: str(row.id),
+    accountId: str(row.account_id),
+    codeHash: str(row.code_hash),
+    createdAt: num(row.created_at),
+    expiresAt: num(row.expires_at),
+    usedAt: numOrNull(row.used_at),
   }
 }
 
@@ -362,5 +372,19 @@ export class PostgresStore implements ApiStore {
       [accountId, codeHash, now],
     )
     return (rowCount ?? 0) === 1
+  }
+
+  async consumePairingCodeAnyAccount(codeHash: string, now: number): Promise<PairingCodeRecord | null> {
+    const { rows } = await this.query(
+      `UPDATE pairing_codes
+          SET used_at = $2
+        WHERE code_hash = $1
+          AND used_at IS NULL
+          AND expires_at > $2
+        RETURNING *`,
+      [codeHash, now],
+    )
+    const row = rows[0]
+    return row === undefined ? null : mapPairingCode(row)
   }
 }

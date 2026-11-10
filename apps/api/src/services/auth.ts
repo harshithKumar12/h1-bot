@@ -31,9 +31,17 @@ export interface AuthSessionResponse {
   readonly expiresAt: number
 }
 
-export interface AuthContext {
+/** Anything the pairing/device services need: they are account-scoped only. */
+export interface AccountAuthContext {
   readonly accountId: string
+}
+
+export interface AuthContext extends AccountAuthContext {
   readonly sessionId: string
+}
+
+export interface DeviceAuthContext extends AccountAuthContext {
+  readonly deviceId: string
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -162,10 +170,8 @@ export async function login(deps: AuthDeps, body: unknown): Promise<AuthSessionR
 
 /** Resolves the bearer token to an account and an unrevoked session. */
 export async function authenticate(deps: AuthDeps, authorization: string | null): Promise<AuthContext> {
-  if (authorization === null) throw unauthorized()
-  const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim())
-  const token = match?.[1]
-  if (token === undefined) throw unauthorized()
+  const token = bearerToken(authorization)
+  if (token === null) throw unauthorized()
 
   const payload = deps.tokens.verifyAccess(token)
   if (payload === null) throw unauthorized('invalid_token', 'Missing or invalid credentials.')
@@ -180,6 +186,61 @@ export async function authenticate(deps: AuthDeps, authorization: string | null)
     throw unauthorized('session_expired', 'Your session has ended. Sign in again.')
   }
   return { accountId: session.accountId, sessionId: session.id }
+}
+
+/**
+ * Resolves a device credential to its account. The device row is re-read on
+ * every request, so revoking a computer takes effect on its next call even
+ * though the token itself is stateless.
+ */
+export async function authenticateDevice(
+  deps: AuthDeps,
+  authorization: string | null,
+): Promise<DeviceAuthContext> {
+  const token = bearerToken(authorization)
+  if (token === null) throw unauthorized()
+
+  const payload = deps.tokens.verifyDevice(token)
+  if (payload === null) throw unauthorized('invalid_token', 'Missing or invalid credentials.')
+
+  const device = await deps.store.findDevice(payload.sub, payload.did)
+  if (device === null || device.revokedAt !== null) {
+    throw unauthorized('device_revoked', 'This computer is no longer authorized. Pair it again.')
+  }
+  return { accountId: device.accountId, deviceId: device.id }
+}
+
+/**
+ * Accepts either a session or a device credential. Reads that belong to the
+ * account (profile, devices, entitlement) use this; session-only operations
+ * keep calling `authenticate`.
+ */
+export async function authenticateAccount(
+  deps: AuthDeps,
+  authorization: string | null,
+): Promise<AccountAuthContext> {
+  const token = bearerToken(authorization)
+  if (token === null) throw unauthorized()
+  if (deps.tokens.verifyDevice(token) !== null) return authenticateDevice(deps, authorization)
+  return authenticate(deps, authorization)
+}
+
+/**
+ * `POST /device/pair` may be called by an app that has no session yet. A missing
+ * header is fine (the code is the proof); a present but invalid header is not.
+ */
+export async function optionalAccount(
+  deps: AuthDeps,
+  authorization: string | null,
+): Promise<AccountAuthContext | null> {
+  if (authorization === null || authorization.trim() === '') return null
+  return authenticateAccount(deps, authorization)
+}
+
+function bearerToken(authorization: string | null): string | null {
+  if (authorization === null) return null
+  const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim())
+  return match?.[1] ?? null
 }
 
 /** `POST /logout` — invalidates exactly one session. */

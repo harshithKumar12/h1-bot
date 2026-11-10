@@ -53,6 +53,8 @@ export interface ApiConfig {
   readonly accessTokenTtlSeconds: number
   readonly sessionTtlSeconds: number
   readonly pairingCodeTtlSeconds: number
+  /** Lifetime of the device credential issued by `POST /device/pair`. */
+  readonly deviceTokenTtlSeconds: number
   /**
    * Number of reverse proxies in front of the API. `0` means the deployment is
    * direct and `X-Forwarded-For` is ignored for per-IP rate limits.
@@ -122,6 +124,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     accessTokenTtlSeconds: readPositiveInt(env.H1BOT_ACCESS_TOKEN_TTL_SECONDS, 60 * 60),
     sessionTtlSeconds: readPositiveInt(env.H1BOT_SESSION_TTL_SECONDS, 30 * 24 * 60 * 60),
     pairingCodeTtlSeconds: readPositiveInt(env.H1BOT_PAIRING_CODE_TTL_SECONDS, 10 * 60),
+    deviceTokenTtlSeconds: readPositiveInt(env.H1BOT_DEVICE_TOKEN_TTL_SECONDS, 30 * 24 * 60 * 60),
     trustedProxyHops: readNonNegativeInt(env.H1BOT_TRUSTED_PROXY_HOPS, 0),
     payment: {
       provider: readString(env.H1BOT_PAYMENT_PROVIDER, 'fake'),

@@ -122,6 +122,10 @@ export interface TestServerOptions {
   readonly keepDataDir?: boolean
   /** Built UI directory to serve on `/`, when a test exercises the desktop route. */
   readonly rendererDir?: string
+  /** Fake control plane for pairing/entitlement calls. */
+  readonly fetchImpl?: typeof fetch
+  /** Extra environment for `loadServerConfig` (e.g. a control-plane URL). */
+  readonly env?: Record<string, string>
 }
 
 export function testEntitlement(overrides: Partial<Entitlement> = {}, now = Date.now()): Entitlement {
@@ -174,6 +178,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     H1BOT_LOCAL_HOST: '127.0.0.1',
     H1BOT_AUTO_RESUME: 'false',
     ...(options.rendererDir === undefined ? {} : { H1BOT_RENDERER_DIR: options.rendererDir }),
+    ...options.env,
   })
   const entitlement = options.entitlement === null ? null : testEntitlement(options.entitlement ?? {}, now)
   if (entitlement !== null) writeEntitlementCache(config.entitlementCachePath, entitlement, now)
@@ -201,6 +206,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     writeDescriptor: false,
     logger: () => undefined,
     now: () => now,
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
   })
 
   const token = handle.token

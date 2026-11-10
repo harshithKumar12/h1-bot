@@ -90,7 +90,7 @@ function readCache(path: string): CacheFile | null {
 
 export class EntitlementService implements EntitlementPort {
   private readonly configuredAccountId: string | null
-  private readonly client: ControlPlaneClient | null
+  private client: ControlPlaneClient | null
   private readonly cachePath: string
   private readonly ttlMs: number
   private readonly offlineGraceMs: number
@@ -100,6 +100,8 @@ export class EntitlementService implements EntitlementPort {
   private online = true
   private lastError: { code: string; message: string } | null = null
   private refreshing: Promise<Entitlement | null> | null = null
+  /** Called when the control plane rejects the device credential (revoked). */
+  private unauthorizedHandler: (() => void | Promise<void>) | null = null
 
   constructor(options: EntitlementServiceOptions) {
     this.configuredAccountId = options.accountId
@@ -113,6 +115,34 @@ export class EntitlementService implements EntitlementPort {
 
   get accountId(): string | null {
     return this.configuredAccountId ?? this.cache?.accountId ?? null
+  }
+
+  /** True once a credential-backed client is installed (i.e. this app is paired). */
+  get hasClient(): boolean {
+    return this.client !== null
+  }
+
+  /**
+   * Swaps the control-plane client after pairing (a device credential becomes
+   * available) or after a revocation (`null`). Boot constructs the service with
+   * no client on purpose: the credential lives in the OS secret store.
+   */
+  setClient(client: ControlPlaneClient | null): void {
+    this.client = client
+  }
+
+  /** Registers the revocation hook: the pairing service deletes the credential. */
+  setUnauthorizedHandler(handler: (() => void | Promise<void>) | null): void {
+    this.unauthorizedHandler = handler
+  }
+
+  /**
+   * Forgets the cached plan and account. Used when the credential is deleted or
+   * rejected, so a revoked computer cannot keep displaying a stale plan.
+   */
+  forgetAccount(): void {
+    this.cache = null
+    this.online = false
   }
 
   /** Cached copy only; never touches the network. */
@@ -279,6 +309,10 @@ export class EntitlementService implements EntitlementPort {
       this.online = false
       if (error instanceof ControlPlaneError) {
         this.lastError = { code: error.code, message: error.message }
+        // 401 means the credential is gone or the computer was revoked: delete
+        // it and stop using it. Awaiting matters: a caller that reports state
+        // straight after this must not still see the rejected credential.
+        if (error.status === 401) await this.unauthorizedHandler?.()
       } else {
         this.lastError = {
           code: 'control_plane_error',

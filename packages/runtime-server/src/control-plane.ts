@@ -5,17 +5,37 @@ import type { Entitlement, PairingCode } from '@h1bot/contracts'
  * for account, entitlement and device pairing; task execution never leaves the
  * machine.
  *
- * The bearer token is held in memory and used in one header. It is never logged,
- * placed in a URL, returned to the renderer or included in an error message.
+ * The bearer credential (a device token after pairing, or `null` while the app
+ * is redeeming a one-time code) is held in memory and used in one header. It is
+ * never logged, placed in a URL, returned to the renderer or included in an
+ * error message.
  */
 export interface ControlPlaneAccount {
   readonly email: string
   readonly name: string
 }
 
+export interface ControlPlanePairInput {
+  readonly code: string
+  readonly deviceName: string
+  readonly platform?: string
+}
+
+/**
+ * `POST /device/pair` response. `credential` is an additive field requested in
+ * `docs/CONTRACT-REQUESTS.md`; it is the only secret this client ever receives.
+ */
+export interface ControlPlanePairedDevice {
+  readonly id: string
+  readonly name: string
+  readonly credential: string
+  readonly credentialExpiresAt: number
+}
+
 export interface ControlPlaneOptions {
   readonly baseUrl: string
-  readonly token: string
+  /** Device credential, or `null` for the unauthenticated code exchange. */
+  readonly token: string | null
   readonly timeoutMs?: number
   readonly fetchImpl?: typeof fetch
   readonly now?: () => number
@@ -56,7 +76,7 @@ function isEntitlement(value: unknown): value is Entitlement {
 
 export class ControlPlaneClient {
   private readonly baseUrl: string
-  private readonly token: string
+  private readonly token: string | null
   private readonly timeoutMs: number
   private readonly fetchImpl: typeof fetch
 
@@ -93,7 +113,7 @@ export class ControlPlaneClient {
     return Array.isArray(body) ? body.length : 0
   }
 
-  /** `POST /devices/pairing-codes`; the desktop shows the code once. */
+  /** `POST /devices/pairing-codes`; only a signed-in browser session may mint. */
   async createPairingCode(): Promise<PairingCode> {
     const body = await this.request('POST', '/devices/pairing-codes', {})
     if (body === null || typeof body !== 'object') {
@@ -106,6 +126,38 @@ export class ControlPlaneClient {
     return { code: record.code, expiresAt: record.expiresAt as number }
   }
 
+  /**
+   * `POST /device/pair` — redeems a one-time code and receives this computer's
+   * own credential. Called with `token: null`: the code is the proof.
+   */
+  async pairDevice(input: ControlPlanePairInput): Promise<ControlPlanePairedDevice> {
+    const body = await this.request('POST', '/device/pair', input)
+    if (body === null || typeof body !== 'object') {
+      throw new ControlPlaneError('invalid_control_plane_response', 'The server sent an invalid pairing response.')
+    }
+    const record = body as {
+      id?: unknown
+      name?: unknown
+      credential?: unknown
+      credentialExpiresAt?: unknown
+    }
+    if (
+      typeof record.id !== 'string' ||
+      typeof record.name !== 'string' ||
+      typeof record.credential !== 'string' ||
+      record.credential.length < 20 ||
+      !Number.isFinite(record.credentialExpiresAt)
+    ) {
+      throw new ControlPlaneError('invalid_control_plane_response', 'The server sent an invalid pairing response.')
+    }
+    return {
+      id: record.id,
+      name: record.name,
+      credential: record.credential,
+      credentialExpiresAt: record.credentialExpiresAt as number,
+    }
+  }
+
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort('timeout'), this.timeoutMs)
@@ -116,8 +168,8 @@ export class ControlPlaneClient {
         method,
         signal: controller.signal,
         headers: {
-          authorization: `Bearer ${this.token}`,
           accept: 'application/json',
+          ...(this.token === null ? {} : { authorization: `Bearer ${this.token}` }),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -1,4 +1,4 @@
-import type { Entitlement, EventEnvelope, PairingCode } from '@h1bot/contracts'
+﻿import type { Entitlement, EventEnvelope, PairingCode } from '@h1bot/contracts'
 import type {
   AccountRecord,
   BotDraftInput,
@@ -157,13 +157,21 @@ export interface WorkspaceTreeQuery {
   readonly depth?: number
 }
 
+/**
+ * Placeholder when the control plane has never answered (unpaired or offline).
+ *
+ * It must never look like an ended plan: `status: 'expired'` would render
+ * "Plan ended" for a computer that is merely not connected. A free, active
+ * placeholder keeps history readable and lets the connectivity banner (which is
+ * driven by `connectivity.online`) carry the real message.
+ */
 const NO_ENTITLEMENT = (now: number, botsUsed: number): Entitlement => ({
   accountId: '',
   plan: 'free',
-  status: 'expired',
-  botLimit: 0,
+  status: 'active',
+  botLimit: 2,
   botsUsed,
-  deviceLimit: 0,
+  deviceLimit: 1,
   trialEndsAt: null,
   periodEndsAt: null,
   features: { automation: false, integrations: false },
@@ -445,7 +453,10 @@ const DEFAULT_LINKS_FALLBACK: LinkConfig = {
 export function readInjectedServer(value?: unknown): LocalApiTarget | null {
   // The desktop shell injects this exact global name; it is part of the bridge contract.
   // oxlint-disable-next-line eslint/no-underscore-dangle
-  const candidate = value ?? (globalThis as { __H1BOT_LOCAL_SERVER__?: unknown }).__H1BOT_LOCAL_SERVER__
+  const injected = (globalThis as { __H1BOT_LOCAL_SERVER__?: unknown }).__H1BOT_LOCAL_SERVER__
+  // oxlint-disable-next-line eslint/no-underscore-dangle
+  const fromBridge = (globalThis as { h1bot?: { localServer?: () => unknown } }).h1bot?.localServer
+  const candidate = value ?? injected ?? (typeof fromBridge === 'function' ? fromBridge() : null)
   if (typeof candidate !== 'object' || candidate === null) return null
   const record = candidate as { url?: unknown; token?: unknown }
   if (typeof record.url !== 'string' || typeof record.token !== 'string') return null

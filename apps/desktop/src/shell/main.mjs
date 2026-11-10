@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
 import { mkdirSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { channelConfig, channelDataDir, resolveChannel, updatesAllowed } from '../../dist/shell/channels.js'
 import { findDeepLink, parseDeepLink } from '../../dist/shell/deep-link.js'
+import { redeemPairingCode } from '../../dist/shell/pairing.js'
 import { createUpdater, safeUpdateDetail } from '../../dist/shell/updater.js'
 import { createWindowMotion } from '../../dist/shell/window-motion.js'
 import { IPC } from '../../dist/shell/ipc.js'
@@ -121,6 +123,45 @@ function send(channelName, payload) {
   mainWindow.webContents.send(channelName, payload)
 }
 
+function deviceLabel() {
+  const name = os.hostname().trim()
+  return name === '' ? 'This computer' : name.slice(0, 80)
+}
+
+function devicePlatform() {
+  if (process.platform === 'darwin') return 'macos'
+  if (process.platform === 'linux') return 'linux'
+  return 'windows'
+}
+
+/**
+ * A `h1bot://pair` hand-off is redeemed here, in the main process, through the
+ * loopback runtime. The renderer is told the outcome; it never sees the code
+ * being exchanged for a credential, and the website never redeems it.
+ */
+async function redeemDeepLink(payload) {
+  if (payload.kind !== 'pair') return
+  if (serverTarget === null) {
+    send(IPC.deepLink, {
+      ...payload,
+      pairing: {
+        ok: false,
+        state: 'unreachable',
+        code: 'local_server_unavailable',
+        message: 'The app is still starting. Try again in a moment.',
+      },
+    })
+    return
+  }
+  const result = await redeemPairingCode({
+    target: serverTarget,
+    payload,
+    deviceName: deviceLabel(),
+    platform: devicePlatform(),
+  })
+  send(IPC.deepLink, { ...payload, pairing: result })
+}
+
 function deliverDeepLink(raw) {
   const payload = parseDeepLink(raw)
   if (payload === null) return
@@ -128,7 +169,10 @@ function deliverDeepLink(raw) {
     pendingDeepLinks.push(raw)
     return
   }
-  send(IPC.deepLink, payload)
+  // Redeem exactly once, when the renderer can be told the outcome. The link
+  // itself only ever carries the single-use code; the device credential never
+  // leaves the runtime (it lives in the OS credential store).
+  void redeemDeepLink(payload)
 }
 
 function flushDeepLinks() {

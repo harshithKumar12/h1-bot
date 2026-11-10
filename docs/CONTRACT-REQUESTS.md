@@ -171,6 +171,37 @@ from this backlog to make room for it.
 - **Breaking?** No. Additive method; the S4 in-memory and SQLite implementations need
   to implement it.
 
+## Device credential on `POST /device/pair`
+
+- **Requested by:** L7
+- **Date:** 2026-11-10
+- **Contract:** OpenAPI `POST /device/pair`; `Device` response; `securitySchemes`
+- **Change:** return the newly paired device's own credential with the device:
+  add `credential` (`string`) and `credentialExpiresAt` (`int64`, epoch ms) to
+  the `200` response (for example a `PairedDevice` schema extending `Device`).
+  Document that `POST /device/pair` may be called without a bearer token (the
+  single-use code is the proof), and that a device bearer token is accepted on
+  `GET /account`, `GET /device` and `GET /entitlement`.
+- **Why:** `POST /device/pair` currently requires a signed-in session and
+  returns a `Device` with no credential, so the app that just paired has no
+  durable way to call the control plane afterwards. The documented protocol
+  (see `docs/release/PAIRING.md`) makes the **app** redeem the code and receive
+  its own device credential; the website must never redeem it. Without a device
+  token the runtime still needs `H1BOT_CONTROL_PLANE_TOKEN` from the
+  environment, which violates P14/P15 (secrets stay in the OS store).
+- **Current workaround:** implemented additively in `apps/api` without editing
+  `packages/contracts`: the pair response carries
+  `{ ...Device, credential, credentialExpiresAt }`, and a stateless
+  HMAC-signed device token (`typ: "device"`, `sub`, `did`, `iat`, `exp`) is
+  accepted as a bearer on the three read operations above. Every request also
+  checks the device row, so revocation is immediate. OpenAPI 3.1 permits the
+  extra response properties, so generated clients ignore them until S0 lands
+  the schema.
+- **Breaking?** No. Additive response properties and an additive optional auth
+  scheme; existing session-authenticated clients keep working.
+
+---
+
 ## SQLite table names for automation state
 
 - **Requested by:** S8
