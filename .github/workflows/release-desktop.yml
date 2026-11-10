@@ -46,12 +46,32 @@ jobs:
         # The Electron binary is required to package; no skip flag here.
         run: bun install --frozen-lockfile
 
+      - name: Install the vendored harness
+        # packages/opencode-core is a nested workspace with its own lockfile and
+        # is not listed in the root workspaces, so the root install never creates
+        # its node_modules. `build:runtime` copies `ws`, `bun-pty` and the native
+        # PTY package out of that tree, so it must exist before packaging.
+        working-directory: packages/opencode-core
+        run: bun install --frozen-lockfile
+
       - name: Build the NSIS installer
         working-directory: apps/desktop
         run: bun run package:win
         env:
           CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+
+      - name: Compute the installer SHA-256
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem apps/desktop/dist/installers/*.exe |
+            Where-Object { $_.Name -notlike '*.__uninstaller.exe' } |
+            Select-Object -First 1
+          if ($null -eq $installer) { throw 'no NSIS installer was produced' }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
+          # sha256sum-compatible: "<hash>  <file name>".
+          Set-Content -Encoding ascii -Path "$($installer.FullName).sha256" -Value "$hash  $($installer.Name)"
+          Write-Host "$($installer.Name) sha256=$hash"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -60,10 +80,11 @@ jobs:
           path: |
             apps/desktop/dist/installers/*.exe
             apps/desktop/dist/installers/*.exe.blockmap
+            apps/desktop/dist/installers/*.exe.sha256
             apps/desktop/dist/installers/*.yml
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       H1BOT_CHANNEL: ${{ inputs.channel || 'prod' }}
       # A tag is a production release: refuse to ship it un-notarized.
@@ -78,17 +99,61 @@ jobs:
       - name: Install workspace
         run: bun install --frozen-lockfile
 
-      - name: Build the universal DMG
+      - name: Install the vendored harness
+        working-directory: packages/opencode-core
+        run: bun install --frozen-lockfile
+
+      - name: Build the unsigned DMG
         working-directory: apps/desktop
-        run: bun run package:mac
+        # `package:mac` asks for a universal app, but the runtime bundled by
+        # build:runtime is the host Bun binary plus the host PTY package and both
+        # are single-arch, so a universal merge cannot work yet. Build for the
+        # runner's own arch instead.
+        #
+        # An *empty* CSC_LINK is not the same as an unset one: electron-builder
+        # resolves "" as a path, which lands on the project dir and fails with
+        # "not a file". Actions sets the variable to "" when the secret is
+        # absent, so drop it there and the build stays unsigned. With
+        # CSC_IDENTITY_AUTO_DISCOVERY=false a stray keychain identity on the
+        # runner cannot half-sign it either.
+        run: |
+          set -euo pipefail
+          if [ -z "${CSC_LINK:-}" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            echo "No MACOS_CERTIFICATE: building an unsigned DMG."
+          fi
+          bun run build
+          bun run build:runtime
+          bunx electron-builder --mac --publish never --config electron-builder.config.ts
         env:
           CSC_LINK: ${{ secrets.MACOS_CERTIFICATE }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MACOS_CERTIFICATE != '' && 'true' || 'false' }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           # Optional keychain profile (set up on the runner by the release owner).
           APPLE_KEYCHAIN_PROFILE: ${{ secrets.APPLE_KEYCHAIN_PROFILE }}
+
+      - name: Report the DMG and the SHA-256
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          set -- dist/installers/*.dmg
+          dmg=$1
+          [ -e "$dmg" ] || { echo "::error::no .dmg was produced"; exit 1; }
+          hdiutil verify "$dmg"
+          name=$(basename "$dmg")
+          # Record just the file name, like the Windows job, so the checksum file
+          # works from the artifact directory: `shasum -a 256 -c <file>.sha256`.
+          (cd dist/installers && shasum -a 256 "$name" > "$name.sha256")
+          cat "dist/installers/$name.sha256"
+          {
+            echo "### macOS DMG (unsigned)"
+            echo ""
+            echo "- artifact: \`$name\`"
+            echo "- sha256: \`$(cut -d' ' -f1 "dist/installers/$name.sha256")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -96,6 +161,7 @@ jobs:
           if-no-files-found: error
           path: |
             apps/desktop/dist/installers/*.dmg
+            apps/desktop/dist/installers/*.dmg.sha256
             apps/desktop/dist/installers/*.zip
             apps/desktop/dist/installers/*.blockmap
             apps/desktop/dist/installers/*.yml

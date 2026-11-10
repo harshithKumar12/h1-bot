@@ -5,7 +5,7 @@
  * `<install>/resources/runtime/`, i.e. `process.resourcesPath/runtime` at run
  * time. It contains:
  *
- *   h1bot-runtime.exe   the Bun runtime, renamed; runs the server script
+ *   h1bot-runtime[.exe]   the Bun runtime, renamed; runs the server script
  *   server.js           the loopback runtime server, one bundle
  *   packages/           the vendored SDK bundle, at the path the server
  *                       resolves by URL relative to itself
@@ -145,9 +145,15 @@ runBun([
 requirePath(path.join(stage, SERVER_REL, 'server.js'), STAGE_HINT)
 
 // 3. Packages that cannot be bundled: the PTY native library pair and `ws`.
+//    The PTY package name is the one `@h1bot/pty` resolves at run time, so it
+//    has to match the platform (and glibc flavour) this build runs on.
+const ptyTarget = [process.platform, process.arch, process.platform === 'linux' ? 'gnu' : '']
+  .filter(Boolean)
+  .join('-')
+const ptyPackage = `@opencode/pty-${ptyTarget}`
 copyPackage('ws', path.join(stage, 'node_modules', 'ws'))
 copyPackage('bun-pty', path.join(stage, 'node_modules', 'bun-pty'))
-copyPackage('@opencode/pty-win32-x64', path.join(stage, 'node_modules', '@opencode', 'pty-win32-x64'))
+copyPackage(ptyPackage, path.join(stage, 'node_modules', '@opencode', `pty-${ptyTarget}`))
 const ptyShim = path.join(vendored, 'packages', 'process-daemon', 'npm')
 mkdirSync(path.join(stage, 'node_modules', '@h1bot', 'pty'), { recursive: true })
 for (const file of ['index.js', 'index.d.ts', 'package.json']) {
@@ -155,12 +161,15 @@ for (const file of ['index.js', 'index.d.ts', 'package.json']) {
 }
 
 // 4. The Bun runtime, renamed. Shipping it (instead of compiling one) is what
-//    keeps file-relative resolution working; see the header.
+//    keeps file-relative resolution working; see the header. The name has no
+//    `.exe` on macOS/Linux; `runtimeName` is what the shell spawns from the
+//    manifest, so the extension only has to be right for the host.
 const bunBinary = process.execPath
 if (!/^bun(\.exe)?$/i.test(path.basename(bunBinary))) {
   fail(`build:runtime must run under Bun (got ${bunBinary})`)
 }
-cpSync(bunBinary, path.join(stage, 'h1bot-runtime.exe'))
+const runtimeName = process.platform === 'win32' ? 'h1bot-runtime.exe' : 'h1bot-runtime'
+cpSync(bunBinary, path.join(stage, runtimeName))
 
 // 5. Manifest for the shell and for support.
 const manifest = {
@@ -168,7 +177,7 @@ const manifest = {
   builtAt: new Date().toISOString(),
   platform: process.platform,
   arch: process.arch,
-  runtime: 'h1bot-runtime.exe',
+  runtime: runtimeName,
   entry: path.join(SERVER_REL, 'server.js').split(path.sep).join('/'),
   bun: spawnSync(bunBinary, ['--version'], { encoding: 'utf8' }).stdout.trim(),
 }
