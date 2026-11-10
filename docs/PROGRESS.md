@@ -1073,6 +1073,89 @@ branch makes the code a real credential hand-off. Protocol and its audit:
   real and tested; the screens need a follow-up to consume them. Q8 additionally
   needs a deployed control plane, not a loopback one.
 
+### S10 installed-app acceptance (2026-11-10)
+
+Ran the packaged Windows app from a clean worktree at
+`f3df00165f409c78f691e8788cb76db2143339bc` against a local control plane
+(`apps/api` + PGlite over TCP) and the local website, with both addresses baked
+into the installer through `H1BOT_CONTROL_PLANE_URL` / `H1BOT_WEBSITE_URL`.
+Full environment, artifact hashes and the per-step PASS/FAIL table are in
+`docs/release/ACCEPTANCE.md`; screenshots in `docs/qa/screens/installed/`.
+**The journey fails at pairing; Q8 stays unticked.**
+
+**CI is red before packaging.** No `Release desktop` run had ever existed for
+this repo. Dispatched run `42767621785` (`channel=dev`) on `f3df001`: the
+`windows` job fails at "Build the NSIS installer" (exit 1), `macos` is
+cancelled, `publish` skipped, so there is no CI `.exe` to hash or inspect. The
+log is the same failure as locally: `error: Could not resolve: "@h1bot/client"`
+at `packages/opencode-core/packages/sdk/src/index.ts:4:29`, then
+`[build-runtime] … failed (exit 1)`. Cause: the root `workspaces` list omits
+`packages/opencode-core`, so its nested `workspace:*` dependencies are never
+linked by the root install. A `bun install` inside `packages/opencode-core`
+fixes it locally (1293 packages), but the workflow never runs that, so the
+release job cannot produce an installer as written.
+
+**Built and installed a local test installer.** `package:win` from the worktree
+produced `h1bot-0.0.0-windows-x64.exe`, 170,392,695 bytes, SHA-256
+`0E5058D1…9FDAAABC`, `NotSigned` with no signer. Silent install exits 0 to
+`%LOCALAPPDATA%\Programs\H1bot`; Desktop and Start Menu shortcuts point at
+`H1bot.exe`; the window title is `H1bot`; the runtime is the real sidecar
+(`local-server.json` on a random loopback port, `/api/bootstrap` 200).
+
+**What passed.** Web signup/login, code minting, `h1bot://pair?code=…` focusing
+the app and showing the code, and the website's `POST /api/device/pair` (200,
+"S10 QA Windows" linked). In the app: native-only window controls, no fake mac
+dots, no sample data, no vendor branding, model endpoint + model + key saved
+(key lands in Credential Manager as `h1bot/secrets/model.openai-compatible.apiKey`
+and appears nowhere in app data or logs), `Ctrl+J` opening the four-tab panel,
+and the blocking startup-error screen ("The local server did not start … never
+falls back to sample data") when `resources/runtime` is removed.
+
+**Failure 1 — the packaged app cannot get a control-plane session; pairing never
+completes.** The runtime child is spawned with a fixed env allowlist that
+excludes `H1BOT_CONTROL_PLANE_TOKEN` (`apps/desktop/src/shell/runtime-server.ts`)
+and nothing else writes it, so `ControlPlaneClient` is `null`:
+`GET /api/pairing` → `{"paired":false,"controlPlaneConfigured":false}`,
+`POST /api/pairing-code` → 409 `control_plane_unconfigured`, and
+`GET /api/entitlement` → `entitlement:null`,
+`error.code=control_plane_unconfigured`. Repro: mint a code on the website, run
+`h1bot://pair?code=<CODE>`, authorize it on `#/device/<CODE>` (the website says
+the computer is linked and "the app should move past the sign-in screen on its
+own"), then watch the app stay on "Waiting for approval in your browser. This
+window updates by itself." indefinitely (`07-app-still-waiting.png`). The app
+side has no status polling against the control plane, only the local
+`/api/pairing`.
+
+**Failure 2 — entitlement and everything gated on it.** With no entitlement the
+workspace renders "Plan ended · Free allowance", the rail "New bot" button and
+"Create a bot" are locked, and `POST /api/bots` is refused. Consequences: no
+bot, no model run, so the approval task, kill-via-Task-Manager/resume, checkpoint
+diff/revert, Files tree and Terminal command history (all per-bot views that show
+"No bot selected") could not be exercised against this build. A real expired or
+read-only plan state could not be produced either; the null-entitlement fallback
+is a different state.
+
+**Failure 3 — the endpoint and model do not survive a relaunch.** `Base URL` and
+`Model name` are written to `localStorage` (`h1bot.model.endpoint`) by
+`apps/desktop/src/renderer/lib/model-config.ts`, but the renderer is served from
+the runtime's random-port origin (`http://127.0.0.1:<port>/`). Every launch gets
+a new port, so a fresh origin has empty storage: after the restart above,
+`localStorage.getItem('h1bot.model.endpoint')` is `null` and Settings would show
+empty fields, while the API key remains in Credential Manager. Repro: save an
+endpoint and model, quit the app, relaunch, open Settings — both fields are
+blank. This also means a resumed task would not have the endpoint it was
+configured with.
+
+**Deviation: a feature-code fix the user asked for.** The app drew a second row
+of window buttons under the native ones because `readNativeWindowControls`
+compared the preload's object (`{overlay,inset,height}`) to `true`.
+`apps/desktop/src/renderer/shell/native-window.ts` now accepts the object form and a
+regression test covers it (`test/native-window.test.tsx`, 13/13 pass,
+`bun run typecheck` exit 0); the rebuilt installer above carries the fix
+(`data-window-controls="native"`, `.window__buttons` absent, native minimize hot
+spot works). This is the only feature code touched; everything else above is
+reported, not fixed.
+
 ### L6
 - New runtime-server routes: `GET /api/tasks/:id/checkpoints` (summaries with
   snapshot presence, files and bytes), `GET /api/tasks/:id/checkpoints/:checkpointId/diff`
