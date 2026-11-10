@@ -120,4 +120,67 @@ describe('work panel wiring (L6)', () => {
 
     expect(within(panel).getByText('No browser session yet')).toBeInTheDocument()
   })
+
+  it('lists the workspace tree under Review → All files', async () => {
+    const deps = await makeDeps()
+    const workspaceTree = vi.fn(() =>
+      Promise.resolve({
+        path: '.',
+        truncated: false,
+        entries: [
+          { path: 'src', name: 'src', type: 'directory' as const, size: 0, mtimeMs: NOW, depth: 0 },
+          {
+            path: 'src/app.ts',
+            name: 'app.ts',
+            type: 'file' as const,
+            size: 1024,
+            mtimeMs: NOW,
+            depth: 1,
+          },
+        ],
+      }),
+    )
+    renderWorkspace({ ...deps, backend: panelBackend(deps, { workspaceTree }) })
+
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Review' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'All files' }))
+
+    expect(await within(panel).findByText('app.ts')).toBeInTheDocument()
+    expect(within(panel).getByText('src')).toBeInTheDocument()
+    expect(within(panel).getByText('Folder')).toBeInTheDocument()
+    expect(within(panel).getByText('1.0 KB')).toBeInTheDocument()
+    expect(workspaceTree).toHaveBeenCalledWith('bot_build')
+  })
+
+  it('shows an honest empty state when the workspace tree is empty or missing', async () => {
+    const deps = await makeDeps()
+    const workspaceTree = vi.fn(() => Promise.resolve({ path: '.', truncated: false, entries: [] }))
+    const { unmount } = renderWorkspace({ ...deps, backend: panelBackend(deps, { workspaceTree }) })
+
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Review' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'All files' }))
+    expect(await within(panel).findByText('No files in this workspace yet')).toBeInTheDocument()
+    unmount()
+
+    renderWorkspace({ ...deps, backend: panelBackend(deps, {}) })
+    const second = openPanel()
+    fireEvent.click(within(second).getByRole('tab', { name: 'Review' }))
+    fireEvent.click(within(second).getByRole('button', { name: 'All files' }))
+    expect(within(second).getByText('No files to show')).toBeInTheDocument()
+  })
+
+  it('reports a workspace route failure without inventing files', async () => {
+    const deps = await makeDeps()
+    const workspaceTree = vi.fn(() => Promise.reject(new Error('route down')))
+    renderWorkspace({ ...deps, backend: panelBackend(deps, { workspaceTree }) })
+
+    const panel = openPanel()
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Review' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'All files' }))
+
+    expect(await within(panel).findByText('Could not read the workspace')).toBeInTheDocument()
+    expect(within(panel).queryByText('No files in this workspace yet')).not.toBeInTheDocument()
+  })
 })

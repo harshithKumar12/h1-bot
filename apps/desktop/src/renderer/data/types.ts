@@ -197,6 +197,26 @@ export interface McpServerSummary {
   readonly info?: { readonly name: string }
 }
 
+export type WorkspaceEntryType = 'file' | 'directory' | 'symlink' | 'other'
+
+/** One row of the bot's read-only workspace tree (Review → All files). */
+export interface WorkspaceTreeEntry {
+  /** Path relative to the workspace root, using forward slashes. */
+  readonly path: string
+  readonly name: string
+  readonly type: WorkspaceEntryType
+  readonly size: number
+  readonly mtimeMs: number
+  /** 0 for a direct child of the requested folder. */
+  readonly depth: number
+}
+
+export interface WorkspaceTree {
+  readonly path: string
+  readonly entries: readonly WorkspaceTreeEntry[]
+  readonly truncated: boolean
+}
+
 /**
  * Optional live backend. `mock-workspace.ts` leaves it undefined; the local
  * server bridge supplies it so bot CRUD and threads persist. All new work is
@@ -227,6 +247,8 @@ export interface DesktopBackend {
   listWorkflows?(): Promise<WorkflowSummary[]>
   /** Automation tab: connected MCP servers (L6 route). */
   listMcpServers?(): Promise<McpServerSummary[]>
+  /** Review → All files: the bot's read-only workspace tree (L6 route). */
+  workspaceTree?(botId: string, query?: { readonly path?: string; readonly depth?: number }): Promise<WorkspaceTree>
 }
 
 export interface DesktopDeps {

@@ -76,6 +76,8 @@ export function readPreview(search: string, now: number): Preview | null {
     }
   }
   if (value === 'workspace' || value === 'approval') return { screen: 'workspace', deps: { now } }
+  // Dev-only: workspace with a fixture backend so the wired work panel shows rows.
+  if (value === 'panel') return { screen: 'workspace', deps: { now, panelData: true } }
 
   return null
 }

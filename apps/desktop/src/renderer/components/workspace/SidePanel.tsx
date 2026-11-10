@@ -10,6 +10,8 @@ import type {
   ToolRow,
   TriggerSummary,
   WorkflowSummary,
+  WorkspaceTree,
+  WorkspaceTreeEntry,
 } from '../../data/types'
 import { Icon, type IconName } from '../ui/Icon'
 
@@ -140,6 +142,30 @@ function CheckpointChangeCard({ change }: { change: CheckpointDiff['files'][numb
   )
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** One workspace row: depth indents the name, the chip says what it is. */
+function FileCard({ entry }: { entry: WorkspaceTreeEntry }) {
+  const directory = entry.type === 'directory'
+  return (
+    <li className="routine-card" style={{ marginLeft: `${Math.min(entry.depth, 8) * 14}px` }}>
+      <div className="routine-card__top">
+        <span className="routine-card__icon" aria-hidden="true">
+          <Icon name={directory ? 'folder' : 'file'} size={15} />
+        </span>
+        <span className="routine-card__name">{entry.name}</span>
+        <span className="chip chip--sm">
+          {directory ? 'Folder' : entry.type === 'file' ? formatBytes(entry.size) : entry.type}
+        </span>
+      </div>
+    </li>
+  )
+}
+
 /**
  * Work panel (design-desktop §6). Four tabs, closed by default at the
  * Workspace level. Every tab shows only what the runtime reports; a missing
@@ -172,6 +198,9 @@ export function SidePanel({
   const [checkpoints, setCheckpoints] = useState<readonly CheckpointSummary[] | null>(null)
   const [diff, setDiff] = useState<CheckpointDiff | null>(null)
   const [pendingRevert, setPendingRevert] = useState<string | null>(null)
+  const [reviewView, setReviewView] = useState<'changes' | 'files'>('changes')
+  const [tree, setTree] = useState<WorkspaceTree | null>(null)
+  const [treeFailed, setTreeFailed] = useState(false)
 
   const notify = (message: string, tone: 'success' | 'error' = 'success'): void => onNotify?.(message, tone)
 
@@ -234,6 +263,32 @@ export function SidePanel({
     setDiff(null)
     setPendingRevert(null)
   }, [taskId])
+
+  // The workspace tree is per bot, so a new bot clears the previous listing.
+  const treeBotId = bot?.id
+  useEffect(() => {
+    setTree(null)
+    setTreeFailed(false)
+  }, [treeBotId])
+
+  useEffect(() => {
+    const client = backend
+    if (client?.workspaceTree === undefined || treeBotId === undefined || tab !== 'review' || reviewView !== 'files') return
+    let active = true
+    client
+      .workspaceTree(treeBotId)
+      .then((next) => {
+        if (active) setTree(next)
+      })
+      .catch(() => {
+        if (!active) return
+        setTree(null)
+        setTreeFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [backend, treeBotId, tab, reviewView])
 
   useEffect(() => {
     const client = backend
@@ -479,13 +534,64 @@ export function SidePanel({
               title="No changes to review"
               text="Files the bot changes and their checkpoints appear here. The local runtime does not report diffs yet."
             />
-          ) : taskId === undefined ? (
-            <Empty title="No changes to review" text="Checkpoints appear here once this bot starts a task." />
-          ) : checkpoints === null ? (
-            <p className="panel__label">Loading checkpoints…</p>
           ) : (
             <>
-              {checkpoints.length === 0 ? (
+              <div className="panel__switch" role="group" aria-label="Review view">
+                <button
+                  type="button"
+                  className="btn btn--glass btn--sm"
+                  aria-pressed={reviewView === 'changes'}
+                  onClick={() => setReviewView('changes')}
+                >
+                  Changes
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--glass btn--sm"
+                  aria-pressed={reviewView === 'files'}
+                  onClick={() => setReviewView('files')}
+                >
+                  All files
+                </button>
+              </div>
+
+              {reviewView === 'files' ? (
+                backend.workspaceTree === undefined ? (
+                  <Empty
+                    title="No files to show"
+                    text="The local runtime does not report a workspace tree yet."
+                  />
+                ) : treeFailed ? (
+                  <Empty
+                    title="Could not read the workspace"
+                    text="The local runtime did not answer for this bot's folder. Try again in a moment."
+                  />
+                ) : tree === null ? (
+                  <p className="panel__label">Loading files…</p>
+                ) : tree.entries.length === 0 ? (
+                  <Empty
+                    title="No files in this workspace yet"
+                    text="Files appear here once the bot creates them in its folder."
+                  />
+                ) : (
+                  <>
+                    <ul className="routines">
+                      {tree.entries.map((entry) => (
+                        <FileCard key={entry.path} entry={entry} />
+                      ))}
+                    </ul>
+                    {tree.truncated ? (
+                      <p className="panel__label">The listing is truncated; the folder is large.</p>
+                    ) : null}
+                  </>
+                )
+              ) : taskId === undefined ? (
+                <Empty title="No changes to review" text="Checkpoints appear here once this bot starts a task." />
+              ) : checkpoints === null ? (
+                <p className="panel__label">Loading checkpoints…</p>
+              ) : (
+                <>
+                  {checkpoints.length === 0 ? (
                 <Empty title="No changes to review" text="This task has no checkpoints yet." />
               ) : (
                 <ul className="routines">
@@ -547,6 +653,8 @@ export function SidePanel({
                     </button>
                   )}
                 </section>
+              )}
+                </>
               )}
             </>
           )
