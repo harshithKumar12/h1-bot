@@ -2,8 +2,6 @@
 dist/
 build/
 out/
-# Compiled runtime sidecar (`bun run build:runtime`), shipped inside the installer
-apps/desktop/resources/runtime-server*
 
 # Dependencies
 node_modules/

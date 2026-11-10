@@ -149,11 +149,35 @@ plan-ended copy.
 | S2 API, device auth | None | `GET /account`, `/device`, `/entitlement` were session-only | Device bearer accepted on those three reads; row lookup enforces revocation |
 | S3 renderer, pairing status | Timer-driven mock ("finishPairing") | Not real state | Renderer is out of this branch's scope; the runtime now exposes real status and the shell redeems. UI wiring is recorded in `docs/PROGRESS.md` |
 | S3 renderer, "Plan ended" | Could be reached from a fabricated expired entitlement | **Violation**: offline looked like plan end | Bridge no longer fabricates `status: "expired"` |
-| S7 runtime, control-plane client | Built only from `H1BOT_CONTROL_PLANE_URL` + `H1BOT_CONTROL_PLANE_TOKEN` | Env-based credential, no pairing redemption | Built from build-time API base URL + `device.token`; token env var removed |
+| S7 runtime, control-plane client | Built only from `H1BOT_CONTROL_PLANE_URL` + `H1BOT_CONTROL_PLANE_TOKEN` | Env-based credential, no pairing redemption | Base URL comes from the shell's build config; the bearer is the stored `device.token`; `H1BOT_CONTROL_PLANE_TOKEN` is no longer read |
 | S7 runtime, pairing routes | Only `POST /api/pairing-code` (mint from desktop) | No redeem, no status | Added `GET /api/pairing/status`, `POST /api/pairing/redeem`, `POST /api/pairing/retry` |
 | S7 runtime, persistent settings | None | Endpoint/model/permissions only in renderer storage | `GET/PATCH /api/settings` backed by the SQLite `settings` table |
-| S9 shell, deep link | Parsed and forwarded to the renderer, nothing redeemed | **Violation**: the app never completed pairing | Main process redeems the code through the local runtime |
-| S9 shell, runtime server | Never spawned | Packaged app had no local API | Shell spawns and stops the bundled runtime server, injects its loopback target |
+| S9 shell, deep link | Parsed and forwarded to the renderer, nothing redeemed | **Violation**: the app never completed pairing | Main process redeems the code through the local runtime (`src/shell/pairing.ts`) |
+| S9 shell, runtime server | Supervised sidecar already existed | Correct, but the renderer had no pairing route to call | Reused as-is: the shell now also drives redemption and reports the outcome to the renderer |
+
+### 7.1 Sidecar and configuration on the current base
+
+The packaged app runs the runtime as a supervised child process
+(`apps/desktop/src/shell/runtime-server.ts` → `<install>/resources/runtime/h1bot-runtime.exe`
+with `server.js` beside it, built by `scripts/build-runtime.mjs`; entry
+`packages/runtime-server/src/desktop-entry.ts`). This branch does not replace
+that supervisor: it adds `POST /api/pairing/redeem`, `GET /api/pairing/status`,
+`POST /api/pairing/retry` and `GET/PATCH /api/settings` to the server the
+supervisor already starts, and calls `/api/pairing/redeem` from the main
+process when a `h1bot://pair` link arrives.
+
+The control-plane URL is not an environment variable the user can set on the
+installed app. `scripts/build-config.mjs` bakes `H1BOT_CONTROL_PLANE_URL` (or
+the production default) into `dist/shell/build-config.json`, the shell passes it
+to the sidecar as `H1BOT_CONTROL_PLANE_URL`, and `loadServerConfig` falls back to
+`H1BOT_API_BASE_URL` (dev/beta only) and then `https://api.h1bot.app`. A user's
+saved `endpoint` in settings takes precedence over all three.
+
+The credential store is reached through the sidecar's command runner
+(`packages/runtime-server/src/desktop-runner.ts`), which feeds the PowerShell
+helper script to stdin one line at a time: Windows PowerShell 5.1 silently drops
+a large single stdin write, which is why a direct `-Command -` call exits 0 with
+empty stdout.
 
 Not fixed here (outside the allowed directories, tracked in
 `docs/PROGRESS.md`): the S3 renderer's mock pairing screen and the exact

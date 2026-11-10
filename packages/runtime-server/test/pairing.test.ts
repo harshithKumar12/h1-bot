@@ -76,8 +76,9 @@ function fakeControlPlane(options: FakeControlPlaneOptions = {}): FakeControlPla
       const code = canonicalCode(body.code ?? '')
       codes.push(code)
       if (paired || code !== validCode) {
+        // The contract's `ApiError` is flat: `{ code, message }`.
         return jsonResponse(
-          { error: { code: 'pairing_code_invalid', message: 'This pairing code is not valid.' } },
+          { code: 'pairing_code_invalid', message: 'This pairing code is not valid.' },
           400,
         )
       }
@@ -93,7 +94,7 @@ function fakeControlPlane(options: FakeControlPlaneOptions = {}): FakeControlPla
 
     if (authorization !== `Bearer ${CREDENTIAL}` || revoked) {
       return jsonResponse(
-        { error: { code: 'device_revoked', message: 'This computer is no longer authorized.' } },
+        { code: 'device_revoked', message: 'This computer is no longer authorized.' },
         401,
       )
     }
@@ -102,7 +103,7 @@ function fakeControlPlane(options: FakeControlPlaneOptions = {}): FakeControlPla
     }
     if (url.pathname === '/account') return jsonResponse({ email: 'ada@example.com', name: 'Ada Rao' })
     if (url.pathname === '/device') return jsonResponse([{ id: 'dev_paired_1' }])
-    return jsonResponse({ error: { code: 'not_found' } }, 404)
+    return jsonResponse({ code: 'not_found', message: 'No such endpoint.' }, 404)
   }) as typeof fetch
 
   return {

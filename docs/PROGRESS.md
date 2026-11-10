@@ -17,6 +17,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
 | L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
+| L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 
 ## Notes per session
 ### S0
@@ -971,6 +972,106 @@ package from it.
   `RAZORPAY_*` as *not read yet* until the adapter (S2-owned) lands.
 - `apps/web` hardcodes `USD`: INR needs `apps/web/scripts/generate-pricing.ts` and
   `apps/web/src/content/plans.ts` switched to `INR`/`en-IN`.
+
+### L7
+**Device pairing end to end, 2026-11-10 (branch `l7-pairing`, rebased onto `f3df001`).**
+
+The website minted a code and the renderer then pretended to pair: nothing was
+actually exchanged, no credential was kept, and the plan came from a mock. This
+branch makes the code a real credential hand-off. Protocol and its audit:
+`docs/release/PAIRING.md`.
+
+- **Control plane (`apps/api`).** `POST /device/pair` no longer requires a
+  session — the single-use code is the proof. It returns `Device` **plus**
+  `credential` and `credentialExpiresAt`. The credential is an HMAC token
+  (`typ: "device"`, `sub: accountId`, `did: deviceId`, `iat`, `exp`, 30-day TTL)
+  and every request carrying it also looks up the device row, so revocation is
+  immediate even though the token is stateless. `GET /account`, `GET /device`
+  and `GET /entitlement` accept it; logout, profile edits, code minting and
+  billing stay session-only. A bearer on `/device/pair` is now optional and must
+  match the code's account; missing, wrong, expired, reused and wrong-account
+  codes all return the same `400 pairing_code_invalid`. Additive only: the shape
+  is requested in `docs/CONTRACT-REQUESTS.md` because `packages/contracts` is
+  frozen.
+- **Runtime (`packages/runtime-server`).** New pairing service (`redeem`,
+  `status`, `retry`) plus routes `GET /api/pairing/status`,
+  `POST /api/pairing/redeem`, `POST /api/pairing/retry`. The credential goes to
+  `SecretsPort` only (`device.token`); nothing reads it back. The entitlement
+  client is built **after** pairing from the build-time API base URL and that
+  credential, and a `401` deletes the credential and forgets the cached plan.
+  Non-secret settings (endpoint, default model, permission default) live in the
+  SQLite `settings` table through a second connection (`settings.ts`), exposed as
+  `GET`/`PATCH /api/settings`. The legacy `POST /api/pairing-code` is kept but
+  always refuses with an explanation: `control_plane_unconfigured` (409)
+  unpaired, `pairing_code_requires_website` (409) paired. Control-plane 4xx
+  refusals are translated (409 kept, other 4xx → 400) so the UI can act on them.
+- **Shell and bridge (`apps/desktop/src/shell`, `src/bridge`).** The main
+  process redeems a `h1bot://pair?code=…` link through the loopback runtime
+  (`src/shell/pairing.ts`) and tells the renderer only the outcome state — a
+  secret-free object. The bridge stops fabricating an `expired` entitlement:
+  unpaired or offline now reads `free`/`active` with botLimit 2, so the app can
+  never show "Plan ended" for a computer that is merely not connected.
+- **Website (`apps/web`).** `DevicePage` mints the code and opens the deep link.
+  It no longer calls `POST /device/pair` itself — the audit entry in
+  `PAIRING.md` §7 marks that as the violation it was.
+- **Windows credential store.** No shim was needed on the rebased base: `main`
+  already carries the real fix. `packages/safety/src/secrets/windows.ts` sends
+  the helper script via `-EncodedCommand` and the payload on stdin, because
+  `powershell.exe -Command -` executes stdin one line at a time and silently
+  drops multi-line blocks — which made every credential operation exit 0 with
+  empty stdout. `packages/runtime-server/src/desktop-runner.ts` additionally
+  feeds the script to the child one line at a time. Verified on the installed
+  app: the credential is present after pairing (`* NONE *` absent) and gone
+  after revocation (`* NONE *`). My first pass on the older base carried a
+  compose-time `os-secrets.ts` shim for the same bug; the rebase dropped it as
+  redundant.
+- **Config.** The installed app does not take a control-plane URL from the user:
+  `scripts/build-config.mjs` bakes `H1BOT_CONTROL_PLANE_URL` into
+  `dist/shell/build-config.json`, the shell forwards it, and `loadServerConfig`
+  falls back `H1BOT_API_BASE_URL` (dev/beta only) → `H1BOT_CONTROL_PLANE_URL` →
+  `https://api.h1bot.app`. A saved `endpoint` setting wins over all three.
+  `H1BOT_CONTROL_PLANE_TOKEN` is no longer read.
+- **Tests.** 12 pairing/settings cases in
+  `packages/runtime-server/test/pairing.test.ts`: happy path, expired, reused,
+  wrong account, revoked, persistence across relaunch, and "the API key never
+  lands in settings, diagnostics or the database". `apps/api/test/device.test.ts`
+  covers the credential, the device-token scope and revocation. A bug this
+  surfaced: `control-plane.ts` only parsed a *nested* `{ error: { code } }`
+  refusal, while the contract's `ApiError` is flat `{ code, message }`, so every
+  refusal degraded to `control_plane_400`; it now accepts both.
+- **Gates (final code).** `bun run typecheck` exit 0 (10/10 workspaces);
+  `bun run test` exit 0 (desktop 203/25 files, runtime-server 99, api 122,
+  web 97, runtime 51, automation 269, safety 251, contracts 41, harness 69,
+  design-tokens 4); `bun run build` exit 0 (10/10). `bun run lint` exits 1 on a
+  **pre-existing** upstream warning in
+  `apps/desktop/src/renderer/data/mock-workspace.ts:385`
+  (`unicorn(consistent-function-scoping)`, introduced by `d64c957` on `main`);
+  `origin/main`'s copy of that file produces the identical warning, and every
+  directory this branch touches is clean under `--deny-warnings`.
+- **Packaged acceptance.** Built `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe`
+  (170.4 MB, unsigned dev build, packaged with
+  `H1BOT_CONTROL_PLANE_URL=http://127.0.0.1:4787`), installed it to
+  `%LOCALAPPDATA%\Programs\H1bot`, and drove it with Playwright's Electron
+  support against a real `apps/api` over `MemoryStore`. **25/25 steps pass**:
+  sign-up → no devices → mint code → deep link → sidecar descriptor → redeem →
+  paired (`accountId` present, no `credential` field in the payload) → credential
+  present in Credential Manager → `plan=trial` loaded → code replay refused
+  (`pairing_code_invalid`) → device listed on the account → settings persisted
+  and key-free → dead-port endpoint gives `offline`/`paired` (never plan ended)
+  with the cached plan kept → retry recovers → relaunch keeps the credential →
+  settings survive → revoke 204 → `revoked`, credential gone (`* NONE *`),
+  settings intact. Harness and screenshots: `D:\Temp\opencode\l7-acceptance\`
+  (not committed); journey source is reproducible from that directory.
+- **Still unticked, with the reason.** **D11** (sign-in and device authorization
+  screens) and **Q8** (packaged six-step journey against a live control plane)
+  stay open: the renderer (`apps/desktop/src/renderer`, outside this branch's
+  allowed scope) still runs the *reverse* pairing UI — the harness recorded it
+  showing "Pair this computer … enter this code … Waiting for approval" for a
+  code the runtime minted, while the real state underneath said `paired`. It also
+  does not poll `/api/pairing/status` and does not render the "Not connected"
+  banner from `connectivity.online`. The runtime, bridge, shell and API state are
+  real and tested; the screens need a follow-up to consume them. Q8 additionally
+  needs a deployed control plane, not a loopback one.
 
 ### L6
 - New runtime-server routes: `GET /api/tasks/:id/checkpoints` (summaries with

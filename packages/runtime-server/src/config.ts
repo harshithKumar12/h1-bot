@@ -23,7 +23,8 @@ export interface ServerConfig {
   readonly descriptorPath: string
   readonly entitlementCachePath: string
   /**
-   * Control-plane (apps/api) base URL. Baked in at build time; a dev or beta
+   * Control-plane (apps/api) base URL. Baked in at build time by the shell
+   * (`H1BOT_CONTROL_PLANE_URL`, see `scripts/build-config.mjs`); a dev or beta
    * build may override it with `H1BOT_API_BASE_URL` (never in production).
    */
   readonly apiBaseUrl: string
@@ -105,11 +106,17 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     ...new Set([...(configuredOrigins.length > 0 ? configuredOrigins : DEFAULT_DEV_ORIGINS), 'h1bot://app']),
   ]
   const port = readInt(env.H1BOT_LOCAL_PORT, 0, 0)
-  // A packaged prod build must talk to the real API; only dev/beta builds may
-  // point somewhere else (a local apps/api during acceptance runs).
+  // The shell passes the build-time control-plane URL; a dev/beta build may also
+  // point somewhere else explicitly (a local apps/api during acceptance runs).
+  // A production build always talks to the URL its build configured.
   const channel = (readString(env.H1BOT_CHANNEL) ?? 'dev').toLowerCase()
-  const apiOverride = channel === 'prod' ? null : readString(env.H1BOT_API_BASE_URL)
-  const apiBaseUrl = (apiOverride ?? DEFAULT_API_BASE_URL).replace(/\/+$/, '')
+  const apiOverride =
+    channel === 'prod' ? null : readString(env.H1BOT_API_BASE_URL)
+  const apiBaseUrl = (
+    apiOverride ??
+    readString(env.H1BOT_CONTROL_PLANE_URL) ??
+    DEFAULT_API_BASE_URL
+  ).replace(/\/+$/, '')
 
   return {
     host,

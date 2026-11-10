@@ -194,9 +194,16 @@ export class ControlPlaneClient {
     }
     if (!response.ok) {
       let code = `control_plane_${response.status}`
+      // `ApiError` in the frozen contract is flat (`{ code, message }`); older
+      // servers and the test fake nested it under `error`. Accept both so a
+      // refusal keeps its stable code instead of degrading to a status string.
       try {
-        const payload = (await response.json()) as { error?: { code?: unknown } }
-        if (typeof payload.error?.code === 'string') code = payload.error.code
+        const payload = (await response.json()) as {
+          code?: unknown
+          error?: { code?: unknown }
+        }
+        if (typeof payload.code === 'string') code = payload.code
+        else if (typeof payload.error?.code === 'string') code = payload.error.code
       } catch {
         // Non-JSON error body; keep the status-derived code.
       }
