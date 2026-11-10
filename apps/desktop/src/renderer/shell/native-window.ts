@@ -24,10 +24,14 @@ type Unsubscribe = () => void
 export interface NativeBridge {
   /**
    * Set by a shell that draws the OS caption buttons itself (Windows
-   * `titleBarOverlay`). Missing means false: the renderer must draw its own
-   * plain glyph buttons so the window can still be closed.
+   * `titleBarOverlay`). The preload exposes the object form
+   * (`{ overlay, inset, height }`); a bare boolean is kept for older shells.
+   * Missing means false: the renderer must draw its own plain glyph buttons so
+   * the window can still be closed.
    */
-  readonly nativeWindowControls?: boolean
+  readonly nativeWindowControls?:
+    | boolean
+    | { readonly overlay?: boolean; readonly inset?: boolean; readonly height?: number }
   readonly window: {
     readonly nativeWindowControls?: boolean
     reveal(): void
@@ -87,10 +91,18 @@ export function getNativeBridge(scope: unknown = globalThis): NativeBridge | nul
  * The shell owns the title bar. When it reports native caption buttons the
  * renderer draws none and reserves their space; when the flag is missing it is
  * treated as false (hard requirement 2).
+ *
+ * The preload reports `{ overlay, inset, height }`; both of the OS-drawn cases
+ * mean "do not draw our own buttons". A bare boolean stays supported.
  */
 export function readNativeWindowControls(bridge: NativeBridge | null): boolean {
   if (bridge === null) return false
-  return bridge.nativeWindowControls === true || bridge.window.nativeWindowControls === true
+  const flag = bridge.nativeWindowControls
+  if (flag === true) return true
+  if (typeof flag === 'object' && flag !== null) {
+    return flag.overlay === true || flag.inset === true
+  }
+  return bridge.window.nativeWindowControls === true
 }
 
 export interface AppInfo {

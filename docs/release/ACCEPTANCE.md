@@ -1,3 +1,129 @@
+# S10 installed-app acceptance — 2026-11-10
+
+Status: **FAILED**. The packaged app cannot obtain a control-plane session, so the
+journey stops at pairing: the website links the computer, the app never notices,
+entitlement stays `null`, and the workspace renders as "Plan ended". Details and
+reproduction are below. Everything was run against a **packaged, installed**
+build, not `bun run dev`.
+
+## Build and CI
+
+| Field | Value |
+|---|---|
+| Commit | `f3df00165f409c78f691e8788cb76db2143339bc` (fetched `origin/main` at run start) |
+| Checkout | clean detached worktree `D:\Temp\opencode\s10-rc` |
+| CI run | `release-desktop.yml` run `42767621785`, dispatched with `channel=dev` |
+| CI result | **`windows` job FAILED** at "Build the NSIS installer"; `macos` cancelled; `publish` skipped — **no CI-produced `.exe` exists**, so its hash and signature cannot be reported |
+| CI failure | `error: Could not resolve: "@h1bot/client"` at `packages/opencode-core/packages/sdk/src/index.ts:4:29`, then `[build-runtime] … failed (exit 1)`; identical to the local failure before the workaround below |
+| Root cause | the root `workspaces` list omits `packages/opencode-core`, so its nested `workspace:*` dependencies are never linked by the root install |
+
+Local workaround used to get an installer at all (not part of the CI command):
+`bun install` inside `packages/opencode-core` (1293 packages), then
+`bun run --cwd apps/desktop package:win`. The CI job does not run that install,
+which is why it fails.
+
+## Artifact actually installed
+
+| Field | Value |
+|---|---|
+| Path | `D:\Temp\opencode\s10-rc\apps\desktop\dist\installers\h1bot-0.0.0-windows-x64.exe` |
+| Size | 170,392,695 bytes |
+| SHA-256 | `0E5058D1069D4262E3FAC2EF6BFA899834ED7BE85538B683D920D46D9FDAAABC` |
+| Signature | **unsigned** — `Get-AuthenticodeSignature` → `Status NotSigned`, empty `SignerCertificate`; no signing certificate on this host |
+| Product | H1bot, version `0.0.0`, channel `dev`, Electron 44.9.1 |
+| Build-time URLs | `http://127.0.0.1:8787`, `http://127.0.0.1:5174` (confirmed in `dist/shell/build-config.json`) |
+| Install | silent `/S` exit 0 → `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe`; Desktop and Start Menu shortcuts target that file |
+
+This is **not** the CI artifact (CI produced none). It is the same
+`package:win` command with the local URLs, after the out-of-band nested install.
+
+## Environment (exactly as run)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11 Home Single Language 10.0.26300 (build 26300), x64 |
+| Control plane | `apps/api` on `http://127.0.0.1:8787`, `H1BOT_PAYMENT_PROVIDER=fake`, migrations 001–003 applied |
+| Database | PGlite over TCP `127.0.0.1:5433`, data dir `D:/Temp/opencode/pgdata-s10`, `@electric-sql/pglite-socket` with `maxConnections: 12` (the default of 1 resets concurrent requests) |
+| Website | `apps/web` production build served at `http://127.0.0.1:5174`, `/api/*` proxied to `:8787`, built with `VITE_API_BASE_URL=/api` |
+| Test account | `s10-accept-20261110121747@example.com` (trial, 2 bots, 2 computers) |
+| Model | base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model `gemini-2.5-flash`; key read from `GEMINI_API_KEY` in the test shell and typed into Settings (never printed, never written to a log or the DB) |
+
+## Step results
+
+Screenshots are in `docs/qa/screens/installed/`.
+
+| # | Step | Result | Evidence |
+|---|---|---|---|
+| 1 | Silent install, shortcuts, `H1bot` product name | **PASS** | `00-launch.png`; shortcut targets read `…\Programs\H1bot\H1bot.exe` |
+| 2 | Launch, title exactly `H1bot` | **PASS** | window title `H1bot`; CDP target title `H1bot`; `00-launch.png` |
+| 3 | Native Windows window buttons, one row only | **PASS** | `data-window-controls="native"`; `navigator.windowControlsOverlay.visible === true`, titlebar area `1145×40` (137 px reserved for caption buttons); `.window__buttons` absent; clicking the minimize hot spot minimised the window. `00-window-controls.png` is a screen capture — this display does not composite the OS overlay glyphs into BitBlt, so the buttons are verified through the API and the click, not pixels (see the note below) |
+| 4 | No fake mac dots | **PASS** | only the empty `.window__chrome` drag strip remains; no `.traffic`/dot elements; `00-launch.png` |
+| 5 | No sample data (`Ledger`, `ada@studio.dev`) | **PASS** | not present in the renderer bundle served by the runtime or in any screen; empty states only (`08-app-workspace.png`) |
+| 6 | No model brand shown | **PASS** | screens show "OpenAI-compatible endpoint" and only the operator-typed `gemini-2.5-flash`; no vendor logo/name from the product |
+| 7 | Web sign-up and sign-in | **PASS** | `POST /api/account/signup` 201, `POST /api/account/login` 200, account page 200; `01-web-signup.png`, `03-web-account.png` |
+| 8 | Web mints a pairing code | **PASS** | `POST /devices/pairing-codes` 201; `02-web-pairing-code.png` |
+| 9 | `h1bot://` opens/focuses the app and shows the code | **PASS** | `h1bot://pair?code=ECW7KFW36H` focused the app and rendered `Pair this computer / ECW7KFW36H`; `04-deeplink-pair.png` |
+| 10 | Website authorizes the computer | **PASS** | `POST /api/device/pair` 200; "Computer authorized — S10 QA Windows"; `05-web-authorize.png`, `06-web-authorized.png` |
+| 11 | App detects the completed pairing | **FAIL** | app stays on "Waiting for approval in your browser. This window updates by itself." indefinitely; `07-app-still-waiting.png`; `GET /api/pairing` → `{"paired":false,"controlPlaneConfigured":false}` |
+| 12 | Entitlement loads in the app | **FAIL** | `GET /api/entitlement` → `entitlement:null`, `error.code=control_plane_unconfigured`; workspace shows "Plan ended · Free allowance" (`08-app-workspace.png`) |
+| 13 | Create a bot | **FAIL** | rail "New bot" and "Create a bot" are locked with "Your plan ended…"; `POST /api/bots` → **403** `{"error":{"code":"control_plane_unconfigured","message":"This computer is not connected to an account yet."}}`; `09-app-new-bot.png` |
+| 14 | Configure the model from the environment | **PASS** | Base URL + model saved; key saved through Settings → Windows Credential Manager target `h1bot/secrets/model.openai-compatible.apiKey`; key appears 0 times in app data/resources and the input is cleared; `11-app-key-saved.png` |
+| 14b | Model settings survive a relaunch | **FAIL** | base URL/model live in `localStorage` (`h1bot.model.endpoint`) on the runtime's random-port origin (`http://127.0.0.1:<port>/`); after relaunch the origin changes and both read back empty, while the key stays in Credential Manager. Probe after relaunch: `localStorage.getItem('h1bot.model.endpoint')` → `null` |
+| 15 | Task that needs approval → approve | **BLOCKED** | needs a bot; step 13 fails |
+| 16 | Kill via Task Manager mid-task → relaunch → resume → finish | **BLOCKED** | needs a task; step 15 fails |
+| 17 | `Ctrl+J` opens the four-tab work panel | **PASS** | panel opens with `Automation`, `Browser`, `Review`, `Terminal`; second `Ctrl+J` closes it; `13-app-work-panel.png`, `17-app-panel-closed.png` |
+| 18 | Review checkpoint diff / revert, Files tree, Terminal commands | **BLOCKED** | every tab shows "No bot selected"; these views are per-bot and need a task; `14-app-review-tab.png`, `15-app-terminal-tab.png` |
+| 19 | Expired / read-only plan states | **BLOCKED** | no control plane session, so a real expired plan cannot be produced; the null-entitlement fallback ("Plan ended") is not the same state |
+| 20 | Stop the runtime → blocking error screen, no mock data | **PASS** | with `resources/runtime` renamed and the app restarted, the shell loads `startup-error.html`: "The local server did not start … the app never falls back to sample data", with Try again / Save diagnostics; `18-runtime-stopped.png` |
+
+`GET /api/bootstrap` on the real runtime: 200 with `accountId:null` and
+`plan.error.code=control_plane_unconfigured`; `POST /api/pairing-code` → 409.
+K6 (real runtime, never mock data) holds. **Q8 is not ticked.**
+
+Screenshot note: in-app screens are CDP `Page.captureScreenshot` (page content,
+no OS chrome). `00-window-controls.png` is a `CopyFromScreen` capture of the
+window rect; on this host the composited caption glyphs are not present in a
+BitBlt, so the single control row is evidenced by the DOM attribute,
+`navigator.windowControlsOverlay` and the working minimize hot spot rather than
+by pixels in that file.
+
+## Failure and reproduction
+
+**The packaged app has no way to obtain or keep a control-plane session.**
+The runtime child process is started with a fixed env allowlist that excludes
+`H1BOT_CONTROL_PLANE_TOKEN` (`apps/desktop/src/shell/runtime-server.ts`,
+`ENV_ALLOWLIST`), and no shell or renderer code writes that token. The runtime
+therefore builds `controlPlane: null`, so `/api/pairing-code` returns 409, the
+app never polls the pairing status it just had approved, and the entitlement
+cache can never be filled.
+
+Reproduce:
+
+1. Start `apps/api` against Postgres/PGlite and serve `apps/web`; build the
+   installer with `H1BOT_CONTROL_PLANE_URL=http://127.0.0.1:8787` and
+   `H1BOT_WEBSITE_URL=http://127.0.0.1:5174`; install it.
+2. Sign up on the website, open `#/device`, and mint a code.
+3. Run `h1bot://pair?code=<CODE>`; the app shows the code and waits.
+4. On the website open `#/device/<CODE>`, name the computer, and click
+   **Authorize this computer** → 200, device appears on the account page.
+5. The app still says it is waiting; `GET /api/pairing` is `paired:false`,
+   `controlPlaneConfigured:false`; entitlement is `null`, so the workspace says
+   "Plan ended" and bot creation is locked.
+
+Also fixed during this run (user-reported, outside the "no feature-code fixes"
+rule): the renderer drew a second row of window buttons under the native ones
+because `readNativeWindowControls` compared the preload's object
+(`{overlay,inset,height}`) to `true`. `apps/desktop/src/renderer/shell/native-window.ts`
+now accepts the object form; the rebuilt installer above is the fixed one.
+
+## Gate
+
+- K6: **verified** (real local runtime, no mock data, blocking error when it fails).
+- Q8 (packaged six-step journey against a live control plane): **FAILED**, unticked.
+  Steps 11–16 and 18–19 are the blockers; steps 1–10, 14, 17 and 20 pass.
+
+---
+
 # Manual acceptance checklist (release candidate)
 
 Owner: S10. Run this against a **packaged** build, not `bun run dev`. Record one
