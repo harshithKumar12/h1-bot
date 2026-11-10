@@ -139,15 +139,20 @@ jobs:
         working-directory: apps/desktop
         run: |
           set -euo pipefail
-          dmg=$(ls dist/installers/*.dmg | head -n 1)
-          [ -n "$dmg" ] || { echo "::error::no .dmg was produced"; exit 1; }
+          set -- dist/installers/*.dmg
+          dmg=$1
+          [ -e "$dmg" ] || { echo "::error::no .dmg was produced"; exit 1; }
           hdiutil verify "$dmg"
-          shasum -a 256 "$dmg" | tee "$dmg.sha256"
+          name=$(basename "$dmg")
+          # Record just the file name, like the Windows job, so the checksum file
+          # works from the artifact directory: `shasum -a 256 -c <file>.sha256`.
+          (cd dist/installers && shasum -a 256 "$name" > "$name.sha256")
+          cat "dist/installers/$name.sha256"
           {
             echo "### macOS DMG (unsigned)"
             echo ""
-            echo "- artifact: \`$(basename "$dmg")\`"
-            echo "- sha256: \`$(cut -d' ' -f1 "$dmg.sha256")\`"
+            echo "- artifact: \`$name\`"
+            echo "- sha256: \`$(cut -d' ' -f1 "dist/installers/$name.sha256")\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
