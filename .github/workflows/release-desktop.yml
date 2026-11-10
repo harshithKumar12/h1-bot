@@ -108,10 +108,20 @@ jobs:
         # `package:mac` asks for a universal app, but the runtime bundled by
         # build:runtime is the host Bun binary plus the host PTY package and both
         # are single-arch, so a universal merge cannot work yet. Build for the
-        # runner's own arch instead; with no CSC_LINK electron-builder never
-        # signs, and CSC_IDENTITY_AUTO_DISCOVERY is off so a stray keychain
-        # identity cannot half-sign it.
+        # runner's own arch instead.
+        #
+        # An *empty* CSC_LINK is not the same as an unset one: electron-builder
+        # resolves "" as a path, which lands on the project dir and fails with
+        # "not a file". Actions sets the variable to "" when the secret is
+        # absent, so drop it there and the build stays unsigned. With
+        # CSC_IDENTITY_AUTO_DISCOVERY=false a stray keychain identity on the
+        # runner cannot half-sign it either.
         run: |
+          set -euo pipefail
+          if [ -z "${CSC_LINK:-}" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            echo "No MACOS_CERTIFICATE: building an unsigned DMG."
+          fi
           bun run build
           bun run build:runtime
           bunx electron-builder --mac --publish never --config electron-builder.config.ts
