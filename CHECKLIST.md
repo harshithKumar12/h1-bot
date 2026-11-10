@@ -45,7 +45,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] D8 Ctrl+, settings [S3]
 - [x] D9 F6 focus movement between regions [S3]
 - [x] D10 Esc closes or dismisses the current interaction [S3]
-- [ ] D11 Sign-in and device authorization screens [S3, S9]
+- [ ] D11 Sign-in and device authorization screens [S3, S9] (L7: app-side done — the app redeems the code and stores the credential; the renderer screens still run the old reverse flow, see `docs/PROGRESS.md` L7)
 - [x] D12 Settings: model key entry (write-only), permissions, account [S3]
 - [x] D13 Plans, trial and expiry banners; locked states for new bots and tasks [S3]
 - [x] D14 Approval prompts UI [S3]
