@@ -5,6 +5,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  *
  * - Access token: `base64url(payload).base64url(signature)`, checked against the
  *   session row on every request so logout revokes it immediately.
+ * - Device token: same encoding, but bound to a device row instead of a session
+ *   and checked against that row on every request so revocation is immediate.
  * - Refresh token: random bytes, only its SHA-256 hash is stored.
  *
  * Pairing codes are not tokens any more: they are short, human-typed secrets
@@ -12,6 +14,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  */
 const TOKEN_VERSION = 1
 const ACCESS = 'access'
+const DEVICE = 'device'
 
 export interface AccessTokenPayload {
   readonly v: 1
@@ -21,6 +24,17 @@ export interface AccessTokenPayload {
   readonly iat: number
   readonly exp: number
 }
+
+export interface DeviceTokenPayload {
+  readonly v: 1
+  readonly typ: 'device'
+  readonly sub: string
+  readonly did: string
+  readonly iat: number
+  readonly exp: number
+}
+
+type TokenPayload = AccessTokenPayload | DeviceTokenPayload
 
 export interface IssuedToken {
   readonly token: string
@@ -74,6 +88,27 @@ export class TokenService {
     return payload
   }
 
+  signDevice(input: { accountId: string; deviceId: string; ttlSeconds: number }): IssuedToken {
+    const issuedAt = this.now()
+    const expiresAt = issuedAt + input.ttlSeconds * 1000
+    const payload: DeviceTokenPayload = {
+      v: TOKEN_VERSION,
+      typ: DEVICE,
+      sub: input.accountId,
+      did: input.deviceId,
+      iat: issuedAt,
+      exp: expiresAt,
+    }
+    return { token: this.sign(payload), expiresAt }
+  }
+
+  verifyDevice(token: string): DeviceTokenPayload | null {
+    const payload = this.verify(token)
+    if (payload === null || payload.typ !== DEVICE) return null
+    if (typeof payload.sub !== 'string' || typeof payload.did !== 'string') return null
+    return payload
+  }
+
   /** Opaque bearer secret for the session. Only its hash is persisted. */
   newRefreshToken(): string {
     return randomBytes(32).toString('base64url')
@@ -83,12 +118,12 @@ export class TokenService {
     return createHash('sha256').update(token).digest('hex')
   }
 
-  private sign(payload: AccessTokenPayload): string {
+  private sign(payload: TokenPayload): string {
     const body = encode(JSON.stringify(payload))
     return `${body}.${signBody(body, this.secret)}`
   }
 
-  private verify(token: string): AccessTokenPayload | null {
+  private verify(token: string): TokenPayload | null {
     const parts = token.split('.')
     if (parts.length !== 2) return null
     const [body, signature] = parts
@@ -108,7 +143,7 @@ export class TokenService {
     if (parsed.v !== TOKEN_VERSION) return null
     if (typeof parsed.exp !== 'number' || parsed.exp <= this.now()) return null
     if (typeof parsed.iat !== 'number') return null
-    if (parsed.typ !== ACCESS) return null
-    return parsed as unknown as AccessTokenPayload
+    if (parsed.typ !== ACCESS && parsed.typ !== DEVICE) return null
+    return parsed as unknown as TokenPayload
   }
 }

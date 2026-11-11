@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync, statSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { isH1BotError, type ApprovalOutcome, type EventEnvelope, type ModelRef, type PermissionLevel, type TaskState } from '@h1bot/contracts'
 import type { DurableRuntime, RecoveryReport, RuntimeTask, TodoInput } from '@h1bot/runtime'
@@ -18,10 +19,12 @@ import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
 import { CheckpointService } from './checkpoints.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
-import { ControlPlaneClient, ControlPlaneError } from './control-plane.js'
+import { ControlPlaneError } from './control-plane.js'
 import { buildDiagnostics } from './diagnostics.js'
 import { EntitlementService } from './entitlement.js'
 import { badRequest, conflict, LocalServerError, notFound, planBlocked } from './errors.js'
+import type { DevicePairingService, PairDeviceInput } from './pairing-service.js'
+import type { SettingsStore } from './settings.js'
 import { RuntimeEventHub } from './event-hub.js'
 import { inspectLock } from './instance-lock.js'
 import {
@@ -55,7 +58,8 @@ export interface LocalServerOptions {
   readonly approvals: ApprovalBroker
   readonly automation: AutomationService
   readonly workspaceStore: BotWorkspaceStore
-  readonly controlPlane: ControlPlaneClient | null
+  readonly pairing: DevicePairingService
+  readonly settings: SettingsStore
   readonly recovery: RecoveryReport | null
   readonly startedAt: number
   readonly getPort: () => number
@@ -94,6 +98,22 @@ function parseModel(value: unknown): ModelRef | null {
 
 function parsePermission(value: unknown): PermissionLevel | null {
   return typeof value === 'string' && isPermissionLevel(value) ? value : null
+}
+
+function parsePlatform(value: unknown): 'windows' | 'macos' | 'linux' | null {
+  return value === 'windows' || value === 'macos' || value === 'linux' ? value : null
+}
+
+function currentPlatform(): 'windows' | 'macos' | 'linux' {
+  if (process.platform === 'darwin') return 'macos'
+  if (process.platform === 'linux') return 'linux'
+  return 'windows'
+}
+
+/** A default the user can rename later; the OS host name, never a secret. */
+function defaultDeviceName(): string {
+  const name = hostname().trim()
+  return name === '' ? 'This computer' : name.slice(0, 80)
 }
 
 function parseState(value: unknown): TaskState | null {
@@ -997,18 +1017,42 @@ export function createRequestHandler(
       sendJson(res, 200, {
         paired: accountId !== null,
         accountId,
-        controlPlaneConfigured: options.controlPlane !== null,
+        // Whether the runtime holds a device credential to call the control
+        // plane with. The URL itself always exists (build default or override).
+        controlPlaneConfigured: options.entitlement.hasClient,
       })
       return
     }
     if (route.length === 1 && route[0] === 'pairing-code' && method === 'POST') {
-      if (options.controlPlane === null) {
-        throw conflict(
-          'control_plane_unconfigured',
-          'This computer is not connected to an account yet. Open the account page to sign in.',
-        )
-      }
-      sendJson(res, 200, await options.controlPlane.createPairingCode())
+      sendJson(res, 200, await options.pairing.createPairingCode())
+      return
+    }
+    if (route.length === 2 && route[0] === 'pairing' && route[1] === 'status' && method === 'GET') {
+      sendJson(res, 200, await options.pairing.status())
+      return
+    }
+    if (route.length === 2 && route[0] === 'pairing' && route[1] === 'redeem' && method === 'POST') {
+      const body = await readJson(req)
+      const code = str(body.code)
+      if (code === null) throw badRequest('invalid_pairing_code', 'Enter the pairing code from the website.')
+      const deviceName = str(body.deviceName) ?? defaultDeviceName()
+      const platform = parsePlatform(body.platform) ?? currentPlatform()
+      const input: PairDeviceInput = { code, deviceName, platform }
+      sendJson(res, 200, await options.pairing.redeem(input))
+      return
+    }
+    if (route.length === 2 && route[0] === 'pairing' && route[1] === 'retry' && method === 'POST') {
+      sendJson(res, 200, await options.pairing.retry())
+      return
+    }
+
+    // ---------------------------------------------------------------- settings
+    if (route.length === 1 && route[0] === 'settings' && method === 'GET') {
+      sendJson(res, 200, options.settings.readAll())
+      return
+    }
+    if (route.length === 1 && route[0] === 'settings' && method === 'PATCH') {
+      sendJson(res, 200, options.settings.patch(await readJson(req)))
       return
     }
 

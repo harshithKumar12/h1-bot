@@ -21,7 +21,8 @@ import { ApprovalBroker } from './approvals.js'
 import { AutomationService } from './automation.js'
 import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
-import { ControlPlaneClient } from './control-plane.js'
+import { DevicePairingService } from './pairing-service.js'
+import { SettingsStore } from './settings.js'
 import {
   DevEnvSecrets,
   createDevEnvSecrets,
@@ -167,6 +168,7 @@ export async function startLocalServer(
   let server: Server | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
   let automation: AutomationService | null = null
+  let settings: SettingsStore | null = null
   let closed = false
 
   try {
@@ -234,23 +236,28 @@ export async function startLocalServer(
       join(config.dataDir, 'bot-workspaces.json'),
       config.workspaceRoot,
     )
-    const controlPlane =
-      config.controlPlaneUrl === null || config.controlPlaneToken === null
-        ? null
-        : new ControlPlaneClient({
-            baseUrl: config.controlPlaneUrl,
-            token: config.controlPlaneToken,
-            timeoutMs: config.controlPlaneTimeoutMs,
-            ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-          })
+    const settingsStore = new SettingsStore(config.dbPath)
+    settings = settingsStore
     const entitlement = new EntitlementService({
       accountId: config.accountId,
-      client: controlPlane,
+      client: null,
       cachePath: config.entitlementCachePath,
       ttlMs: config.entitlementTtlMs,
       offlineGraceMs: config.offlineGraceMs,
       now,
     })
+    const pairing = new DevicePairingService({
+      config,
+      secrets,
+      settings: settingsStore,
+      entitlement,
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      now,
+      logger,
+    })
+    // The credential lives in the OS store, so the client is built at runtime
+    // rather than from `H1BOT_CONTROL_PLANE_TOKEN`.
+    await pairing.load()
     const hub = new RuntimeEventHub(activeRuntime)
     hub.watchAll(await activeRuntime.listTasks())
     const automationStore = new SqliteAutomationStore(activeRuntime.database, now)
@@ -295,7 +302,8 @@ export async function startLocalServer(
       approvals,
       automation,
       workspaceStore,
-      controlPlane,
+      pairing,
+      settings: settingsStore,
       recovery,
       startedAt,
       getPort: () => actualPort,
@@ -364,6 +372,7 @@ export async function startLocalServer(
         }
       }
       lock.release()
+      settingsStore.close()
       if (ownsRuntime) await activeRuntime.close()
     }
 
@@ -394,6 +403,7 @@ export async function startLocalServer(
       })
     }
     if (ownsRuntime && runtime !== undefined) await runtime.close().catch(() => undefined)
+    settings?.close()
     lock.release()
     throw error
   }

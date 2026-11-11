@@ -76,15 +76,10 @@ describe('device pairing', () => {
     expect(expired.status).toBe(200)
   })
 
-  test('rejects unauthenticated and malformed pairing requests without burning a code', async () => {
+  test('rejects malformed pairing requests without burning a code', async () => {
     const harness = createHarness()
     const session = await signup(harness)
     const { code } = await mintPairingCode(harness, session.accessToken)
-
-    const noToken = await call(harness, 'POST', '/device/pair', {
-      body: { code, deviceName: 'PC' },
-    })
-    expect(noToken.status).toBe(401)
 
     const badPlatform = await call(harness, 'POST', '/device/pair', {
       token: session.accessToken,
@@ -100,8 +95,53 @@ describe('device pairing', () => {
     expect(noName.status).toBe(400)
     expect(errorCode(noName)).toBe('invalid_device_name')
 
-    // None of those consumed the code.
+    // A malformed body never consumed the code.
     expect((await pairDevice(harness, session.accessToken, code, 'PC')).status).toBe(200)
+  })
+
+  test('pairs an app that has no session, returning its own credential', async () => {
+    const harness = createHarness()
+    const session = await signup(harness)
+    const { code } = await mintPairingCode(harness, session.accessToken)
+
+    const paired = await call(harness, 'POST', '/device/pair', {
+      body: { code, deviceName: 'Fresh install', platform: 'windows' },
+    })
+    expect(paired.status).toBe(200)
+    const body = bodyOf<DeviceResponse & { credential: string; credentialExpiresAt: number }>(paired)
+    expect(body.name).toBe('Fresh install')
+    expect(body.credential.length).toBeGreaterThan(20)
+    expect(body.credentialExpiresAt).toBeGreaterThan(harness.clock.now())
+
+    // The device credential can read the account, devices and entitlement…
+    for (const path of ['/account', '/device', '/entitlement']) {
+      const read = await call(harness, 'GET', path, { token: body.credential })
+      expect(read.status, path).toBe(200)
+    }
+    // …but never a session-only operation.
+    const logout = await call(harness, 'POST', '/logout', { token: body.credential })
+    expect(logout.status).toBe(401)
+
+    // Revoking the computer invalidates the credential on the next call.
+    const revoke = await call(harness, 'DELETE', `/device/${body.id}`, { token: session.accessToken })
+    expect(revoke.status).toBe(204)
+    const revoked = await call(harness, 'GET', '/entitlement', { token: body.credential })
+    expect(revoked.status).toBe(401)
+    expect(errorCode(revoked)).toBe('device_revoked')
+  })
+
+  test('a code minted for another account cannot be redeemed with a session', async () => {
+    const harness = createHarness()
+    const owner = await signup(harness)
+    const other = await signup(harness)
+    const { code } = await mintPairingCode(harness, other.accessToken)
+
+    const wrongAccount = await pairDevice(harness, owner.accessToken, code, 'PC')
+    expect(wrongAccount.status).toBe(400)
+    expect(errorCode(wrongAccount)).toBe('pairing_code_invalid')
+
+    // The rejected attempt rolled back, so the owning account can still use it.
+    expect((await pairDevice(harness, other.accessToken, code, 'PC')).status).toBe(200)
   })
 
   test('enforces the plan device limit', async () => {

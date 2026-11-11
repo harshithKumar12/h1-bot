@@ -100,12 +100,12 @@ describe('download page (W3)', () => {
 })
 
 describe('device authorization (W7)', () => {
-  test('a signed-out visitor with a code is asked to sign in first', () => {
+  test('a signed-out visitor is asked to sign in first', () => {
     render(<DevicePage code="ABCD-1234" />)
     expect(screen.getByRole('heading', { name: /sign in to authorize/i })).toBeTruthy()
     expect(screen.getByLabelText('Email')).toBeTruthy()
     expect(screen.getByLabelText('Password')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /authorize this computer/i })).toBeNull()
+    expect(screen.queryByRole('link', { name: /open the h1bot app/i })).toBeNull()
   })
 
   test('without a code and signed out it asks for a sign-in', () => {
@@ -115,7 +115,7 @@ describe('device authorization (W7)', () => {
     expect(screen.queryByText('Continue')).toBeNull()
   })
 
-  test('a signed-in visitor gets a one-time code from the control plane', async () => {
+  test('a signed-in visitor gets a one-time code and a deep link, never a redeem button', async () => {
     const session = await api.signup({
       email: 'pages-device@example.com',
       password: 'password123',
@@ -129,6 +129,30 @@ describe('device authorization (W7)', () => {
     expect(screen.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)).toBeTruthy()
     expect(screen.getByText(/expires at/i)).toBeTruthy()
     expect(screen.getByRole('button', { name: /get a new code/i })).toBeTruthy()
+
+    // The hand-off is a deep link into the app: the website never redeems.
+    const open = screen.getByRole('link', { name: /open the h1bot app/i })
+    expect(open.getAttribute('href')).toMatch(/^h1bot:\/\/pair\?code=[A-Z2-9]{8}$/)
+    expect(screen.queryByRole('button', { name: /authorize this computer/i })).toBeNull()
+    expect(screen.queryByLabelText('Computer name')).toBeNull()
+    expect(await api.listDevices()).toHaveLength(0)
+    // Minting does not consume the code; only the app does.
+    const { code } = await api.createPairingCode()
+    expect((await api.pairDevice({ code, deviceName: 'Laptop' })).name).toBe('Laptop')
+  })
+
+  test('a code in the address is shown as informational, not redeemed', async () => {
+    const session = await api.signup({
+      email: 'pages-device-code@example.com',
+      password: 'password123',
+    })
+    setSession(session)
+
+    render(<DevicePage code="ABCD-1234" />)
+    await settle()
+
+    expect(screen.getByText(/redeemed by the app, not this website/i)).toBeTruthy()
+    expect(await api.listDevices()).toHaveLength(0)
   })
 
   test('never offers to start or resume a task', () => {

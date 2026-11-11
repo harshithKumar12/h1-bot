@@ -217,4 +217,15 @@ export class MemoryStore implements ApiStore {
     }
     return false
   }
+
+  async consumePairingCodeAnyAccount(codeHash: string, now: number): Promise<PairingCodeRecord | null> {
+    for (const [id, record] of this.pairingCodes) {
+      if (record.codeHash !== codeHash) continue
+      if (record.usedAt !== null || record.expiresAt <= now) return null
+      const consumed: PairingCodeRecord = { ...record, usedAt: now }
+      this.pairingCodes.set(id, consumed)
+      return consumed
+    }
+    return null
+  }
 }

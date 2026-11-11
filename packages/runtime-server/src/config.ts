@@ -6,8 +6,8 @@ import { assertLoopbackBind } from '@h1bot/safety'
  * Runtime configuration for the local server (S7).
  *
  * Every value comes from the environment or from the caller. Nothing here is a
- * secret except `controlPlaneToken`, which is never logged, never written to the
- * descriptor file and never included in diagnostics.
+ * secret: the device credential lives only in the OS credential store, and the
+ * per-launch token is generated at boot and written to a 0600 descriptor.
  */
 export interface ServerConfig {
   /** Loopback bind address. Validated loudly; a network address is refused. */
@@ -22,10 +22,12 @@ export interface ServerConfig {
   readonly lockPath: string
   readonly descriptorPath: string
   readonly entitlementCachePath: string
-  /** Control-plane (apps/api) base URL, or null when the desktop is unpaired. */
-  readonly controlPlaneUrl: string | null
-  /** Control-plane bearer token. Held in memory only. */
-  readonly controlPlaneToken: string | null
+  /**
+   * Control-plane (apps/api) base URL. Baked in at build time by the shell
+   * (`H1BOT_CONTROL_PLANE_URL`, see `scripts/build-config.mjs`); a dev or beta
+   * build may override it with `H1BOT_API_BASE_URL` (never in production).
+   */
+  readonly apiBaseUrl: string
   readonly accountId: string | null
   /** Public website used for every external link the UI opens. */
   readonly websiteUrl: string
@@ -52,6 +54,9 @@ export interface ServerConfig {
 }
 
 const DEFAULT_WEBSITE_URL = 'https://h1bot.app'
+
+/** The production control plane; overridable only outside the `prod` channel. */
+export const DEFAULT_API_BASE_URL = 'https://api.h1bot.app'
 
 function readString(value: string | undefined): string | null {
   const trimmed = value?.trim()
@@ -101,6 +106,17 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     ...new Set([...(configuredOrigins.length > 0 ? configuredOrigins : DEFAULT_DEV_ORIGINS), 'h1bot://app']),
   ]
   const port = readInt(env.H1BOT_LOCAL_PORT, 0, 0)
+  // The shell passes the build-time control-plane URL; a dev/beta build may also
+  // point somewhere else explicitly (a local apps/api during acceptance runs).
+  // A production build always talks to the URL its build configured.
+  const channel = (readString(env.H1BOT_CHANNEL) ?? 'dev').toLowerCase()
+  const apiOverride =
+    channel === 'prod' ? null : readString(env.H1BOT_API_BASE_URL)
+  const apiBaseUrl = (
+    apiOverride ??
+    readString(env.H1BOT_CONTROL_PLANE_URL) ??
+    DEFAULT_API_BASE_URL
+  ).replace(/\/+$/, '')
 
   return {
     host,
@@ -112,8 +128,7 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     lockPath: readString(env.H1BOT_LOCK_PATH) ?? join(dataDir, 'local-server.lock'),
     descriptorPath: readString(env.H1BOT_DESCRIPTOR_PATH) ?? join(dataDir, 'local-server.json'),
     entitlementCachePath: readString(env.H1BOT_ENTITLEMENT_CACHE) ?? join(dataDir, 'entitlement-cache.json'),
-    controlPlaneUrl: readString(env.H1BOT_CONTROL_PLANE_URL),
-    controlPlaneToken: readString(env.H1BOT_CONTROL_PLANE_TOKEN),
+    apiBaseUrl,
     accountId: readString(env.H1BOT_ACCOUNT_ID),
     websiteUrl: website.replace(/\/$/, ''),
     rendererDir: readString(env.H1BOT_RENDERER_DIR),

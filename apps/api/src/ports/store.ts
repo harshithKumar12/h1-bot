@@ -133,6 +133,12 @@ export interface StoreTransaction {
    * unused and unexpired at `now`. Two callers cannot both receive true.
    */
   consumePairingCode(accountId: string, codeHash: string, now: number): Promise<boolean>
+  /**
+   * Redeems a code by hash alone and returns the consumed row, so the caller
+   * learns which account the code belongs to. Used when the app — not a
+   * signed-in browser — proves itself with the code.
+   */
+  consumePairingCodeAnyAccount(codeHash: string, now: number): Promise<PairingCodeRecord | null>
 }
 
 export interface ApiStore extends StoreTransaction {

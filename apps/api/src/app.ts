@@ -10,7 +10,7 @@ import type { PaymentProviderPort } from './ports/payment-provider.js'
 import type { ApiStore } from './ports/store.js'
 import { TokenService } from './security/tokens.js'
 import { readProfile, updateProfile } from './services/account.js'
-import { authenticate, login, logout, signup } from './services/auth.js'
+import { authenticate, authenticateAccount, login, logout, optionalAccount, signup } from './services/auth.js'
 import { handleBillingWebhook } from './services/billing.js'
 import { createCheckoutSession, createPortalSession } from './services/checkout.js'
 import { listDevices, pairDevice, revokeDevice } from './services/device.js'
@@ -55,7 +55,7 @@ export function createApi(deps: ApiDeps): Api {
   const limiter = new RateLimiter(now)
   const authDeps = { store: deps.store, tokens, config: deps.config, now, newId }
   const accountDeps = { store: deps.store, now }
-  const deviceDeps = { store: deps.store, config: deps.config, now, newId, limiter }
+  const deviceDeps = { store: deps.store, config: deps.config, now, newId, limiter, tokens }
   const billingDeps = { store: deps.store, payment: deps.payment, now, newId }
   const checkoutDeps = { store: deps.store, payment: deps.payment }
 
@@ -74,7 +74,7 @@ export function createApi(deps: ApiDeps): Api {
       return json(200, await login(authDeps, await readJsonBody(request)))
     })
     .add('GET', '/account', async ({ request }) => {
-      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      const context = await authenticateAccount(authDeps, request.headers.get('authorization'))
       return json(200, await readProfile(accountDeps, context.accountId))
     })
     .add('PATCH', '/account', async ({ request }) => {
@@ -87,7 +87,7 @@ export function createApi(deps: ApiDeps): Api {
       return noContent()
     })
     .add('GET', '/device', async ({ request }) => {
-      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      const context = await authenticateAccount(authDeps, request.headers.get('authorization'))
       return json(200, await listDevices(deviceDeps, context))
     })
     .add('POST', '/devices/pairing-codes', async ({ request }) => {
@@ -95,7 +95,9 @@ export function createApi(deps: ApiDeps): Api {
       return json(201, await createPairingCode(deviceDeps, context))
     })
     .add('POST', '/device/pair', async ({ request }) => {
-      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      // The app has no session yet: the single-use code is the proof. A bearer
+      // is optional and, when present, must belong to the code's account.
+      const context = await optionalAccount(authDeps, request.headers.get('authorization'))
       const peer = peerAddress(request)
       return json(
         200,
@@ -108,7 +110,7 @@ export function createApi(deps: ApiDeps): Api {
       return noContent()
     })
     .add('GET', '/entitlement', async ({ request }) => {
-      const context = await authenticate(authDeps, request.headers.get('authorization'))
+      const context = await authenticateAccount(authDeps, request.headers.get('authorization'))
       return json(200, await readEntitlement(deps.store, context.accountId, now()))
     })
     .add('POST', '/billing/checkout-sessions', async ({ request }) => {

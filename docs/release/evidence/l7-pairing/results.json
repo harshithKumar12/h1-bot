@@ -1,0 +1,130 @@
+{
+  "steps": [
+    {
+      "name": "website: sign up",
+      "ok": true,
+      "detail": "status 201"
+    },
+    {
+      "name": "website: no computer is paired before the hand-off",
+      "ok": true,
+      "detail": "0 device(s)"
+    },
+    {
+      "name": "website: mint a one-time code",
+      "ok": true,
+      "detail": "status 201"
+    },
+    {
+      "name": "website: hand-off link",
+      "ok": true,
+      "detail": "h1bot://pair?code=YRA3696QJH"
+    },
+    {
+      "name": "shell: runtime server published a loopback target",
+      "ok": true,
+      "detail": "http://127.0.0.1:59772"
+    },
+    {
+      "name": "app: redeems the code and reports paired",
+      "ok": true,
+      "detail": "{\"state\":\"paired\",\"paired\":true,\"accountId\":\"9724f28e-9ced-48e4-8704-b7e7c2c1351a\",\"credentialExpiresAt\":1796924438458,\"error\":null}"
+    },
+    {
+      "name": "app: renderer screen after pairing",
+      "ok": true,
+      "detail": "H1bot Pair this computer Open the pairing page in your browser and enter this code. It is single use and expires automatically. YRA3696QJH Waiting for approval "
+    },
+    {
+      "name": "app: the credential is never returned to the renderer",
+      "ok": true,
+      "detail": "status payload has no credential field"
+    },
+    {
+      "name": "app: the credential lives in Windows Credential Manager",
+      "ok": true,
+      "detail": "h1bot/secrets/device.token is present"
+    },
+    {
+      "name": "app: entitlement loads after pairing",
+      "ok": true,
+      "detail": "plan=trial status=trial"
+    },
+    {
+      "name": "website: the code is single-use (app consumed it)",
+      "ok": true,
+      "detail": "status 400 pairing_code_invalid"
+    },
+    {
+      "name": "website: the computer now appears on the account",
+      "ok": true,
+      "detail": "1 device(s)"
+    },
+    {
+      "name": "app: endpoint, model and permission are persisted in SQLite",
+      "ok": true,
+      "detail": "{\"endpoint\":\"http://127.0.0.1:4787\",\"model\":{\"provider\":\"deepseek\",\"model\":\"deepseek-v4.1-flash\"},\"permissionLevel\":\"workspace_write\"}"
+    },
+    {
+      "name": "app: settings are not a model API key",
+      "ok": true,
+      "detail": "database has no key-shaped value"
+    },
+    {
+      "name": "app: point the control plane at a dead port",
+      "ok": true,
+      "detail": "patched"
+    },
+    {
+      "name": "app: an unreachable control plane is \"offline\", never \"plan ended\"",
+      "ok": true,
+      "detail": "{\"state\":\"offline\",\"paired\":true,\"accountId\":\"9724f28e-9ced-48e4-8704-b7e7c2c1351a\",\"credentialExpiresAt\":1796924438458,\"error\":{\"code\":\"control_plane_unreachable\",\"message\":\"The account service could not be reached.\"}}"
+    },
+    {
+      "name": "app: offline keeps the computer paired and never reports plan ended",
+      "ok": true,
+      "detail": "online=false plan=trial status=trial"
+    },
+    {
+      "name": "app: retry recovers to paired",
+      "ok": true,
+      "detail": "\"paired\""
+    },
+    {
+      "name": "app: relaunch keeps the device credential (OS credential store)",
+      "ok": true,
+      "detail": "state=paired"
+    },
+    {
+      "name": "app: settings survive a relaunch",
+      "ok": true,
+      "detail": "{\"endpoint\":\"http://127.0.0.1:4787\",\"model\":{\"provider\":\"deepseek\",\"model\":\"deepseek-v4.1-flash\"},\"permissionLevel\":\"workspace_write\"}"
+    },
+    {
+      "name": "website: revoke the computer",
+      "ok": true,
+      "detail": "status 204"
+    },
+    {
+      "name": "app: a revoked computer loses access",
+      "ok": true,
+      "detail": "{\"state\":\"revoked\",\"paired\":false,\"accountId\":null,\"credentialExpiresAt\":null,\"error\":{\"code\":\"device_revoked\",\"message\":\"This computer is no longer authorized. Pair it again.\"}}"
+    },
+    {
+      "name": "app: no entitlement remains after revocation",
+      "ok": true,
+      "detail": "online=false"
+    },
+    {
+      "name": "app: revocation does not wipe non-secret settings",
+      "ok": true,
+      "detail": "{\"endpoint\":\"http://127.0.0.1:4787\",\"model\":{\"provider\":\"deepseek\",\"model\":\"deepseek-v4.1-flash\"},\"permissionLevel\":\"workspace_write\"}"
+    },
+    {
+      "name": "app: the revoked credential is gone from Windows Credential Manager",
+      "ok": true,
+      "detail": "* NONE *"
+    }
+  ],
+  "ok": true
+}
