@@ -57,6 +57,15 @@ export {
 } from './pairing-service.js'
 export { SETTING_KEYS, SettingsStore, type RuntimeSettings } from './settings.js'
 export { ApprovalBroker, type ApprovalBrokerOptions, type ApprovalView } from './approvals.js'
+export {
+  HarnessApprovalService,
+  type ApprovalTickResult,
+  type HarnessApprovalServiceOptions,
+  type PreflightBundleOptions,
+  type PreflightBundleResult,
+} from './approval-service.js'
+export { wireHarness, type HarnessBridge, type HarnessBridgeOptions } from './bridge.js'
+export { BudgetedStepRunner, type BudgetedStepRunnerOptions } from './budget-runner.js'
 export { RuntimeEventHub, type EventFilter, type EventListener } from './event-hub.js'
 export {
   AutomationEventFeed,

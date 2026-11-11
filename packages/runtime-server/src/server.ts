@@ -2,7 +2,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync, statSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
-import { isH1BotError, type ApprovalOutcome, type EventEnvelope, type ModelRef, type PermissionLevel, type TaskState } from '@h1bot/contracts'
+import {
+  APPROVAL_STATUSES,
+  isAutonomyLevel,
+  isH1BotError,
+  type ApprovalOutcome,
+  type ApprovalStatus,
+  type EventEnvelope,
+  type ModelRef,
+  type PermissionLevel,
+  type PolicyPlanStep,
+  type TaskState,
+} from '@h1bot/contracts'
 import type { DurableRuntime, RecoveryReport, RuntimeTask, TodoInput } from '@h1bot/runtime'
 import {
   Redactor,
@@ -38,6 +49,7 @@ import {
   type TaskSummary,
 } from './views.js'
 import type { BotWorkspaceStore } from './workspace-store.js'
+import type { HarnessBridge } from './bridge.js'
 import { readWorkspaceTree } from './workspace-tree.js'
 
 /**
@@ -65,6 +77,8 @@ export interface LocalServerOptions {
   readonly getPort: () => number
   /** Shared redactor; a dev `.env` source pre-loads its key and base URL. */
   readonly redactor?: Redactor
+  /** Durable approvals, budgets, take-over and sandbox (WP-H). */
+  readonly harness?: HarnessBridge
   readonly now?: () => number
   readonly logger?: (line: string) => void
 }
@@ -1211,6 +1225,232 @@ export function createRequestHandler(
       const body = await readBodyText(req)
       sendJson(res, 200, await options.automation.handleWebhook(route[2] as string, { body, headers }))
       return
+    }
+
+    // ---------------------------------------------------------------- harness
+    if (options.harness !== undefined && route[0] === 'harness') {
+      const harness = options.harness
+      const bodyTaskId = (body: JsonObject): string => {
+        const taskId = str(body.taskId)
+        if (taskId === null) throw badRequest('invalid_task', 'A task id is required.')
+        return taskId
+      }
+      const queryBotId = (): string => {
+        const botId = str(query.get('botId'))
+        if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+        return botId
+      }
+
+      if (route.length === 2 && route[1] === 'approvals' && method === 'GET') {
+        const filter: { taskId?: string; botId?: string; status?: ApprovalStatus } = {}
+        const taskId = str(query.get('taskId'))
+        const botId = str(query.get('botId'))
+        const status = query.get('status')
+        if (taskId !== null) filter.taskId = taskId
+        if (botId !== null) filter.botId = botId
+        if (status !== null) {
+          if (!APPROVAL_STATUSES.includes(status as ApprovalStatus)) {
+            throw badRequest('invalid_status', 'That approval status is not recognised.')
+          }
+          filter.status = status as ApprovalStatus
+        }
+        sendJson(res, 200, await harness.approvals.list(filter))
+        return
+      }
+      if (route.length === 3 && route[1] === 'approvals' && route[2] === 'pending' && method === 'GET') {
+        const filter: { taskId?: string; botId?: string } = {}
+        const taskId = str(query.get('taskId'))
+        const botId = str(query.get('botId'))
+        if (taskId !== null) filter.taskId = taskId
+        if (botId !== null) filter.botId = botId
+        sendJson(res, 200, await harness.approvals.pending(filter))
+        return
+      }
+      if (route.length === 3 && route[1] === 'approvals' && method === 'GET') {
+        const request = await harness.approvals.get(route[2] as string)
+        if (request === null) throw notFound('unknown_approval', 'That approval request does not exist.')
+        sendJson(res, 200, request)
+        return
+      }
+      if (route.length === 4 && route[1] === 'approvals' && route[3] === 'decide' && method === 'POST') {
+        const body = await readJson(req)
+        const outcome = body.outcome
+        if (outcome !== 'approved' && outcome !== 'rejected') {
+          throw badRequest('invalid_outcome', 'An approval outcome must be approved or rejected.')
+        }
+        const decidedBy = str(body.decidedBy)
+        const reason = str(body.reason)
+        sendJson(
+          res,
+          200,
+          await harness.approvals.decide({
+            taskId: bodyTaskId(body),
+            requestId: route[2] as string,
+            outcome,
+            ...(decidedBy === null ? {} : { decidedBy }),
+            ...(reason === null ? {} : { reason }),
+          }),
+        )
+        return
+      }
+      if (
+        route.length === 4 &&
+        route[1] === 'approvals' &&
+        route[3] === 'decide-signed' &&
+        method === 'POST'
+      ) {
+        const body = await readJson(req)
+        if (!isObject(body.decision)) {
+          throw badRequest('invalid_decision', 'A signed decision is required.')
+        }
+        const decidedBy = str(body.decidedBy)
+        const reason = str(body.reason)
+        sendJson(
+          res,
+          200,
+          await harness.approvals.decideSigned({
+            taskId: bodyTaskId(body),
+            decision: body.decision,
+            ...(decidedBy === null ? {} : { decidedBy }),
+            ...(reason === null ? {} : { reason }),
+          }),
+        )
+        return
+      }
+      if (route.length === 3 && route[1] === 'approvals' && route[2] === 'preflight' && method === 'POST') {
+        const body = await readJson(req)
+        if (!Array.isArray(body.plan)) {
+          throw badRequest('invalid_plan', 'A pre-flight needs a plan.')
+        }
+        const extra = isObject(body.options) ? body.options : {}
+        sendJson(
+          res,
+          200,
+          await harness.approvals.preflightBundle(
+            bodyTaskId(body),
+            body.plan as readonly PolicyPlanStep[],
+            extra,
+          ),
+        )
+        return
+      }
+      if (route.length === 2 && route[1] === 'tick' && method === 'POST') {
+        const body = await readJson(req)
+        sendJson(res, 200, await harness.approvals.tick(typeof body.now === 'number' ? body.now : now()))
+        return
+      }
+      if (route.length === 2 && route[1] === 'inbox' && method === 'GET') {
+        sendJson(res, 200, await harness.inbox.list())
+        return
+      }
+      if (
+        route.length === 4 &&
+        route[1] === 'inbox' &&
+        route[3] === 'decide' &&
+        method === 'POST'
+      ) {
+        const body = await readJson(req)
+        const outcome = body.outcome
+        if (outcome !== 'approved' && outcome !== 'rejected') {
+          throw badRequest('invalid_outcome', 'An approval outcome must be approved or rejected.')
+        }
+        const decidedBy = str(body.decidedBy) ?? 'human'
+        await harness.inbox.decide(route[2] as string, outcome, decidedBy)
+        sendJson(res, 200, { ok: true, requestId: route[2] })
+        return
+      }
+      if (route.length === 2 && route[1] === 'autonomy' && method === 'GET') {
+        const botId = queryBotId()
+        sendJson(res, 200, { botId, autonomy: harness.autonomy.get(botId) })
+        return
+      }
+      if (route.length === 2 && route[1] === 'autonomy' && method === 'PUT') {
+        const body = await readJson(req)
+        const botId = str(body.botId)
+        if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+        const autonomy = body.autonomy
+        if (!isAutonomyLevel(autonomy)) {
+          throw badRequest('invalid_autonomy', 'That autonomy level is not recognised.')
+        }
+        sendJson(res, 200, { botId, autonomy: harness.autonomy.set(botId, autonomy) })
+        return
+      }
+      if (route.length === 2 && route[1] === 'standing-approvals' && method === 'GET') {
+        const botId = queryBotId()
+        sendJson(res, 200, harness.standingApprovals.list(botId))
+        return
+      }
+      if (
+        route.length === 3 &&
+        route[1] === 'standing-approvals' &&
+        route[2] === 'revoke' &&
+        method === 'POST'
+      ) {
+        const body = await readJson(req)
+        const botId = str(body.botId)
+        const approvalId = str(body.approvalId)
+        if (botId === null || approvalId === null) {
+          throw badRequest('invalid_standing_approval', 'A bot and an approval id are required.')
+        }
+        sendJson(res, 200, {
+          botId,
+          approvalId,
+          revoked: harness.standingApprovals.revoke(botId, approvalId),
+        })
+        return
+      }
+      if (route.length === 2 && route[1] === 'budget' && method === 'GET') {
+        const taskId = str(query.get('taskId'))
+        if (taskId === null) throw badRequest('invalid_task', 'A task id is required.')
+        const [usage, limits] = await Promise.all([
+          harness.budget.usage(taskId),
+          harness.budget.limits(taskId),
+        ])
+        sendJson(res, 200, { taskId, usage, limits })
+        return
+      }
+      if (route.length === 3 && route[1] === 'take-over' && route[2] === 'begin' && method === 'POST') {
+        const body = await readJson(req)
+        const by = str(body.by)
+        if (by === null) throw badRequest('invalid_operator', 'A person is required.')
+        const ttlMs = typeof body.ttlMs === 'number' ? body.ttlMs : undefined
+        sendJson(
+          res,
+          200,
+          await harness.takeOver.begin({
+            taskId: bodyTaskId(body),
+            by,
+            ...(ttlMs === undefined ? {} : { ttlMs }),
+          }),
+        )
+        return
+      }
+      if (route.length === 3 && route[1] === 'take-over' && route[2] === 'end' && method === 'POST') {
+        const body = await readJson(req)
+        const by = str(body.by)
+        if (by === null) throw badRequest('invalid_operator', 'A person is required.')
+        const taskId = bodyTaskId(body)
+        sendJson(res, 200, { taskId, released: await harness.takeOver.end({ taskId, by }) })
+        return
+      }
+      if (route.length === 2 && route[1] === 'take-over' && method === 'GET') {
+        const taskId = str(query.get('taskId'))
+        if (taskId === null) throw badRequest('invalid_task', 'A task id is required.')
+        sendJson(res, 200, harness.takeOver.current(taskId))
+        return
+      }
+      if (route.length === 2 && route[1] === 'sandbox' && method === 'GET') {
+        const botId = queryBotId()
+        sendJson(res, 200, await harness.sandbox.info(botId))
+        return
+      }
+      if (route.length === 2 && route[1] === 'why' && method === 'GET') {
+        const taskId = str(query.get('taskId'))
+        if (taskId === null) throw badRequest('invalid_task', 'A task id is required.')
+        sendJson(res, 200, await harness.why.autoApproved(taskId))
+        return
+      }
+      throw notFound('unknown_route', 'That harness route does not exist.')
     }
 
     // ------------------------------------------------------------------ streams

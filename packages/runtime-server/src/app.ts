@@ -18,6 +18,7 @@ import {
   type OsSecretStore,
 } from '@h1bot/safety'
 import { ApprovalBroker } from './approvals.js'
+import { wireHarness, type HarnessBridge } from './bridge.js'
 import { AutomationService } from './automation.js'
 import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
@@ -89,6 +90,7 @@ export interface LocalServerHandle {
   readonly guard: LocalApiGuard
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
+  readonly harness: HarnessBridge
   readonly automation: AutomationService
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
@@ -232,6 +234,11 @@ export async function startLocalServer(
       logger(`recovered stale task ${taskId}`)
     }
 
+    // WP-H: approvals, budgets, take-over and sandbox all read through to the
+    // runtime's own SQLite file, so a restart loses nothing and no handler
+    // holds a promise, socket or thread open.
+    const harnessBridge = wireHarness({ runtime: activeRuntime, now })
+
     const workspaceStore = new BotWorkspaceStore(
       join(config.dataDir, 'bot-workspaces.json'),
       config.workspaceRoot,
@@ -300,6 +307,7 @@ export async function startLocalServer(
       entitlement,
       hub,
       approvals,
+      harness: harnessBridge,
       automation,
       workspaceStore,
       pairing,
@@ -358,6 +366,7 @@ export async function startLocalServer(
       if (heartbeat !== null) clearInterval(heartbeat)
       automationService.close()
       approvals.close()
+      await harnessBridge.close()
       hub.close()
       await new Promise<void>((resolve) => {
         if (server === null) return resolve()
@@ -386,6 +395,7 @@ export async function startLocalServer(
       guard,
       hub,
       approvals,
+      harness: harnessBridge,
       automation,
       recovery,
       descriptorPath,
