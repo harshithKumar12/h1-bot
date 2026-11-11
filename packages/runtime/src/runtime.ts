@@ -17,6 +17,10 @@ import {
 import type {
   ApprovalOutcome,
   ApprovalRequestRecord,
+  AutonomyLevel,
+  BudgetLimits,
+  BotId,
+  BudgetUsage,
   CheckpointData,
   CheckpointId,
   CreateTaskInput,
@@ -29,9 +33,11 @@ import type {
   PermissionLevel,
   PermissionPort,
   PolicyPort,
+  PolicyVerdict,
   RiskTier,
   RuntimePort,
   SecretsPort,
+  StandingApprovalRef,
   TaskFilter,
   TaskId,
   TaskState,
@@ -42,10 +48,15 @@ import { Redactor } from '@h1bot/safety'
 import { ApprovalService } from './approvals/service.js'
 import { DurableApprovalStore } from './approvals/store.js'
 import type { ApprovalDatabase, ApprovalSqlValue } from './approvals/store.js'
+import { SqliteAuditLog } from './audit/audit-log.js'
+import { DurableBudgetStore } from './budgets/durable-budget.js'
 import { HarnessStepRunner } from './harness-step-runner.js'
 import { MIGRATIONS } from './migrations.js'
+import { TakeOverController, SqliteTakeOverStore } from './scheduler/take-over.js'
+import type { TakeOverDecision, TakeOverLeaseRecord } from './scheduler/take-over.js'
+import { TodoGraph } from './scheduler/todo-graph.js'
 import { WorkspaceSnapshotter } from './snapshot.js'
-import { RuntimeDatabase, type VerifyReport } from './sqlite/database.js'
+import { RuntimeDatabase, type SqlValue, type VerifyReport } from './sqlite/database.js'
 import type {
   ApprovalRecord,
   Bot,
@@ -301,6 +312,11 @@ export class DurableRuntime implements RuntimePort {
   private readonly approvals: DurableApprovalStore
   private readonly approvalService: ApprovalService
   private readonly approvalKey: string
+  private readonly auditLog: SqliteAuditLog
+  private readonly budget: DurableBudgetStore
+  private readonly takeOver: TakeOverController
+  private readonly budgetDefaults?: BudgetLimits
+  private readonly autonomy: AutonomyLevel
   readonly ownerId: string
 
   private readonly now: () => number
@@ -389,6 +405,20 @@ export class DurableRuntime implements RuntimePort {
         : { requestTtlMs: options.approvalPolicy.requestTtlMs }),
       ...(options.approvalPolicy === undefined ? {} : { sweeps: options.approvalPolicy }),
     })
+
+    // Structured audit (HX11), durable budgets (HX12) and the take-over lease.
+    this.auditLog = new SqliteAuditLog(this.db, { now: this.now })
+    this.budget = new DurableBudgetStore(
+      {
+        get: <T>(sql: string, params?: readonly SqlValue[]) => this.db.get<T>(sql, params),
+        run: (sql: string, params?: readonly SqlValue[]) => this.db.run(sql, params),
+        transaction: <T>(fn: () => T) => this.tx(fn),
+      },
+      { now: this.now },
+    )
+    this.takeOver = new TakeOverController(new SqliteTakeOverStore(this.db))
+    this.budgetDefaults = options.budgetLimits
+    this.autonomy = options.autonomy ?? 'act_within_limits'
   }
 
   /**
@@ -788,6 +818,7 @@ export class DurableRuntime implements RuntimePort {
         input.idempotencyKey ?? null,
       ],
     )
+    this.writeBudgetLimits(id, overrides.budgetLimits)
     this.emitUnsafe(id, 'task.created', {
       goal,
       botId: bot.id,
@@ -850,6 +881,15 @@ export class DurableRuntime implements RuntimePort {
       taskId,
     ])
     this.emitUnsafe(taskId, 'task.state', { from: task.state, to })
+    this.auditLog.append({
+      taskId,
+      type: 'state_change',
+      payload: {
+        from: task.state,
+        to,
+        ...(error === undefined ? {} : { reason: error.code }),
+      },
+    })
     if (to === 'done') this.emitUnsafe(taskId, 'task.done', { attempts })
     if (to === 'cancelled') this.emitUnsafe(taskId, 'task.cancelled', { from: task.state })
     return this.requireTask(taskId)
@@ -901,7 +941,8 @@ export class DurableRuntime implements RuntimePort {
             },
           }),
     }
-    return task
+    const limits = this.readBudgetLimits(row.id)
+    return limits === undefined ? task : { ...task, budgetLimits: limits }
   }
 
   private requireTask(taskId: string): RuntimeTask {
@@ -948,6 +989,25 @@ export class DurableRuntime implements RuntimePort {
     this.emitUnsafe(taskId, 'todo.updated', { todos })
   }
 
+  /** Per-task limits live in `settings`, so no schema change was needed (HX12). */
+  private writeBudgetLimits(taskId: string, limits: BudgetLimits | undefined): void {
+    if (limits === undefined) return
+    this.db.run(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [`budget.limits:${taskId}`, JSON.stringify(limits), this.now()],
+    )
+  }
+
+  private readBudgetLimits(taskId: string): BudgetLimits | undefined {
+    const row = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+      `budget.limits:${taskId}`,
+    ])
+    if (!row) return undefined
+    const parsed = parseJson<BudgetLimits | null>(row.value, null)
+    return parsed ?? undefined
+  }
+
   private normalizeTodos(inputs: readonly TodoInput[]): TodoItem[] {
     const seen = new Set<string>()
     return inputs.map((input) => {
@@ -961,6 +1021,7 @@ export class DurableRuntime implements RuntimePort {
         title,
         status: input.status ?? 'pending',
         ...(input.detail === undefined ? {} : { detail: input.detail }),
+        ...(input.dependsOn === undefined ? {} : { dependsOn: [...input.dependsOn] }),
       }
     })
   }
@@ -1227,6 +1288,12 @@ export class DurableRuntime implements RuntimePort {
       outcome,
       ...(decision.token === undefined ? {} : { tokenExpiresAt: decision.token.expiresAt }),
     })
+    this.auditLog.append({
+      taskId,
+      type: 'approval',
+      ...(request.runId === undefined ? {} : { runId: request.runId }),
+      payload: { requestId, tier: request.tier, decision: outcome, decidedBy },
+    })
 
     const current = this.requireTask(taskId)
     if (current.state !== 'waiting_approval') return
@@ -1442,9 +1509,152 @@ export class DurableRuntime implements RuntimePort {
     })
   }
 
+  /** Builds the dependency graph and pauses the branches an open request holds (HX8). */
+  private todoGraphFor(taskId: string, todos: readonly TodoItem[]): TodoGraph {
+    const graph = new TodoGraph(todos)
+    const validation = graph.validate()
+    if (!validation.ok) {
+      throw new FatalError('Invalid todo graph', { code: 'invalid_todo_graph' })
+    }
+    const open = this.db.all<{ todo_id: string | null }>(
+      `SELECT DISTINCT todo_id FROM approval_requests
+        WHERE task_id = ? AND status IN ('pending', 'escalated') AND todo_id IS NOT NULL`,
+      [taskId],
+    )
+    for (const row of open) {
+      if (row.todo_id !== null) graph.pause(row.todo_id, 'approval_pending')
+    }
+    return graph
+  }
+
+  private hasOpenApproval(taskId: string): boolean {
+    const row = this.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM approval_requests
+        WHERE task_id = ? AND status IN ('pending', 'escalated')`,
+      [taskId],
+    )
+    return (row?.n ?? 0) > 0
+  }
+
+  /** Charges a finished step to the durable ledger (HX12). */
+  private async chargeBudget(taskId: string, usage: StepOutcome['usage']): Promise<void> {
+    try {
+      await this.budget.consume(taskId, {
+        ...(usage?.tokens === undefined ? {} : { tokens: usage.tokens }),
+        ...(usage?.costUsd === undefined ? {} : { costUsd: usage.costUsd }),
+        toolCalls: usage?.toolCalls ?? 1,
+      })
+    } catch (error) {
+      // A ledger fault must not turn a successful step into a failure.
+      this.publish(taskId, 'diagnostic', {
+        reason: 'budget.consume_failed',
+        message: this.redactor.redactText(error instanceof Error ? error.message : String(error)),
+      })
+    }
+  }
+
+  /** Hands the workspace to a human: the bot stops before spending again (HX12). */
+  beginTakeOver(taskId: TaskId, by: string, ttlMs = 300_000): TakeOverDecision {
+    const decision = this.takeOver.acquire(taskId, by, this.now(), ttlMs)
+    if (decision.granted) {
+      this.budget.stop(taskId, `takeover:${by}`)
+      this.activeRuns.get(taskId)?.controller.abort('takeover')
+    }
+    return decision
+  }
+
+  endTakeOver(taskId: TaskId, by: string): boolean {
+    return this.takeOver.release(taskId, by)
+  }
+
+  takeOverHolder(taskId: TaskId): TakeOverLeaseRecord | null {
+    return this.takeOver.current(taskId, this.now())
+  }
+
+  /** Standing approvals are durable rows the policy gate may consume (HX15). */
+  listStandingApprovals(botId: BotId): StandingApprovalRef[] {
+    const rows = this.db.all<{
+      id: string
+      tool: string
+      args_hash: string
+      tier: string
+      expires_at: number
+      uses: number
+      max_uses: number
+    }>(
+      `SELECT id, tool, args_hash, tier, expires_at, uses, max_uses
+         FROM standing_approvals
+        WHERE bot_id = ? AND revoked_at IS NULL AND uses < max_uses AND expires_at > ?
+        ORDER BY created_at ASC`,
+      [botId, this.now()],
+    )
+    return rows.map((row) => ({
+      id: row.id,
+      tool: row.tool,
+      argsHash: row.args_hash,
+      tier: row.tier as RiskTier,
+      expiresAt: row.expires_at,
+      uses: row.uses,
+      maxUses: row.max_uses,
+    }))
+  }
+
+  /** One use is spent only when the policy actually relied on it. */
+  private consumeStandingApproval(botId: BotId, tool: string, argsHash: string): void {
+    this.db.run(
+      `UPDATE standing_approvals SET uses = uses + 1
+        WHERE bot_id = ? AND tool = ? AND args_hash = ? AND revoked_at IS NULL AND uses < max_uses`,
+      [botId, tool, argsHash],
+    )
+  }
+
+  revokeStandingApproval(id: string): boolean {
+    const before = this.db.get<{ id: string }>(
+      'SELECT id FROM standing_approvals WHERE id = ? AND revoked_at IS NULL',
+      [id],
+    )
+    if (!before) return false
+    this.db.run('UPDATE standing_approvals SET revoked_at = ? WHERE id = ?', [this.now(), id])
+    return true
+  }
+
+  /** The durable "why was this allowed" trail (HX10). */
+  private recordPolicyDecision(
+    task: RuntimeTask,
+    tool: string,
+    argsHash: string,
+    verdict: PolicyVerdict,
+  ): void {
+    const reason =
+      verdict.decision === 'ask' ? verdict.request.reason : verdict.reason
+    this.db.run(
+      `INSERT INTO policy_decisions
+         (id, task_id, bot_id, tool, args_hash, tier, decision, reason, auto_approved, approval_id, outcome, at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+      [
+        newId('policy'),
+        task.id,
+        task.botId,
+        tool,
+        argsHash,
+        verdict.tier,
+        verdict.decision,
+        this.redactor.redactText(reason),
+        verdict.decision === 'allow' && verdict.autoApproved ? 1 : 0,
+        this.now(),
+      ],
+    )
+  }
+
+  listPolicyDecisions(taskId: TaskId): Array<Record<string, unknown>> {
+    return this.db.all<Record<string, unknown>>(
+      'SELECT * FROM policy_decisions WHERE task_id = ? ORDER BY at ASC, rowid ASC',
+      [taskId],
+    )
+  }
+
   /** Clears a pause whose approval is already settled, once work resumes. */
-  private async clearSettledPause(taskId: string): Promise<void> {
-    const state = this.approvalService.getRunState(taskId)
+  private async clearSettledPause(taskId: string): Promise<void> {    const state = this.approvalService.getRunState(taskId)
     if (state?.pendingApprovalId === undefined) return
     const approval = await this.approvals.get(state.pendingApprovalId)
     if (approval && (approval.status === 'pending' || approval.status === 'escalated')) return
@@ -1506,6 +1716,7 @@ export class DurableRuntime implements RuntimePort {
     })
 
     this.approvalService.abandon(taskId)
+    this.budget.stop(taskId, 'cancelled')
     this.activeRuns.get(taskId)?.controller.abort('cancelled')
     const runId = this.activeRunIds.get(taskId)
     if (runId && this.harness) await this.harness.stop(runId).catch(() => undefined)
@@ -1639,13 +1850,38 @@ export class DurableRuntime implements RuntimePort {
     }
 
     this.writeLedger(fullKey, { status: 'pending', at: this.now() })
+    const startedAt = this.now()
     try {
       const result = await this.harness.callTool({ runId, call, idempotencyKey: key })
       this.writeLedger(fullKey, { status: 'done', result, at: this.now() })
       this.publish(taskId, 'tool.result', { call: call.name, ok: result.ok, cached: false })
+      this.auditLog.append({
+        taskId,
+        type: 'tool_call',
+        ...(runId === undefined ? {} : { runId }),
+        payload: {
+          tool: call.name,
+          args: this.redactor.redact(call.input),
+          result: this.redactor.redact(result),
+          durationMs: this.now() - startedAt,
+          ok: result.ok,
+        },
+      })
       return result
     } catch (error) {
       this.deleteLedger(fullKey)
+      this.auditLog.append({
+        taskId,
+        type: 'tool_call',
+        ...(runId === undefined ? {} : { runId }),
+        payload: {
+          tool: call.name,
+          args: this.redactor.redact(call.input),
+          result: this.redactor.redactText(error instanceof Error ? error.message : String(error)),
+          durationMs: this.now() - startedAt,
+          ok: false,
+        },
+      })
       throw error
     }
   }
@@ -1670,13 +1906,16 @@ export class DurableRuntime implements RuntimePort {
     }
 
     if (this.policy) {
+      const standing = this.listStandingApprovals(bot.id)
       const verdict = await this.policy.evaluate(call, {
         botId: bot.id,
         taskId: task.id,
         workspaceDir: task.workspaceDir,
         permissionLevel: task.permissionLevel,
-        autonomy: 'act_within_limits',
+        autonomy: this.autonomy,
+        ...(standing.length === 0 ? {} : { standingApprovals: standing }),
       })
+      this.recordPolicyDecision(task, call.name, scope.argsHash, verdict)
       this.publish(task.id, 'policy.decision', {
         tool: call.name,
         argsHash: scope.argsHash,
@@ -1701,6 +1940,7 @@ export class DurableRuntime implements RuntimePort {
           mandatory: verdict.request.mandatory,
         })
       }
+      if (verdict.autoApproved) this.consumeStandingApproval(bot.id, call.name, scope.argsHash)
       return
     }
 
@@ -1798,6 +2038,12 @@ export class DurableRuntime implements RuntimePort {
       return this.resultOf(task, 'failed')
     }
 
+    // A human holding the workspace takes precedence over the bot (HX12).
+    if (this.takeOver.current(taskId, this.now()) !== null) {
+      const parked = canTransition(task.state, 'paused') ? await this.transition(taskId, 'paused') : task
+      return this.resultOf(parked, 'paused')
+    }
+
     if (!this.acquireLease(taskId)) return this.resultOf(task, 'leased_elsewhere')
     this.publish(taskId, 'diagnostic', { reason: 'lease.acquired', owner: this.ownerId })
 
@@ -1821,6 +2067,13 @@ export class DurableRuntime implements RuntimePort {
           ? task.createdAt + task.taskTimeoutMs
           : undefined
 
+      // One durable ledger row per task, so a restart keeps the spend (HX12).
+      // Never overwrite limits a caller already configured on this ledger.
+      const limits = task.budgetLimits ?? this.budgetDefaults
+      if (limits !== undefined) {
+        await this.budget.configure(taskId, limits, task.createdAt, taskId)
+      }
+
       for (;;) {
         task = this.requireTask(taskId)
         if (task.state === 'cancelled') return this.resultOf(task, 'cancelled')
@@ -1841,8 +2094,40 @@ export class DurableRuntime implements RuntimePort {
           return this.resultOf(failed, 'failed')
         }
 
-        const open = task.todos.find((todo) => todo.status === 'pending' || todo.status === 'in_progress')
+        // Limits are checked before the step spends again, so a runaway loop
+        // stops instead of growing the bill (HX12).
+        if (this.budget.isStopped(taskId)) {
+          const reason = this.budget.stopReason(taskId) ?? 'stopped'
+          const failed = await this.failTask(
+            taskId,
+            new FatalError(`Run stopped: ${reason}`, { code: 'run_stopped' }),
+          )
+          return this.resultOf(failed, 'failed')
+        }
+        const verdict = await this.budget.check(taskId)
+        if (verdict.decision === 'exceeded') {
+          this.publish(taskId, 'budget.exceeded', {
+            limit: verdict.limit,
+            used: verdict.used,
+            limitValue: verdict.limitValue,
+          })
+          const failed = await this.failTask(
+            taskId,
+            new FatalError(`Budget exceeded: ${verdict.limit}`, { code: 'budget_exceeded' }),
+          )
+          return this.resultOf(failed, 'failed')
+        }
+
+        const graph = this.todoGraphFor(taskId, task.todos)
+        const open = graph.ready(this.now())[0]
         if (!open) {
+          if (this.hasOpenApproval(taskId)) return this.resultOf(task, 'waiting_approval')
+          if (graph.blocked().length > 0) {
+            const parked = canTransition(task.state, 'paused')
+              ? await this.transition(taskId, 'paused')
+              : task
+            return this.resultOf(parked, 'paused')
+          }
           task = await this.transition(taskId, 'done')
           return this.resultOf(task, 'done')
         }
@@ -1853,10 +2138,14 @@ export class DurableRuntime implements RuntimePort {
         })
         if (stepResult === 'paused') {
           const parked = this.requireTask(taskId)
-          return this.resultOf(
-            parked,
-            parked.state === 'waiting_approval' ? 'waiting_approval' : undefined,
-          )
+          if (parked.state !== 'waiting_approval') return this.resultOf(parked, undefined)
+          // HX8: a step waiting for a human must not freeze independent work.
+          const rest = this.todoGraphFor(taskId, parked.todos)
+          if (rest.ready(this.now()).length > 0) {
+            task = await this.transition(taskId, 'running')
+            continue
+          }
+          return this.resultOf(parked, 'waiting_approval')
         }
       }
     } catch (error) {
@@ -1991,6 +2280,7 @@ export class DurableRuntime implements RuntimePort {
         }
         const todos = this.applyStepOutcome(after.todos, todo, outcome.todos)
         this.tx(() => this.saveTodosUnsafe(task.id, todos))
+        await this.chargeBudget(task.id, outcome.usage)
         this.finishStep(step.id, 'done')
         this.publish(task.id, 'step.end', {
           stepId: step.id,

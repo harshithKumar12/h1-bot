@@ -669,8 +669,10 @@ describe('WP-H long-running agent acceptance', () => {
 
       const parked = await world.runtime.runTask(task.id)
       expect(parked.status).toBe('waiting_approval')
-      // Only the tier0 install ran; the scripted install stopped to ask.
-      expect(world.harness.callCount).toBe(1)
+      // HX8: the independent test run is not blocked by the parked install, so
+      // the tier0 install and the tier0 test run both ran; only the scripted
+      // install stopped to ask.
+      expect(world.harness.callCount).toBe(2)
 
       const [request] = await world.service.pending({ taskId: task.id })
       expect(request.tool).toBe('shell')
@@ -748,7 +750,7 @@ describe('WP-H long-running agent acceptance', () => {
       const task = await world.createTask([
         { id: 'c', title: 'C: independent check' },
         { id: 'a', title: 'A: needs approval' },
-        { id: 'b', title: 'B: depends on A' },
+        { id: 'b', title: 'B: depends on A', dependsOn: ['a'] },
       ])
       world.steps.on('C: independent check', async () => ({ result: 'checked' }))
       world.steps.on('A: needs approval', callToolOnce(installCall('left-pad'), 'run_branch'))

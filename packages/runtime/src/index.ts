@@ -31,6 +31,23 @@ export type { MigrationRecord, MigrationReport, VerifyReport } from './sqlite/da
 export { MIGRATIONS } from './migrations.js'
 export type { Migration } from './migrations.js'
 export { newId, stableHash, stableStringify, sleep } from './util.js'
+export {
+  SqliteAuditLog,
+  AUDIT_KINDS,
+  type AuditAppendInput,
+  type AuditKind,
+  type AuditQuery,
+  type AuditRecord,
+  type ApprovalAuditPayload,
+  type ModelCallAuditPayload,
+  type StateChangeAuditPayload,
+  type ToolCallAuditPayload,
+} from './audit/audit-log.js'
+export { buildTrajectory, type Trajectory, type TrajectoryStep, type TrajectoryTotals } from './audit/trajectory.js'
+export { SqliteProgressStore, type ProgressWriteResult } from './audit/sqlite-progress.js'
+export { DurableBudgetStore } from './budgets/durable-budget.js'
+export { TodoGraph, type TodoGraphItem, type TodoGraphValidation } from './scheduler/todo-graph.js'
+export { TakeOverController, SqliteTakeOverStore, type TakeOverLeaseRecord } from './scheduler/take-over.js'
 export type {
   ApprovalRecord,
   Bot,

@@ -51,6 +51,18 @@ export {
   type ProviderSpec,
   type ResolvedProvider,
 } from './provider/registry.js'
+export {
+  ProgressLedger,
+  PROGRESS_DIGEST_MARKER,
+  compactionDigest,
+  guardCompaction,
+  type CompactionGuardResult,
+  type ProgressLedgerOptions,
+  type ProgressLedgerPort,
+  type ProgressTurnInput,
+  type ProgressTurnResult,
+} from './context/progress-ledger.js'
+export { redactModelExchange, type ModelExchangeAudit, type ModelExchangeInput } from './context/model-audit.js'
 export { createEmbeddedCoreHost } from './core/embedded-host.js'
 export type {
   ActiveRun,

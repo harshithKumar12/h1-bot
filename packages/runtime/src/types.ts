@@ -1,4 +1,6 @@
 import type {
+  AutonomyLevel,
+  BudgetLimits,
   CheckpointId,
   HarnessPort,
   ModelRef,
@@ -46,6 +48,8 @@ export interface TodoItem {
   readonly title: string
   readonly detail?: string
   readonly status: TodoStatus
+  /** Ids of todos that must finish first (HX8). Independent branches stay free. */
+  readonly dependsOn?: readonly string[]
 }
 
 export interface TodoInput {
@@ -53,6 +57,7 @@ export interface TodoInput {
   readonly title: string
   readonly detail?: string
   readonly status?: TodoStatus
+  readonly dependsOn?: readonly string[]
 }
 
 /** Per-task durable-runner settings applied at creation (not in the frozen port). */
@@ -63,6 +68,8 @@ export interface TaskOverrides {
   readonly maxStepAttempts?: number
   readonly stepTimeoutMs?: number
   readonly taskTimeoutMs?: number
+  /** Per-task hard limits (HX12); persisted with the task. */
+  readonly budgetLimits?: BudgetLimits
 }
 
 export interface LeaseInfo {
@@ -80,6 +87,8 @@ export interface RuntimeTask extends Task {
   readonly taskTimeoutMs?: number
   readonly idempotencyKey?: string
   readonly lease?: LeaseInfo
+  /** Hard limits persisted for this task at creation (HX12). */
+  readonly budgetLimits?: BudgetLimits
 }
 
 export type StepState = 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
@@ -203,6 +212,13 @@ export interface StepOutcome {
   /** Updates/additions to the todo list. The executed todo is marked done. */
   readonly todos?: readonly TodoInput[]
   readonly result?: unknown
+  /** What the step actually spent, charged to the durable budget ledger (HX12). */
+  readonly usage?: {
+    readonly tokens?: number
+    readonly costUsd?: number
+    readonly wallClockMs?: number
+    readonly toolCalls?: number
+  }
 }
 
 export interface StepRunner {
@@ -248,4 +264,8 @@ export interface RuntimeOptions {
   }
   /** Risk policy evaluated in front of every tool call (HX2). */
   readonly policy?: PolicyPort
+  /** Per-bot autonomy ladder fed to the policy gate (HX15). */
+  readonly autonomy?: AutonomyLevel
+  /** Default hard limits applied to every run that does not set its own (HX12). */
+  readonly budgetLimits?: BudgetLimits
 }
