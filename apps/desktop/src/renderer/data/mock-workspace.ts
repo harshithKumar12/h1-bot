@@ -376,6 +376,8 @@ function seedLiveSteps(): Record<string, LiveStep[]> {
   }
 }
 
+const unused = (name: string): Promise<never> => Promise.reject(new Error(`${name} is not used in preview`))
+
 /**
  * Dev-only panel fixture used by `?preview=panel` screenshots: the same shapes
  * the L6 routes return, so the Review, Automation and All-files views render
@@ -383,7 +385,6 @@ function seedLiveSteps(): Record<string, LiveStep[]> {
  * launch — `main.tsx` only imports this module behind the dev preview flag.
  */
 function panelFixtureBackend(deps: DesktopDeps): DesktopBackend {
-  const unused = (name: string): Promise<never> => Promise.reject(new Error(`${name} is not used in preview`))
   return {
     refresh: () =>
       Promise.resolve({
