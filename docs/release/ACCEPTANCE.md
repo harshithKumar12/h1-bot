@@ -1,4 +1,9 @@
-# S10 installed-app acceptance — 2026-11-10
+# S10 installed-app acceptance
+
+> **Latest result: run 2 (2026-11-11) — FAILED.** The run-2 report is the last
+> section of this file. Run 1 (2026-11-10) is kept below it for history.
+
+## Run 1 — 2026-11-10
 
 Status: **FAILED**. The packaged app cannot obtain a control-plane session, so the
 journey stops at pairing: the website links the computer, the app never notices,
@@ -579,3 +584,181 @@ adds the drag strip. macOS path in `main.mjs` uses `titleBarStyle:
 | `evidence/step-05-windows-overlay.txt` | UIA output: window title `H1bot`, `Chrome_WidgetWin_1`, 3 `WinCaptionButton` all visible, fake-dot pixel scan all 0, strip RGB ≈ (44,10,14) |
 | `evidence/step-06-packaged-local-api.md` | Local API responses (bootstrap 200, pairing 409, bots 403, health 200) and CDP preload surface for the packaged build |
 | `evidence/step-07-kill-relaunch.md` | Kill/relaunch: DB survives hard kill, fresh server + port, identical preload surface |
+
+---
+
+## Run 2 — 2026-11-11 (installed build, control plane on localhost)
+
+Status: **FAILED**. The installed app pairs, loads the trial plan and keeps task
+history, but the six-step journey stops at "run a task": Settings never gives the
+endpoint/model to the local runtime, so every task fails `missing_api_key` for
+provider `deepseek`. A normal quit and relaunch also drops back to the intake
+screen even though the device credential and the cached plan both survive.
+
+Everything below was run against a **packaged, installed** build (never
+`bun run dev`). Screenshots are in `docs/qa/screens/installed-2/`.
+
+### Artifacts
+
+| Field | CI artifact | Installed for the journey |
+|---|---|---|
+| Commit | `bcf8675` (`origin/main` at run start) | same `bcf8675` |
+| CI run | `release-desktop.yml` [42950384159](https://github.com/harshithKumar12/h1-bot/actions/runs/42950384159), `channel=dev` (windows, macos, publish all success) | - |
+| File | `h1bot-windows` artifact → `h1bot-0.0.0-windows-x64.exe` | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| SHA-256 | `638CE4D792DCD374AF0C71BDE10CECA36AA238DBB6FAD5FD643B7A06004984C7` — recomputed and equal to the published `.sha256` | `13AE4EA8E8BC53AD901D619FC318FFBDEDE80AD65D88FF7D546852D37A24FBEB` |
+| Signature | `NotSigned` (no signer certificate on this host) | `NotSigned` |
+| Baked URLs | **production** — `https://api.h1bot.app`, `https://h1bot.app` (`dist/shell/build-config.json` inside the asar) | `http://127.0.0.1:8787`, `http://127.0.0.1:5174` (`H1BOT_CHANNEL=dev`) |
+| Install | silent `/S`, exit 0 | silent `/S`, exit 0 (over the CI install) |
+
+**Why two artifacts.** The CI installer is the release artifact and its hash
+verifies, but it is wired to the production control plane, so it cannot exercise
+a localhost `apps/api`/`apps/web` pair. It was installed once to confirm install
+and launch; the journey itself used the local-URL
+build produced from the same commit with
+`H1BOT_CONTROL_PLANE_URL=http://127.0.0.1:8787`,
+`H1BOT_WEBSITE_URL=http://127.0.0.1:5174`, `H1BOT_CHANNEL=dev`. The installed
+app's `GET /api/bootstrap` links (`website`, `account`, `pairing`) point at
+`http://127.0.0.1:5174`, which confirms which build is running.
+
+### Environment (exactly as run)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11 Home Single Language 10.0.26300, x64 |
+| Control plane | `apps/api` on `http://127.0.0.1:8787`, `H1BOT_PAYMENT_PROVIDER=fake`, migrations 001–003 applied |
+| Database | PGlite over TCP `127.0.0.1:5433`, data dir `D:/Temp/opencode/pgdata-s10-2` |
+| Website | `apps/web` production build served at `http://127.0.0.1:5174`, `/api/*` proxied to `:8787`, built with `VITE_API_BASE_URL=/api` |
+| Test account | `s10-2-web2-183639@example.test` — trial, ends 21 Nov 2026, 2 bots / 2 computers |
+| Model | `http://localhost:20128/v1`, model `claude-fable-5.1`, key read from `.env` (never printed, never written to a log or the DB) |
+
+The web build must be produced with `VITE_API_BASE_URL=/api`. Without it the site
+silently runs `createMockApi()` (`apps/web/src/api/index.ts`), which mints
+`XXXX-XXXX` codes that the app can never redeem. The `installed-2` web screens
+were re-taken after rebuilding with `/api`.
+
+### Step results
+
+| # | Step | Result | Evidence |
+|---|---|---|---|
+| 1 | Recompute the CI artifact hash before installing | **PASS** | `638C…84C7` equals the published `.sha256`; `NotSigned` |
+| 2 | Install and launch | **PASS** | silent `/S` exit 0; `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe`; title `H1bot`; `00-app-launch.png` |
+| 3 | Web sign-up, then sign-in | **PASS** | `01-web-signup.png`, `02-web-account.png`, `04-web-signin.png`, `05-web-signed-in.png` |
+| 4 | Web mints a pairing code on `#/device` | **PASS** | `POST /devices/pairing-codes` 201, 10-character code; `06-web-device.png`, `03-web-pairing-code.png` |
+| 5 | `h1bot://pair?code=…` focuses the app and shows the code | **PASS** | `13-app-code-entry.png`, `29-app-after-approve.png` |
+| 6 | App redeems the code; the runtime pairs | **PASS** | `/api/pairing/status` → `{"state":"paired","paired":true,"accountId":"34bd6297-…"}` — only after the stale computer was removed (F1) |
+| 7 | Plan and account load in the app | **FAIL** | runtime `/api/bootstrap` → `plan:"trial"`, `online:true`, email set; the UI still shows "Free", an empty "Signed in as" and "Reconnect to continue" until the hand-off is repeated (F3). `20-app-paired-web-account.png`, `29-app-after-approve.png` |
+| 8 | Create a bot | **PASS** | `25-app-bot-created.png`; bot id persisted in `bot-workspaces.json` |
+| 9 | Configure endpoint / model / key in Settings | **FAIL** | toast "Endpoint saved", but `GET /api/settings` → `{"endpoint":null,"model":null,"permissionLevel":null}` (F4). `24-app-settings-model.png` |
+| 10 | Run a task that asks for approval, then approve | **BLOCKED** | task dies before step 1: "Stopped (fatal · missing_api_key): No API key stored for provider deepseek" (F4). `26-app-task-failed.png` |
+| 11 | Kill mid-task, relaunch, resume | **BLOCKED** in the app / **PASS** at runtime level | no task can start. `bun run smoke:real` (dev-only `.env` path, same endpoint) → `RESULT: PASS` in 50.7 s: reclaimed, resumable, resumed step, done, report.md, logs clean |
+| 12 | Quit and relaunch keeps the session | **FAIL** | normal window close + relaunch lands on the intake screen, while `cmdkey` still holds `h1bot/secrets/device.token`, `entitlement-cache.json` holds the trial plan, `/api/pairing/status` is `paired:true` and `/api/bootstrap` still has the bot and the failed task (F2). `28-app-relaunch.png`, `29-app-after-approve.png` |
+| 13 | "Enter a code" fallback | **FAIL** | the screen calls `POST /api/pairing-code`, which is 409 for a device without a session, and reports "Could not reach the pairing service" (F5). `21-app-intake-unpaired.png`, `13-app-code-entry.png` |
+| 14 | Revoked computer | **PASS** | `control_plane_unauthorized`, "This computer is no longer authorized.", credential dropped, new tasks blocked; `17-app-revoked.png`, `19-app-repaired.png` |
+| 15 | Control plane unreachable | **PASS** | `control_plane_unreachable`, cached plan kept, no "Plan ended" banner; `16-app-control-plane-down.png` |
+| 16 | Free plan bot allowance | **PASS** | bot #3 refused with 403 `bot_read_only`, "Your plan allows 2 bots…"; `15-app-free-plan.png` |
+| 17 | Remove the stale computer and pair again | **PASS** | `22-web-computers-before-remove.png`, `23-web-computers-after-remove.png`, `27-web-account-computer-paired.png` |
+
+Steps 14–16 were measured earlier in this same run against the same installed
+build, with the first test account (`s10-2-app-180701@example.test`); they are
+listed here because they are part of the accepted scope.
+
+### Failures and reproduction
+
+**F1 — re-pairing after the device credential is lost fails with `device_exists`.**
+1. Pair the computer with account A (succeeds).
+2. Lose or delete the credential (`cmdkey /delete` of `h1bot/secrets/device.token`,
+   or a reinstall that starts from an empty data dir).
+3. Mint a new code in the browser for account A and open `h1bot://pair?code=…`.
+4. `POST /api/pairing/redeem` → **409** `{"error":{"code":"device_exists","message":"The account service refused that request."}}`;
+   the runtime stays `unpaired` and the code stays unused.
+5. The app reports "Could not reach the pairing service", which is the wrong cause.
+
+Removing the computer on the web account page (`Remove`, screenshots 22/23) and
+minting a fresh code makes the same flow succeed. A reinstall therefore cannot
+re-pair until the old computer is removed server-side.
+
+**F2 — relaunch does not restore the paired session (UI only).**
+1. Pair, create a bot, run a task.
+2. Close the window normally; relaunch `H1bot.exe`.
+3. The app shows the intake screen (`Your agents. Your keys. Your machine.` /
+   `Continue in browser` / `Enter a code`) — screenshot `28-app-relaunch.png`.
+4. At the same time: `cmdkey /list` still has `h1bot/secrets/device.token`,
+   `%APPDATA%\ai.h1bot.desktop.dev\entitlement-cache.json` holds the trial plan,
+   `/api/pairing/status` → `paired:true` and `/api/bootstrap` returns the same bot
+   and task. `credentialExpiresAt` reads `null` after the relaunch where it was a
+   timestamp before, so the expiry is not restored from the store.
+5. Repeating the browser hand-off and pressing "I approved it" opens the
+   workspace with the account, "Trial ends 21 Nov" and the old history
+   (`29-app-after-approve.png`).
+
+**F3 — the renderer keeps the boot-time snapshot after pairing.**
+Pair a freshly launched, unpaired app through the deep link and then look at the
+workspace without restarting: the profile shows `?` / `Free` and the thread shows
+"Reconnect to continue. New tasks are paused until H1bot can check your account.",
+while `/api/bootstrap` reports `plan:"trial"`, `online:true` and the account
+email. `apps/desktop/src/bridge/live.ts` (`createLiveDesktop`) copies
+`snapshot.entitlement` and `snapshot.account` into `deps` once at boot and never
+refreshes them after pairing.
+
+**F4 — Settings never configures the model the runtime uses (journey blocker).**
+1. Open Settings, type Base URL `http://localhost:20128/v1`, Model name
+   `claude-fable-5.1`, and a key; click "Save endpoint".
+2. The UI shows "Endpoint saved" (`24-app-settings-model.png`); `GET
+   /api/settings` still returns `{"endpoint":null,"model":null,"permissionLevel":null}`.
+3. The New bot dialog says "No model configured".
+4. Send any task: "Stopped (fatal · missing_api_key): No API key stored for
+   provider deepseek" (`26-app-task-failed.png`).
+
+Cause: `SettingsDialog.saveEndpoint` calls `writeModelConfig(...)`, which writes
+to `localStorage` only; the runtime's `PATCH /api/settings` is never called.
+Bots are created with `DEFAULT_MODEL {provider:'deepseek', model:'deepseek-v4.1-flash'}`
+(`packages/runtime-server/src/server.ts`), and the packaged
+`DEFAULT_PROVIDER_SPECS` in `packages/harness-adapter/src/provider/registry.ts`
+contains only `DEEPSEEK_PROVIDER` (`api.deepseek.com`). The key saved through the
+secrets port is `model.openai-compatible.apiKey`, which that provider never reads.
+
+The same endpoint and key complete `bun run smoke:real` (dev-only `.env` path)
+in 50.7 s with approve → SIGKILL → resume → done, so the endpoint works and the
+defect is in the desktop settings wiring plus the packaged provider registry, not
+in the model gateway. Earlier probes of that gateway during setup returned
+`502` wrapping upstream `402 "Daily check-in required to use free models"`; by the
+time the smoke ran it served the model normally.
+
+**F5 — "Enter a code" cannot accept a typed code.**
+1. Launch an unpaired app and click "Enter a code" on the intake screen.
+2. The screen shows `•••-•••` and "Could not reach the pairing service"
+   (`21-app-intake-unpaired.png`).
+3. It calls `POST /api/pairing-code`, which the runtime answers 409 by design
+   (the website mints codes); there is no input field, so the advertised fallback
+   cannot be used and the message names the wrong cause.
+
+### Runtime-level model proof
+
+`bun run smoke:real` with `H1BOT_DEV_ENV=1` and the provided `.env`
+(`http://localhost:20128/v1`, `claude-fable-5.1`) on the same commit:
+
+```text
+$ bun run scripts/smoke/real.ts
+PASS reclaimed
+PASS resumable
+PASS resumed step
+PASS done
+PASS report.md
+PASS logs clean
+elapsed: 50.7s
+RESULT: PASS
+```
+
+This is the dev-only path: it wires the endpoint through `.env` and
+`providerFromDevEnv`, which a packaged build refuses. It proves the runtime can
+approve, survive a SIGKILL and resume with this endpoint; the installed app fails
+earlier, in its own settings wiring (F4).
+
+### Gate
+
+| Gate | State | Why |
+|---|---|---|
+| Q8 packaged six-step journey against a live control plane | **not ticked** | steps 7, 9, 10, 12, 13 fail or are blocked |
+| D11 sign-in and device authorization screens | **not ticked** | the installed app needs a repeated browser hand-off, drops to intake on relaunch, and the "Enter a code" screen is dead |
+
+Both stay unticked. Run 1's gate section above is unchanged.
