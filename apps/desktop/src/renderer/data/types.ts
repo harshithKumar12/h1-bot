@@ -7,7 +7,7 @@ import type {
   SecretsPort,
 } from '@h1bot/contracts'
 import type { PairingClient } from './pairing-client'
-import type { HarnessClientPort } from './harness'
+import type { HarnessClientPort, HarnessPreviewVariant } from './harness'
 
 /**
  * Renderer-local view models. Bots, threads, routines and the account are not
@@ -269,6 +269,11 @@ export interface DesktopDeps {
   pairing: PairingClient
   /** Harness routes (approvals, budget, take-over); absent in the mock preview. */
   harness?: HarnessClientPort
+  /**
+   * Dev-only: `?preview=harness*` attaches fixture harness routes and opens the
+   * panel on launch so a screenshot can capture it. Never set by a live launch.
+   */
+  harnessPreview?: HarnessPreviewVariant
   /** Injected clock so relative times are deterministic in tests. */
   now: () => number
   /** Opens billing/account pages in the system browser. Desktop never shows prices. */

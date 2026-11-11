@@ -105,7 +105,9 @@ export function Workspace({
     if (initialBotId !== undefined && deps.bots.some((bot) => bot.id === initialBotId)) return initialBotId
     return deps.bots[0]?.id ?? null
   })
-  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [overlay, setOverlay] = useState<Overlay>(() =>
+    deps.harnessPreview === undefined ? null : { kind: 'harness' },
+  )
   const [defaultPermission, setDefaultPermission] = useState<PermissionLevel>('workspace_write')
   const [decidingId, setDecidingId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<ToastItem[]>([])

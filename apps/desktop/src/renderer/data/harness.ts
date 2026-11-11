@@ -73,8 +73,13 @@ export interface HarnessTickView {
   readonly expired: readonly ApprovalRequestRecord[]
 }
 
-export interface HarnessClientPort {
-  listApprovals(filter?: ApprovalFilter): Promise<readonly ApprovalRequestRecord[]>
+/**
+ * Dev-only states for the `?preview=harness*` screenshot switch: populated
+ * rows, honest empty lists, or every route rejecting.
+ */
+export type HarnessPreviewVariant = 'rows' | 'empty' | 'error'
+
+export interface HarnessClientPort {  listApprovals(filter?: ApprovalFilter): Promise<readonly ApprovalRequestRecord[]>
   decide(input: HarnessApprovalDecisionInput): Promise<ApprovalRequestRecord>
   tick(now?: number): Promise<HarnessTickView>
   listInbox(): Promise<readonly NotificationMessage[]>

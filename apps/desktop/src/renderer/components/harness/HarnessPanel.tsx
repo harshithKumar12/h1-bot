@@ -73,7 +73,7 @@ function tickNotices(view: HarnessTickView, at: number): readonly HarnessNotice[
     ['approval.reminder', view.reminders],
     ['approval.escalation', view.escalations],
   ]
-  return groups.flatMap(([kind, requests]) =>
+  const sent = groups.flatMap(([kind, requests]) =>
     requests.map((request) => ({
       id: `check:${kind}:${request.id}`,
       kind,
@@ -86,6 +86,20 @@ function tickNotices(view: HarnessTickView, at: number): readonly HarnessNotice[
       taskId: request.taskId,
     })),
   )
+  // A tick also closes asks whose deadline passed. They were not approved, so
+  // the row says so instead of looking like a sent reminder.
+  const expired = view.expired.map((request) => ({
+    id: `check:expired:${request.id}`,
+    kind: 'approval.resolved' as const,
+    title: `${request.tool} expired`,
+    detail: 'The deadline passed without an answer. Nothing was approved.',
+    channel: 'desktop' as const,
+    at,
+    status: 'sent' as const,
+    requestId: request.id,
+    taskId: request.taskId,
+  }))
+  return [...sent, ...expired]
 }
 
 function bundleGroups(

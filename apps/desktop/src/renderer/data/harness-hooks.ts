@@ -57,15 +57,21 @@ export function useHarnessData(
     }
     setState((current) => ({ ...current, loading: true, error: null }))
 
-    const loadAutonomy = async (): Promise<readonly HarnessAutonomyEntry[]> => {
-      const entries = await Promise.allSettled(
+    const loadAutonomy = async (): Promise<{
+      readonly entries: readonly HarnessAutonomyEntry[]
+      readonly failed: number
+    }> => {
+      const settled = await Promise.allSettled(
         bots.map(async (bot): Promise<HarnessAutonomyEntry> => ({
           botId: bot.id,
           botName: bot.name,
           autonomy: (await client.autonomy(bot.id)).autonomy,
         })),
       )
-      return entries.flatMap((entry) => (entry.status === 'fulfilled' ? [entry.value] : []))
+      const entries = settled.flatMap((entry) =>
+        entry.status === 'fulfilled' ? [entry.value] : [],
+      )
+      return { entries, failed: settled.length - entries.length }
     }
 
     const results = await Promise.allSettled([
@@ -93,12 +99,18 @@ export function useHarnessData(
 
     const approvals = pick<readonly ApprovalRequestRecord[]>(0, [])
     const taskApprovals = pick<readonly ApprovalRequestRecord[]>(1, [])
-    const autonomy = pick<readonly HarnessAutonomyEntry[]>(2, [])
+    const autonomy = pick<{ readonly entries: readonly HarnessAutonomyEntry[]; readonly failed: number }>(2, {
+      entries: [],
+      failed: 0,
+    })
     const why = pick<HarnessWhyView | null>(3, null)
     const standing = pick<readonly StandingApprovalRef[]>(4, [])
     const inbox = pick<readonly NotificationMessage[]>(5, [])
     const budget = pick<HarnessBudgetView | null>(6, null)
     const lease = pick<HarnessTakeOverLease | null>(7, null)
+    // A failed autonomy read is settled inside its own group, so it never
+    // reaches `pick`; count it here so the panel can still say a detail is missing.
+    failed += autonomy.failed
 
     setState({
       loading: false,
@@ -109,7 +121,7 @@ export function useHarnessData(
           : failed >= settled.length
             ? 'Could not load the harness from the local runtime.'
             : 'Some harness details could not be loaded. The rest are shown.',
-      data: { approvals, taskApprovals, autonomy, why, standing, inbox, budget, lease },
+      data: { approvals, taskApprovals, autonomy: autonomy.entries, why, standing, inbox, budget, lease },
     })
   }, [client, botId, taskId, botsKey])
 
