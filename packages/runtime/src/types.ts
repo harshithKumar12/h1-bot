@@ -8,6 +8,7 @@ import type {
   PermissionPort,
   PolicyPort,
   ProgressArtifact,
+  RiskTier,
   SandboxPort,
   SecretsPort,
   Task,
@@ -234,6 +235,22 @@ export interface StepRunner {
   run(context: StepContext, signal: AbortSignal): Promise<StepOutcome>
 }
 
+/**
+ * The narrowed authority a delegated child task holds (HX13). The child may
+ * call only `allowedTools`, may never be granted a risk tier above
+ * `maxRiskTier`, and its approvals belong to `approvalOwner`.
+ */
+export interface DelegationPolicy {
+  readonly allowedTools: ReadonlySet<string>
+  readonly maxRiskTier: RiskTier
+  readonly approvalOwner?: string
+}
+
+/** Source of per-task delegation narrowing; absent policy means a full task. */
+export interface DelegationPolicySource {
+  policyFor(taskId: TaskId): DelegationPolicy | undefined
+}
+
 export interface RuntimeOptions {
   readonly dbPath: string
   /** Ports for step execution, permission gating and secret redaction. */
@@ -282,6 +299,12 @@ export interface RuntimeOptions {
   readonly sandbox?: SandboxPort
   /** Parent folder for sandbox workspaces. Defaults to `workspaceRoot`. */
   readonly sandboxRoot?: string
+  /**
+   * Narrowed authority for delegated child tasks (HX13). `DelegationService` in
+   * `@h1bot/automation` structurally satisfies this; a task with no entry is
+   * unchanged.
+   */
+  readonly delegation?: DelegationPolicySource
   /** Default hard limits applied to every run that does not set its own (HX12). */
   readonly budgetLimits?: BudgetLimits
 }

@@ -12,6 +12,7 @@ import {
   makeEvent,
   NeedsApprovalError,
   PERMISSION_LEVELS,
+  RISK_TIERS,
   RetryableError,
 } from '@h1bot/contracts'
 import type {
@@ -59,6 +60,7 @@ import { HarnessStepRunner } from './harness-step-runner.js'
 import { MIGRATIONS } from './migrations.js'
 import { TakeOverController, SqliteTakeOverStore } from './scheduler/take-over.js'
 import type { TakeOverDecision, TakeOverLeaseRecord } from './scheduler/take-over.js'
+import type { DelegationPolicySource } from './types.js'
 import { TodoGraph } from './scheduler/todo-graph.js'
 import { WorkspaceSnapshotter } from './snapshot.js'
 import { RuntimeDatabase, type SqlValue, type VerifyReport } from './sqlite/database.js'
@@ -204,6 +206,8 @@ interface RaiseApprovalParams {
   readonly mandatory: boolean
   readonly stepId: string
   readonly todoId?: string
+  /** Human a delegated child's approval must surface to (HX13). */
+  readonly approvalOwner?: string
 }
 
 /**
@@ -325,6 +329,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly autonomy: AutonomyLevel
   private readonly sandbox?: SandboxPort
   private readonly sandboxRoot?: string
+  private readonly delegation?: DelegationPolicySource
   readonly ownerId: string
 
   private readonly now: () => number
@@ -371,6 +376,7 @@ export class DurableRuntime implements RuntimePort {
     this.policy = options.policy
     this.sandbox = options.sandbox
     this.sandboxRoot = options.sandboxRoot ?? options.workspaceRoot
+    this.delegation = options.delegation
     this.ownerId = options.ownerId ?? `${hostname()}:${process.pid}:${newId('run')}`
     this.secrets = options.secrets
     this.redactor = new Redactor()
@@ -1455,6 +1461,7 @@ export class DurableRuntime implements RuntimePort {
       mandatory: params.mandatory,
       stepId: params.stepId,
       ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+      ...(params.approvalOwner === undefined ? {} : { approvalOwner: params.approvalOwner }),
       expiresAt: record.expiresAt,
       ...(record.bundleId === undefined ? {} : { bundleId: record.bundleId }),
     })
@@ -1481,6 +1488,7 @@ export class DurableRuntime implements RuntimePort {
         mandatory: params.mandatory,
         stepId: params.stepId,
         ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+        ...(params.approvalOwner === undefined ? {} : { approvalOwner: params.approvalOwner }),
         runId: this.runIdentity(params.task),
         expiresAt: record.expiresAt,
       },
@@ -1917,6 +1925,24 @@ export class DurableRuntime implements RuntimePort {
       ...(scope.todoId === undefined ? {} : { todoId: scope.todoId }),
     }
 
+    // HX13: a delegated child may only use the tools its parent granted, and
+    // never holds more risk than the parent allowed. Checked before any policy
+    // so an over-broad child call is refused, not turned into an approval.
+    const delegation = this.delegation?.policyFor(task.id)
+    if (delegation !== undefined && !delegation.allowedTools.has(call.name)) {
+      this.publish(task.id, 'delegation.denied', {
+        tool: call.name,
+        reason: 'tool_not_delegated',
+        allowedTools: [...delegation.allowedTools],
+      })
+      this.publish(task.id, 'tool.result', { call: call.name, denied: true })
+      throw new FatalError(`Tool call is outside the delegated allow-list: ${call.name}`, {
+        code: 'delegation_tool_denied',
+      })
+    }
+    const approvalOwner =
+      delegation?.approvalOwner === undefined ? {} : { approvalOwner: delegation.approvalOwner }
+
     if (this.policy) {
       const standing = this.listStandingApprovals(bot.id)
       const verdict = await this.policy.evaluate(call, {
@@ -1928,6 +1954,22 @@ export class DurableRuntime implements RuntimePort {
         ...(standing.length === 0 ? {} : { standingApprovals: standing }),
       })
       this.recordPolicyDecision(task, call.name, scope.argsHash, verdict)
+      if (
+        delegation !== undefined &&
+        riskRank(verdict.tier) > riskRank(delegation.maxRiskTier)
+      ) {
+        this.publish(task.id, 'delegation.denied', {
+          tool: call.name,
+          reason: 'tier_not_delegated',
+          tier: verdict.tier,
+          maxRiskTier: delegation.maxRiskTier,
+        })
+        this.publish(task.id, 'tool.result', { call: call.name, blocked: true })
+        throw new FatalError(
+          `Tool call needs ${verdict.tier} but the delegation allows at most ${delegation.maxRiskTier}`,
+          { code: 'delegation_tier_denied' },
+        )
+      }
       this.publish(task.id, 'policy.decision', {
         tool: call.name,
         argsHash: scope.argsHash,
@@ -1950,6 +1992,7 @@ export class DurableRuntime implements RuntimePort {
           proposedOutcome: verdict.request.proposedOutcome,
           reason: verdict.request.reason,
           mandatory: verdict.request.mandatory,
+          ...approvalOwner,
         })
       }
       if (verdict.autoApproved) this.consumeStandingApproval(bot.id, call.name, scope.argsHash)
@@ -1979,6 +2022,7 @@ export class DurableRuntime implements RuntimePort {
         proposedOutcome: `Run ${call.name} with the given arguments`,
         reason: `Tool call requires approval: ${call.name}`,
         mandatory: false,
+        ...approvalOwner,
       })
     }
   }
@@ -2703,6 +2747,12 @@ function asModelCallPayload(value: unknown): ModelCallAuditPayload | null {
     tokensOut: record.tokensOut as number,
     durationMs: record.durationMs as number,
   }
+}
+
+/** Contract ordering for risk tiers, never string comparison (HX13). */
+function riskRank(tier: RiskTier): number {
+  const rank = RISK_TIERS.indexOf(tier)
+  return rank < 0 ? Number.POSITIVE_INFINITY : rank
 }
 
 /** Unique, trimmed titles in first-seen order (HX9 progress merge). */

@@ -60,6 +60,8 @@ export type {
   RunStatus,
   RuntimeOptions,
   RuntimeTask,
+  DelegationPolicy,
+  DelegationPolicySource,
   StepContext,
   StepOutcome,
   StepRecord,
