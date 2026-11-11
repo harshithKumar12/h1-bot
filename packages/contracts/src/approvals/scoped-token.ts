@@ -20,6 +20,8 @@ function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`
   const record = value as Record<string, unknown>
   return `{${Object.keys(record)
+    // Sorting a fresh keys array in place is intentional: canonical() must not mutate its input.
+    // eslint-disable-next-line unicorn/no-array-sort
     .sort()
     .map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`)
     .join(',')}}`
