@@ -243,6 +243,25 @@ export class DurableApprovalStore implements ApprovalPort {
     return mapRequest(this.requireRow(id))
   }
 
+  /**
+   * HX3: bind a pre-flight row to the run/step that actually reached its ask.
+   * Only a pending row without scope can be adopted, and only once; a row that
+   * already has scope keeps it. Returns null when the row is gone or settled.
+   */
+  async adopt(
+    requestId: string,
+    scope: { readonly runId: string; readonly stepId: string; readonly todoId?: string },
+  ): Promise<ApprovalRequestRecord | null> {
+    const row = this.db.get<RequestRow>('SELECT * FROM approval_requests WHERE id = ?', [requestId])
+    if (row === undefined || row === null || row.status !== 'pending') return null
+    if (row.run_id !== null && row.step_id !== null) return mapRequest(row)
+    this.db.run(
+      'UPDATE approval_requests SET run_id = ?, step_id = ?, todo_id = COALESCE(?, todo_id) WHERE id = ?',
+      [scope.runId, scope.stepId, scope.todoId ?? null, requestId],
+    )
+    return mapRequest(this.requireRow(requestId))
+  }
+
   async get(requestId: string): Promise<ApprovalRequestRecord | null> {
     const row = this.db.get<RequestRow>('SELECT * FROM approval_requests WHERE id = ?', [requestId])
     return row ? mapRequest(row) : null

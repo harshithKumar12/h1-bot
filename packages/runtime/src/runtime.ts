@@ -18,6 +18,7 @@ import {
 import type {
   ApprovalOutcome,
   ApprovalRequestRecord,
+  AskRequest,
   AutonomyLevel,
   BudgetLimits,
   BotId,
@@ -1040,6 +1041,7 @@ export class DurableRuntime implements RuntimePort {
         status: input.status ?? 'pending',
         ...(input.detail === undefined ? {} : { detail: input.detail }),
         ...(input.dependsOn === undefined ? {} : { dependsOn: [...input.dependsOn] }),
+        ...(input.tools === undefined ? {} : { tools: [...input.tools] }),
       }
     })
   }
@@ -1417,22 +1419,25 @@ export class DurableRuntime implements RuntimePort {
    */
   private async persistApproval(params: RaiseApprovalParams): Promise<ApprovalRequestRecord> {
     const at = this.now()
-    const record = await this.approvalService.request({
-      taskId: params.task.id,
-      botId: params.botId,
-      runId: this.runIdentity(params.task),
-      stepId: params.stepId,
-      ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
-      tool: params.toolCall.name,
-      args: this.redactor.redact(params.toolCall.input),
-      argsHash: params.argsHash,
-      tier: params.tier,
-      riskSummary: params.riskSummary,
-      proposedOutcome: params.proposedOutcome,
-      reason: params.reason,
-      mandatory: params.mandatory,
-      idempotencyKey: `${params.task.id}:${params.stepId}:${params.toolCall.name}:${params.argsHash}`,
-    })
+    const adopted = await this.adoptPreflight(params)
+    const record =
+      adopted ??
+      (await this.approvalService.request({
+        taskId: params.task.id,
+        botId: params.botId,
+        runId: this.runIdentity(params.task),
+        stepId: params.stepId,
+        ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+        tool: params.toolCall.name,
+        args: this.redactor.redact(params.toolCall.input),
+        argsHash: params.argsHash,
+        tier: params.tier,
+        riskSummary: params.riskSummary,
+        proposedOutcome: params.proposedOutcome,
+        reason: params.reason,
+        mandatory: params.mandatory,
+        idempotencyKey: `${params.task.id}:${params.stepId}:${params.toolCall.name}:${params.argsHash}`,
+      }))
     if (record.status === 'rejected') {
       throw new FatalError('Approval rejected', { code: 'approval_rejected' })
     }
@@ -1547,10 +1552,16 @@ export class DurableRuntime implements RuntimePort {
     return graph
   }
 
+  /**
+   * HX4: an open ask that no step has reached yet is a plan-level pre-flight
+   * row, not a parked step, so it never keeps a finished task in
+   * `waiting_approval`. A row a step raised — or adopted — always does.
+   */
   private hasOpenApproval(taskId: string): boolean {
     const row = this.db.get<{ n: number }>(
       `SELECT COUNT(*) AS n FROM approval_requests
-        WHERE task_id = ? AND status IN ('pending', 'escalated')`,
+        WHERE task_id = ? AND status IN ('pending', 'escalated')
+          AND (bundle_id IS NULL OR step_id IS NOT NULL)`,
       [taskId],
     )
     return (row?.n ?? 0) > 0
@@ -2118,6 +2129,11 @@ export class DurableRuntime implements RuntimePort {
       if (task.state !== 'running') task = await this.transition(taskId, 'running')
       await this.clearSettledPause(taskId)
 
+      // HX4: one dry run over the plan, one durable bundle of asks, before the
+      // first step. The bundle is a read of the plan: the task keeps running and
+      // each step adopts its own row when it reaches its ask.
+      await this.preflightPlan(taskId)
+
       // HX6: every step of this task runs in the bot's sandbox workspace.
       const workspaceDir = await this.sandboxWorkspaceFor(task)
 
@@ -2465,6 +2481,96 @@ export class DurableRuntime implements RuntimePort {
       this.publish(task.id, 'progress.compaction_rejected', { missing: guarded.missing })
     }
     return { artifact: stored, instructions: guarded.compacted }
+  }
+
+  /**
+   * HX4: read the whole plan once, before the first step, and store every Ask
+   * as one durable bundle. A task with no policy, no plan or an already-run
+   * pre-flight does nothing; a policy failure is reported, never fatal.
+   */
+  private async preflightPlan(taskId: TaskId): Promise<void> {
+    const policy = this.policy
+    if (policy === undefined) return
+    const task = this.requireTask(taskId)
+    if (task.todos.length === 0) return
+    const marker = `preflight:${task.id}`
+    const done = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [marker])
+    if (done !== null) return
+
+    const plan = task.todos.map((todo) => ({
+      id: todo.id,
+      title: todo.title,
+      ...(todo.tools === undefined ? {} : { tools: todo.tools }),
+    }))
+    let asks: readonly AskRequest[]
+    try {
+      asks = await policy.dryRun(plan, {
+        botId: task.botId,
+        taskId: task.id,
+        workspaceDir: task.workspaceDir,
+        permissionLevel: task.permissionLevel,
+        autonomy: this.autonomy,
+      })
+    } catch (error) {
+      this.publish(task.id, 'diagnostic', {
+        reason: 'preflight.failed',
+        message: error instanceof Error ? error.message : 'unknown',
+      })
+      return
+    }
+
+    // Mark before writing the bundle: a crash mid-write must not re-ask on the
+    // next start, and a bundle request is idempotent on its own keys.
+    this.tx(() => {
+      this.db.run(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [marker, String(this.now()), this.now()],
+      )
+    })
+    this.publish(task.id, 'preflight.planned', { todos: plan.length, asks: asks.length })
+    if (asks.length === 0) return
+
+    const records = await this.approvalService.requestBundle(task.id, task.botId, asks, {
+      reason: 'Pre-flight plan approval',
+    })
+    this.publish(task.id, 'approval.bundle', {
+      ...(records[0]?.bundleId === undefined ? {} : { bundleId: records[0].bundleId }),
+      count: records.length,
+      requests: records.map((record) => ({ id: record.id, tool: record.tool, tier: record.tier })),
+    })
+  }
+
+  /**
+   * HX4: when a step reaches an Ask the pre-flight already stored, bind that row
+   * to the step instead of asking twice. A row that expired or was decided is
+   * left alone and a normal request is made.
+   */
+  private async adoptPreflight(params: RaiseApprovalParams): Promise<ApprovalRequestRecord | null> {
+    const pending = await this.approvals.list({ taskId: params.task.id, status: 'pending' })
+    const now = this.now()
+    const match = pending.find(
+      (row) =>
+        row.tool === params.toolCall.name &&
+        row.argsHash === params.argsHash &&
+        row.bundleId !== undefined &&
+        row.runId === undefined &&
+        row.stepId === undefined &&
+        row.expiresAt > now,
+    )
+    if (match === undefined) return null
+    const adopted = await this.approvals.adopt(match.id, {
+      runId: this.runIdentity(params.task),
+      stepId: params.stepId,
+      ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+    })
+    if (adopted === null) return null
+    this.publish(params.task.id, 'approval.adopted', {
+      requestId: adopted.id,
+      ...(adopted.bundleId === undefined ? {} : { bundleId: adopted.bundleId }),
+      stepId: params.stepId,
+    })
+    return adopted
   }
 
   /**

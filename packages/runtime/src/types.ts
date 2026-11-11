@@ -53,6 +53,8 @@ export interface TodoItem {
   readonly status: TodoStatus
   /** Ids of todos that must finish first (HX8). Independent branches stay free. */
   readonly dependsOn?: readonly string[]
+  /** Tools this step is expected to use; the pre-flight plan reads them (HX4). */
+  readonly tools?: readonly string[]
 }
 
 export interface TodoInput {
@@ -61,6 +63,7 @@ export interface TodoInput {
   readonly detail?: string
   readonly status?: TodoStatus
   readonly dependsOn?: readonly string[]
+  readonly tools?: readonly string[]
 }
 
 /** Per-task durable-runner settings applied at creation (not in the frozen port). */
