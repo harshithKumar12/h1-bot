@@ -34,7 +34,9 @@ import type {
   PermissionPort,
   PolicyPort,
   PolicyVerdict,
+  ProgressArtifact,
   RiskTier,
+  RunId,
   RuntimePort,
   SandboxPort,
   SecretsPort,
@@ -50,6 +52,8 @@ import { ApprovalService } from './approvals/service.js'
 import { DurableApprovalStore } from './approvals/store.js'
 import type { ApprovalDatabase, ApprovalSqlValue } from './approvals/store.js'
 import { SqliteAuditLog } from './audit/audit-log.js'
+import { SqliteProgressStore } from './audit/sqlite-progress.js'
+import { guardProgress, progressDigest } from './progress.js'
 import { DurableBudgetStore } from './budgets/durable-budget.js'
 import { HarnessStepRunner } from './harness-step-runner.js'
 import { MIGRATIONS } from './migrations.js'
@@ -316,6 +320,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly auditLog: SqliteAuditLog
   private readonly budget: DurableBudgetStore
   private readonly takeOver: TakeOverController
+  private readonly progressStore: SqliteProgressStore
   private readonly budgetDefaults?: BudgetLimits
   private readonly autonomy: AutonomyLevel
   private readonly sandbox?: SandboxPort
@@ -422,6 +427,8 @@ export class DurableRuntime implements RuntimePort {
       { now: this.now },
     )
     this.takeOver = new TakeOverController(new SqliteTakeOverStore(this.db))
+    // The durable progress artifact is read and rewritten once per turn (HX9).
+    this.progressStore = new SqliteProgressStore(this.db)
     this.budgetDefaults = options.budgetLimits
     this.autonomy = options.autonomy ?? 'act_within_limits'
   }
@@ -2278,7 +2285,7 @@ export class DurableRuntime implements RuntimePort {
       }
 
       try {
-        const context = this.buildStepContext(current, todo, step, attempt, (id) => {
+        const context = await this.buildStepContext(current, todo, step, attempt, (id) => {
           this.activeRunIds.set(task.id, id)
           onRunId(id)
         }, workspaceDir)
@@ -2376,6 +2383,47 @@ export class DurableRuntime implements RuntimePort {
   }
 
   /**
+   * HX9: one durable-progress turn. Reads the artifact for this run, folds the
+   * task's current todo list into it, writes the next version and prepends the
+   * digest to the instructions. A stale (newer) write wins, so a second runtime
+   * cannot overwrite progress it did not see.
+   */
+  private async progressForTurn(
+    task: RuntimeTask,
+    baseInstructions: string,
+  ): Promise<{ artifact: ProgressArtifact; instructions: string }> {
+    // Keyed by task, not by `runIdentity`: the plan must survive a retry, and
+    // `runIdentity` changes with the attempt count.
+    const runId = task.id as unknown as RunId
+    const previous = await this.progressStore.read(runId)
+    const doneTodos = task.todos.filter((item) => item.status === 'done').map((item) => item.title)
+    const openNow = task.todos.filter((item) => item.status !== 'done').map((item) => item.title)
+    const openTodos = mergeTitles(previous?.openTodos ?? [], openNow).filter(
+      (title) => !doneTodos.includes(title),
+    )
+    const artifact: ProgressArtifact = {
+      runId,
+      taskId: task.id as TaskId,
+      plan: mergeTitles(previous?.plan ?? [], task.todos.map((item) => item.title)),
+      openTodos,
+      doneTodos: mergeTitles(previous?.doneTodos ?? [], doneTodos),
+      summary: previous?.summary ?? task.goal,
+      updatedAt: this.now(),
+      version: (previous?.version ?? 0) + 1,
+    }
+    const outcome = await this.progressStore.write(artifact)
+    const stored = outcome.ok ? artifact : (outcome.stored ?? artifact)
+    const assembled = [progressDigest(stored), baseInstructions]
+      .filter((part) => part.trim() !== '')
+      .join('\n\n')
+    const guarded = guardProgress(stored, assembled)
+    if (!guarded.ok) {
+      this.publish(task.id, 'progress.compaction_rejected', { missing: guarded.missing })
+    }
+    return { artifact: stored, instructions: guarded.compacted }
+  }
+
+  /**
    * HX6: resolve the bot's sandbox workspace, creating it once per bot and
    * re-hydrating it after a restart. With no sandbox configured this returns
    * `undefined` and steps keep using `task.workspaceDir`.
@@ -2400,20 +2448,24 @@ export class DurableRuntime implements RuntimePort {
     return info.workspaceDir
   }
 
-  private buildStepContext(
+  private async buildStepContext(
     task: RuntimeTask,
     todo: TodoItem,
     step: StepRecord,
     attempt: number,
     onRunId: (runId: string) => void,
     workspaceDir?: string,
-  ): StepContext {
+  ): Promise<StepContext> {
     // Keyed by todo, not step row: after a crash the step row is recreated but
     // the side-effect ledger must still recognise the same work item (R8).
     const idempotencyKey = `${task.id}:${todo.id}`
-    const instructions = [this.safeBotInstructions(task.botId), task.instructions]
+    const baseInstructions = [this.safeBotInstructions(task.botId), task.instructions]
       .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
       .join('\n\n')
+    // HX9: read the durable artifact, fold in the todo list, write it back and
+    // put the digest in front of every turn so compaction cannot drop it.
+    const progress = await this.progressForTurn(task, baseInstructions)
+    const instructions = progress.instructions
     const context: StepContext = {
       task,
       bot: this.requireBot(task.botId),
@@ -2421,8 +2473,9 @@ export class DurableRuntime implements RuntimePort {
       step,
       attempt,
       idempotencyKey,
+      progress: progress.artifact,
       ...(workspaceDir === undefined ? {} : { workspaceDir }),
-      ...(instructions === '' ? {} : { instructions }),
+      ...(instructions === undefined ? {} : { instructions }),
       callTool: (call, options) =>
         this.invokeTool(task.id, call, {
           idempotencyKey:
@@ -2598,6 +2651,19 @@ function missingStepRunner(): StepRunner {
       throw new FatalError('No step runner or harness is configured', { code: 'no_step_runner' })
     },
   }
+}
+
+/** Unique, trimmed titles in first-seen order (HX9 progress merge). */
+function mergeTitles(base: readonly string[], extra: readonly string[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of [...base, ...extra]) {
+    const text = item.trim()
+    if (text === '' || seen.has(text)) continue
+    seen.add(text)
+    out.push(text)
+  }
+  return out
 }
 
 /** `appendEvent` accepts any non-empty type; the contract keeps the set open. */

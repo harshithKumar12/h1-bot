@@ -7,6 +7,7 @@ import type {
   PermissionLevel,
   PermissionPort,
   PolicyPort,
+  ProgressArtifact,
   SandboxPort,
   SecretsPort,
   Task,
@@ -198,6 +199,8 @@ export interface StepContext {
    * (HX6); otherwise the runner falls back to `task.workspaceDir`.
    */
   readonly workspaceDir?: string
+  /** Durable progress read at the start of this turn (HX9). */
+  readonly progress?: ProgressArtifact
   readonly idempotencyKey: string
   /** Permission-gated and idempotent tool invocation (R8). */
   callTool(
