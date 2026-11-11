@@ -82,6 +82,7 @@ export {
   type ToolRule,
 } from './permissions/risk-tiers.js'
 export { TieredPolicy, type TieredPolicyOptions } from './permissions/tiered-policy.js'
+export { PolicyPermissionGate, type PolicyPermissionGateOptions } from './permissions/policy-gate.js'
 
 // Approval gate
 export {

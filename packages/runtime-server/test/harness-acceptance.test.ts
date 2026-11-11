@@ -787,4 +787,86 @@ describe('WP-H long-running agent acceptance', () => {
       expect(world.harness.callCount).toBe(1)
     })
   })
+
+  test('13. the plan is dry-run once at task start and bundled without parking the task', async () => {
+    await withWorld({}, async (world) => {
+      const task = await world.createTask([
+        { id: 'mail', title: 'Email the customer', tools: ['shell'] },
+        { id: 'wrap', title: 'Wrap up' },
+      ])
+      world.steps.on('Email the customer', async () => ({ result: 'drafted' }))
+      world.steps.on('Wrap up', async () => ({ result: 'wrapped' }))
+
+      const first = await world.runtime.runTask(task.id)
+      // The ask is open for the whole run and the work still finishes: a
+      // pre-flight bundle is a read of the plan, not a gate on the steps.
+      expect(first.status).toBe('done')
+      expect(world.steps.started).toEqual(['Email the customer', 'Wrap up'])
+      expect(world.harness.callCount).toBe(0)
+
+      const events = await world.runtime.history(task.id)
+      const types = events.map((event) => event.type)
+      expect(types.filter((type) => type === 'preflight.planned')).toHaveLength(1)
+      expect(types.filter((type) => type === 'approval.bundle')).toHaveLength(1)
+      // No step-level request: nothing was asked twice.
+      expect(types).not.toContain('approval.request')
+
+      const rows = await world.service.list({ taskId: task.id })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.bundleId).toBeDefined()
+      expect(rows[0]?.runId).toBeUndefined()
+      expect(rows[0]?.stepId).toBeUndefined()
+
+      // A second run is a no-op and a restart does not dry-run the plan again.
+      await world.runtime.runTask(task.id)
+      await world.reopen()
+      const after = await world.runtime.history(task.id)
+      expect(after.filter((event) => event.type === 'preflight.planned')).toHaveLength(1)
+      expect(after.filter((event) => event.type === 'approval.bundle')).toHaveLength(1)
+      expect(await world.service.list({ taskId: task.id })).toHaveLength(1)
+    })
+  })
+
+  test('14. ten hours of clock time while parked loses no independent work', async () => {
+    await withWorld({}, async (world) => {
+      const parkedTask = await world.createTask([{ id: 'wait', title: 'Waiting on a human' }])
+      world.steps.on('Waiting on a human', callToolOnce(installCall('left-pad'), 'run_waiting'))
+      expect((await world.runtime.runTask(parkedTask.id)).status).toBe('waiting_approval')
+      const [request] = await world.service.pending({ taskId: parkedTask.id })
+      const parkedStep = (await world.runtime.listSteps(parkedTask.id)).find(
+        (step) => step.todoId === 'wait',
+      )
+
+      // Independent work: one fresh task per hour, each an ordinary (allowed)
+      // tool call, while the ask above stays open.
+      const workers: RuntimeTask[] = []
+      for (let hour = 1; hour <= 10; hour += 1) {
+        const worker = await world.createTask([{ id: `hour-${hour}`, title: `Hour ${hour}` }])
+        workers.push(worker)
+        world.steps.on(`Hour ${hour}`, async (context) => {
+          context.useRun(`run_hour_${hour}`)
+          const result = await context.callTool(echoCall(`hour-${hour}`))
+          return { result }
+        })
+        world.clock.advance(HOUR)
+        expect((await world.runtime.runTask(worker.id)).status).toBe('done')
+      }
+
+      // The waiting task lost nothing: same request, same step row, no re-ask.
+      const open = await world.service.pending({ taskId: parkedTask.id })
+      expect(open.map((row) => row.id)).toEqual([request.id])
+      const steps = await world.runtime.listSteps(parkedTask.id)
+      expect(steps).toHaveLength(1)
+      expect(steps[0]?.id).toBe(parkedStep?.id)
+      expect((await world.runtime.getTask(parkedTask.id))?.state).toBe('waiting_approval')
+
+      // Every independent task finished while the clock moved ten hours.
+      for (const worker of workers) {
+        expect((await world.runtime.getTask(worker.id))?.state).toBe('done')
+        expect((await world.runtime.listSteps(worker.id)).every((step) => step.state === 'done')).toBe(true)
+      }
+      expect(world.harness.calls.map((call) => call.call.name)).toHaveLength(10)
+      expect(world.clock.now()).toBeGreaterThanOrEqual(BASE_TIME + 10 * HOUR)
+    })
+  })
 })

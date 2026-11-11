@@ -6,6 +6,7 @@ import {
   canTransition,
   FatalError,
   hashToolArgs,
+  isAutonomyLevel,
   isH1BotError,
   isRiskTier,
   isTerminal,
@@ -228,6 +229,8 @@ interface ApprovalHint {
 
 /** Sentinel: the run is parked on a human decision, nothing is in memory. */
 const APPROVAL_KEY_SETTING = 'h1bot.approval.signing_key'
+/** Per-bot autonomy ladder, stored in `settings` so it survives a restart. */
+const AUTONOMY_SETTING_PREFIX = 'h1bot.autonomy:'
 
 function parseJson<T>(value: string | null, fallback: T): T {
   if (value === null) return fallback
@@ -328,8 +331,8 @@ export class DurableRuntime implements RuntimePort {
   private readonly progressStore: SqliteProgressStore
   private readonly budgetDefaults?: BudgetLimits
   private readonly autonomy: AutonomyLevel
-  private readonly sandbox?: SandboxPort
-  private readonly sandboxRoot?: string
+  private sandbox?: SandboxPort
+  private sandboxRoot?: string
   private readonly delegation?: DelegationPolicySource
   readonly ownerId: string
 
@@ -438,6 +441,16 @@ export class DurableRuntime implements RuntimePort {
     this.progressStore = new SqliteProgressStore(this.db)
     this.budgetDefaults = options.budgetLimits
     this.autonomy = options.autonomy ?? 'act_within_limits'
+  }
+
+  /**
+   * HX6: attach the per-bot sandbox after open. The durable sandbox store needs
+   * the runtime's own database handle, so a boot sequence that opens the runtime
+   * first (`startLocalServer`) attaches it here, before any work runs.
+   */
+  attachSandbox(sandbox: SandboxPort, root?: string): void {
+    this.sandbox = sandbox
+    if (root !== undefined) this.sandboxRoot = root
   }
 
   /**
@@ -1602,6 +1615,33 @@ export class DurableRuntime implements RuntimePort {
     return this.takeOver.current(taskId, this.now())
   }
 
+  /**
+   * Per-bot autonomy, read on every gate evaluation (F2). The row lives in
+   * `settings` so a restart keeps it and no process state is needed.
+   */
+  getAutonomy(botId: BotId): AutonomyLevel {
+    const row = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+      `${AUTONOMY_SETTING_PREFIX}${botId}`,
+    ])
+    if (row === undefined || row === null) return this.autonomy
+    const stored = parseJson<unknown>(row.value, null)
+    return isAutonomyLevel(stored) ? stored : this.autonomy
+  }
+
+  setAutonomy(botId: BotId, autonomy: AutonomyLevel): AutonomyLevel {
+    if (!isAutonomyLevel(autonomy)) {
+      throw new FatalError(`Unknown autonomy level: ${String(autonomy)}`, {
+        code: 'invalid_autonomy',
+      })
+    }
+    this.db.run(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [`${AUTONOMY_SETTING_PREFIX}${botId}`, JSON.stringify(autonomy), this.now()],
+    )
+    return autonomy
+  }
+
   /** Standing approvals are durable rows the policy gate may consume (HX15). */
   listStandingApprovals(botId: BotId): StandingApprovalRef[] {
     const rows = this.db.all<{
@@ -1961,7 +2001,7 @@ export class DurableRuntime implements RuntimePort {
         taskId: task.id,
         workspaceDir: task.workspaceDir,
         permissionLevel: task.permissionLevel,
-        autonomy: this.autonomy,
+        autonomy: this.getAutonomy(task.botId),
         ...(standing.length === 0 ? {} : { standingApprovals: standing }),
       })
       this.recordPolicyDecision(task, call.name, scope.argsHash, verdict)
@@ -2495,7 +2535,8 @@ export class DurableRuntime implements RuntimePort {
     if (task.todos.length === 0) return
     const marker = `preflight:${task.id}`
     const done = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [marker])
-    if (done !== null) return
+    // Bun's `.get()` returns null for a missing row, not undefined.
+    if (done !== undefined && done !== null) return
 
     const plan = task.todos.map((todo) => ({
       id: todo.id,
@@ -2509,7 +2550,7 @@ export class DurableRuntime implements RuntimePort {
         taskId: task.id,
         workspaceDir: task.workspaceDir,
         permissionLevel: task.permissionLevel,
-        autonomy: this.autonomy,
+        autonomy: this.getAutonomy(task.botId),
       })
     } catch (error) {
       this.publish(task.id, 'diagnostic', {

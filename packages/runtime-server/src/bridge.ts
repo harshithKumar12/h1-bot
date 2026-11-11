@@ -1,6 +1,5 @@
 import {
   FatalError,
-  isAutonomyLevel,
   type ApprovalFilter,
   type ApprovalInboxPort,
   type ApprovalOutcome,
@@ -13,6 +12,7 @@ import {
   type PolicyDecisionRecord,
   type PolicyPlanStep,
   type PolicyPort,
+  type RiskTier,
   type SandboxInfo,
   type SandboxPort,
   type StandingApprovalRef,
@@ -36,12 +36,6 @@ import {
 } from './approval-service.js'
 import type { SignedDecision } from '../../notifier/src/index.js'
 
-const AUTONOMY_PREFIX = 'h1bot.autonomy:'
-const STANDING_PREFIX = 'h1bot.standing:'
-
-const autonomyKey = (botId: string): string => `${AUTONOMY_PREFIX}${botId}`
-const standingKey = (botId: string): string => `${STANDING_PREFIX}${botId}`
-const DEFAULT_AUTONOMY: AutonomyLevel = 'act_within_limits'
 const DEFAULT_TAKE_OVER_TTL_MS = 15 * 60_000
 
 export interface HarnessBridgeOptions {
@@ -127,53 +121,43 @@ export interface HarnessBridge {
   close(): Promise<void>
 }
 
-function readJson<T>(runtime: DurableRuntime, key: string, fallback: T): T {
-  const row = runtime.database.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])
-  if (row === undefined) return fallback
-  try {
-    return JSON.parse(row.value) as T
-  } catch {
-    return fallback
+/** One persisted `policy_decisions` row as the renderer's record (HX10). */
+function toPolicyDecision(row: Record<string, unknown>): PolicyDecisionRecord {
+  const outcome = row.outcome === 'approved' || row.outcome === 'rejected' || row.outcome === 'expired'
+    ? row.outcome
+    : undefined
+  return {
+    at: Number(row.at ?? 0),
+    botId: String(row.bot_id ?? ''),
+    taskId: String(row.task_id ?? ''),
+    tool: String(row.tool ?? ''),
+    argsHash: String(row.args_hash ?? ''),
+    tier: String(row.tier ?? 'tier0') as RiskTier,
+    decision: String(row.decision ?? 'block') as PolicyDecisionRecord['decision'],
+    reason: String(row.reason ?? ''),
+    autoApproved: Number(row.auto_approved ?? 0) === 1,
+    ...(row.approval_id === null || row.approval_id === undefined
+      ? {}
+      : { approvalId: String(row.approval_id) }),
+    ...(outcome === undefined ? {} : { outcome }),
   }
-}
-
-function writeJson(runtime: DurableRuntime, key: string, value: unknown, now: number): void {
-  runtime.database.run(
-    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    [key, JSON.stringify(value), now],
-  )
-}
-
-function isStandingApproval(value: unknown): value is StandingApprovalRef {
-  if (value === null || typeof value !== 'object') return false
-  const record = value as Partial<StandingApprovalRef>
-  return (
-    typeof record.id === 'string' &&
-    typeof record.tool === 'string' &&
-    typeof record.argsHash === 'string' &&
-    typeof record.tier === 'string' &&
-    typeof record.expiresAt === 'number' &&
-    typeof record.uses === 'number' &&
-    typeof record.maxUses === 'number'
-  )
 }
 
 /**
  * Integration seam for the desktop (WP-H).
  *
  * Every handler reads through to a durable store — `approval_requests`,
- * `budget_state`, `audit_events`, `settings`, `sandbox_snapshots` — and holds no
- * in-memory state of its own. Autonomy and standing approvals are stored under
- * `settings` keys so they survive a restart; the runtime's current gate
- * hard-codes `act_within_limits` and does not consult them (reported gap, see
- * README).
+ * `budget_state`, `policy_decisions`, `audit_events`, `settings`,
+ * `standing_approvals`, `sandbox_snapshots` — and holds no in-memory state of
+ * its own. Autonomy, standing approvals and the "why" trail are the runtime's
+ * own rows, so the gate and the screen can never disagree.
  */
 export function wireHarness(options: HarnessBridgeOptions): HarnessBridge {
   const { runtime } = options
   const now = options.now ?? (() => Date.now())
   const defaults = {
-    autonomyFor: options.autonomyFor ?? (() => DEFAULT_AUTONOMY),
+    // HX15/F2: the autonomy ladder the gate reads, never a second copy.
+    autonomyFor: options.autonomyFor ?? ((botId: string) => runtime.getAutonomy(botId)),
   }
   const service =
     options.approvals ??
@@ -233,33 +217,16 @@ export function wireHarness(options: HarnessBridgeOptions): HarnessBridge {
     },
 
     autonomy: {
-      get: (botId) => {
-        const stored = readJson<unknown>(runtime, autonomyKey(botId), null)
-        return isAutonomyLevel(stored) ? stored : defaults.autonomyFor(botId)
-      },
-      set: (botId, autonomy) => {
-        if (!isAutonomyLevel(autonomy)) {
-          throw new FatalError(`Unknown autonomy level: ${String(autonomy)}`, {
-            code: 'invalid_autonomy',
-          })
-        }
-        writeJson(runtime, autonomyKey(botId), autonomy, now())
-        return autonomy
-      },
+      get: (botId) => runtime.getAutonomy(botId),
+      set: (botId, autonomy) => runtime.setAutonomy(botId, autonomy),
     },
 
     standingApprovals: {
-      list: (botId) => {
-        const stored = readJson<unknown>(runtime, standingKey(botId), [])
-        return Array.isArray(stored) ? stored.filter(isStandingApproval) : []
-      },
+      // HX15: the durable table the policy already consumes, never a copy.
+      list: (botId) => runtime.listStandingApprovals(botId),
       revoke: (botId, approvalId) => {
-        const current = readJson<unknown>(runtime, standingKey(botId), [])
-        const approvals = Array.isArray(current) ? current.filter(isStandingApproval) : []
-        const next = approvals.filter((approval) => approval.id !== approvalId)
-        if (next.length === approvals.length) return false
-        writeJson(runtime, standingKey(botId), next, now())
-        return true
+        const owned = runtime.listStandingApprovals(botId).some((approval) => approval.id === approvalId)
+        return owned ? runtime.revokeStandingApproval(approvalId) : false
       },
     },
 
@@ -294,7 +261,8 @@ export function wireHarness(options: HarnessBridgeOptions): HarnessBridge {
 
     why: {
       autoApproved: async (taskId) => {
-        const decisions = options.policy?.decisions().filter((record) => record.taskId === taskId) ?? []
+        // HX10: the runtime's own rows, not the policy object's in-process log.
+        const decisions = runtime.listPolicyDecisions(taskId).map(toPolicyDecision)
         return { decisions, audit: audit.query({ taskId }) }
       },
     },
