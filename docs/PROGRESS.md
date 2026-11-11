@@ -1408,3 +1408,60 @@ design rule are in `docs/HARNESS-ADAPTATION.md` and `docs/DECISIONS.md`; the per
   Notification delivery is at-most-once with no retry or backoff beyond `tick`, and phone approval is
   design-only (`apps/api/docs/APPROVAL-RELAY.md`). `startLocalServer` still injects no policy by
   default, so `/api/harness/why` is empty outside explicit wiring.
+
+### Harness adaptation, wiring round (branch `harness-adapt`, continues above)
+
+The audit in `docs/HARNESS-ADAPTATION-STATUS.md` (`16299f9`) found six items built as libraries but
+never called from a production path (HX5, HX6, HX9, HX11, HX13, HX16), one unexercised surface
+(the WP-I renderer), and four integration findings (F1-F4). Everything below is on `harness-adapt`;
+PR #26 absorbs it and stays unmerged.
+
+- HX5 `df582e9`: `AutomationManager` takes a `TriggerDedupeStore`. With one, a webhook or schedule
+  delivery claims `trigger_dedupe` before a workflow starts, and `signalRun` appends `trigger.signal`
+  to task history, so a replay - including after a restart on the same database - is a duplicate.
+  `startLocalServer` passes `SqliteTriggerDedupeStore(runtime.database.raw)`.
+- HX6 `32980f0`: `executeTask` resolves the bot's sandbox once per task (list non-destroyed, then
+  `use`, else `create` under `sandboxRoot`), publishes `sandbox.ready` and hands
+  `StepContext.workspaceDir` to the step. The durable store needs the runtime's DB, so
+  `DurableRuntime.attachSandbox` lets a boot sequence that opens the runtime first attach it.
+  `startLocalServer` attaches `FileSandbox` with the configured workspace root.
+- HX9 `fcbfb68`: the durable progress artifact is read and written every turn in `buildStepContext`,
+  the todo list is folded in and the digest is prepended to the instructions. `packages/runtime/src/progress.ts`
+  is parity-tested against the adapter ledger.
+- HX11 `3857428`: the adapter accumulates each run's text and token counts and emits one redacted
+  `model_call` at finish; `runtime.recordForwardedAudit` appends the durable row, and a malformed
+  payload becomes a diagnostic instead of breaking the step.
+- HX13 `1fcea91`: `options.delegation` (`DelegationPolicySource`) is read by `gateToolCall`; a tool
+  outside the child's allow-list is refused (`delegation_tool_denied`) and a verdict above
+  `maxRiskTier` is refused (`delegation_tier_denied`) instead of asking. `approvalOwner` rides on the
+  request so the parent's human is the one asked.
+- HX16 `b9f8883`: `createHarnessAdapter` takes a `CredentialBroker`; the provider key is leased for
+  one run scoped to bot/task/`purpose: 'model_call'` with the provider host, revoked on finish,
+  failure and stop, and a broker failure falls back to `SecretsPort` with a `credential.lease_failed`
+  diagnostic.
+- Pre-flight bundle `5d54d59` (`executeTask` -> `preflightPlan`): the plan is dry-run once at task
+  start behind a durable `preflight:<taskId>` marker, every Ask is stored as one bundle, and the task
+  keeps running. A step that reaches its ask adopts that row (`DurableApprovalStore.adopt`) instead of
+  asking twice, and a plan-level row no step reached no longer holds a finished task in
+  `waiting_approval`.
+- A2 wiring `cddab78`: `startLocalServer` builds one `TieredPolicy` and gives both the durable runner
+  and the in-core `PermissionPort` the same view (`PolicyPermissionGate`, new in `@h1bot/safety`), so
+  the legacy gate can no longer disagree with the policy; an Ask fails closed in the agent loop
+  instead of holding a promise. Autonomy moved into the runtime (`getAutonomy`/`setAutonomy` over
+  `settings` key `h1bot.autonomy:<botId>`, read at every gate evaluation and dry run), the bridge
+  reads standing approvals from `standing_approvals` and "why" from `policy_decisions`, boot attaches
+  the sandbox, injects the durable dedupe store and a per-run credential broker, and sweeps open asks
+  on `H1BOT_APPROVAL_TICK_MS` (default 30 s).
+- A3 `58093e9` (merged `2b09105`): desktop tests for all eight harness surfaces plus panel tabs and
+  empty/error states, and three real Playwright screenshots at `docs/qa/screens/desktop-v2/`
+  (`harness-panel.png`, `harness-empty.png`, `harness-error.png`, 1440x900).
+- Acceptance (`packages/runtime-server/test/harness-acceptance.test.ts`) grew to 14 scenarios: 13 adds
+  the task-start pre-flight (one bundle, no parking, no re-dry-run after restart) and 14 adds ten hours
+  of independent work while an ask stays open.
+- Gates on `harness-adapt` (code at `2b09105`, docs on top): `bun run lint` exit 0; `bun run typecheck`
+  exit 0 (12 packages); `bun run test` exit 0, 1535 pass / 0 fail (design-tokens 4, contracts 58,
+  notifier 44, harness-adapter 81, automation 291, safety 330, web 97, sandbox 27, api 121, runtime
+  121, runtime-server 113, desktop 248); `bun run build` exit 0; `bun test
+  test/harness-acceptance.test.ts` exit 0, 14 pass / 0 fail / 260 expect() calls in 9.98 s.
+- Still not claimed: notification delivery is at-most-once with no retry/backoff beyond `tick`;
+  phone approval is design-only; HX6 has no containers or VMs.
