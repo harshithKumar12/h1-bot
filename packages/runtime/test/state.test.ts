@@ -6,7 +6,7 @@ import {
   RetryableError,
 } from '@h1bot/contracts'
 import type { StepRunner } from '../src/index.js'
-import { fixture, seedTask, waitFor } from './helpers.js'
+import { fixture, seedTask } from './helpers.js'
 
 describe('R1 explicit task states and legal transitions', () => {
   test('only legal moves are accepted', async () => {
@@ -180,9 +180,10 @@ describe('R9 error classification', () => {
   })
 
   test('needs_approval parks the task until a human decides', async () => {
+    const resumedSteps: string[] = []
     let attempts = 0
     const runner: StepRunner = {
-      async run() {
+      async run(context) {
         attempts += 1
         if (attempts === 1) {
           throw new NeedsApprovalError('confirm shell', {
@@ -190,6 +191,7 @@ describe('R9 error classification', () => {
             details: { toolCall: { name: 'shell', input: { cmd: 'ls' } } },
           })
         }
+        resumedSteps.push(context.step.id)
         return {}
       },
     }
@@ -198,9 +200,18 @@ describe('R9 error classification', () => {
       const { taskId } = await seedTask(h.runtime, h.workspace)
       const events: string[] = []
       h.runtime.subscribe(taskId, (event) => events.push(event.type))
-      const running = h.runtime.runTask(taskId)
-      await waitFor(() => events.includes('approval.request'))
+
+      // HX1: the run returns instead of waiting; the pause is durable.
+      const parked = await h.runtime.runTask(taskId)
+      expect(parked.status).toBe('waiting_approval')
       expect((await h.runtime.getTask(taskId))?.state).toBe('waiting_approval')
+      expect(attempts).toBe(1)
+      const pausedStep = (await h.runtime.listSteps(taskId))[0]
+      expect(pausedStep?.state).toBe('paused')
+
+      // Running again before the decision must not execute the step.
+      expect((await h.runtime.runTask(taskId)).status).toBe('waiting_approval')
+      expect(attempts).toBe(1)
 
       const history = await h.runtime.history(taskId)
       const request = history.find((event) => event.type === 'approval.request')
@@ -208,9 +219,11 @@ describe('R9 error classification', () => {
       const requestId = (request!.payload as { requestId: string }).requestId
       await h.runtime.approve(taskId, requestId, 'approved')
 
-      const result = await running
+      const result = await h.runtime.runTask(taskId)
       expect(result.status).toBe('done')
       expect(attempts).toBe(2)
+      // The resume reuses the durable step row, so the approval scope still matches.
+      expect(resumedSteps).toEqual([pausedStep!.id])
       expect(events).toContain('approval.resolved')
     } finally {
       await h.close()
@@ -228,16 +241,24 @@ describe('R9 error classification', () => {
       const { taskId } = await seedTask(h.runtime, h.workspace)
       const events: string[] = []
       h.runtime.subscribe(taskId, (event) => events.push(event.type))
-      const running = h.runtime.runTask(taskId)
-      await waitFor(() => events.includes('approval.request'))
+
+      const parked = await h.runtime.runTask(taskId)
+      expect(parked.status).toBe('waiting_approval')
       const history = await h.runtime.history(taskId)
       const request = history.find((event) => event.type === 'approval.request')
       expect(request).toBeDefined()
       const requestId = (request!.payload as { requestId: string }).requestId
       await h.runtime.approve(taskId, requestId, 'rejected')
-      const result = await running
+
+      // The decision itself ends the task; nothing is resumed.
+      const failed = await h.runtime.getTask(taskId)
+      expect(failed?.state).toBe('failed')
+      expect(failed?.lastError?.code).toBe('approval_rejected')
+
+      const result = await h.runtime.runTask(taskId)
       expect(result.status).toBe('failed')
       expect((await h.runtime.getTask(taskId))?.lastError?.code).toBe('approval_rejected')
+      expect(events).toContain('approval.resolved')
     } finally {
       await h.close()
     }

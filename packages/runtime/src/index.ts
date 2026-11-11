@@ -6,6 +6,24 @@
  * S7/UI consume.
  */
 export { DurableRuntime } from './runtime.js'
+export { DurableApprovalStore, approvalDatabase } from './approvals/store.js'
+export type {
+  ApprovalDatabase,
+  DurableApprovalStoreOptions,
+  StoredApprovalToken,
+  TokenConsumeFailure,
+  TokenConsumeResult,
+} from './approvals/store.js'
+export { ApprovalService } from './approvals/service.js'
+export type {
+  ApprovalBundleContext,
+  ApprovalRequestInput,
+  ApprovalServiceOptions,
+  ApprovalSweepPolicy,
+  ApprovalSweepResult,
+  ResumePlan,
+  RunStateRecord,
+} from './approvals/service.js'
 export { HarnessStepRunner } from './harness-step-runner.js'
 export { WorkspaceSnapshotter, readWorkspaceFile } from './snapshot.js'
 export { RuntimeDatabase, migrationChecksum } from './sqlite/database.js'

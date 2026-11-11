@@ -4,6 +4,7 @@ import type {
   ModelRef,
   PermissionLevel,
   PermissionPort,
+  PolicyPort,
   SecretsPort,
   Task,
   TaskId,
@@ -81,7 +82,7 @@ export interface RuntimeTask extends Task {
   readonly lease?: LeaseInfo
 }
 
-export type StepState = 'running' | 'done' | 'failed' | 'cancelled'
+export type StepState = 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
 
 export interface StepRecord {
   readonly id: string
@@ -184,7 +185,10 @@ export interface StepContext {
   readonly instructions?: string
   readonly idempotencyKey: string
   /** Permission-gated and idempotent tool invocation (R8). */
-  callTool(call: ToolCall, options?: { idempotencyKey?: string; runId?: string }): Promise<ToolCallResult>
+  callTool(
+    call: ToolCall,
+    options?: { idempotencyKey?: string; runId?: string; stepId?: string; todoId?: string },
+  ): Promise<ToolCallResult>
   /** Run a local side effect once per key; replays return the cached result. */
   runSideEffect<T>(key: string, fn: () => Promise<T>): Promise<T>
   /** Append a follow-up todo; the driver keeps working until the list is done. */
@@ -229,4 +233,19 @@ export interface RuntimeOptions {
   readonly stepRunner?: StepRunner
   readonly defaultPermission?: PermissionLevel
   readonly defaultModel?: ModelRef
+  /**
+   * HMAC key for scoped approval tokens. When absent, the runtime generates a
+   * per-install key once and keeps it in `settings` (never a bundled secret).
+   */
+  readonly approvalKey?: string
+  /** Reminder/escalation/expiry policy for approvals (HX4). */
+  readonly approvalPolicy?: {
+    readonly reminderAfterMs?: number
+    readonly escalateAfterMs?: number
+    readonly maxEscalations?: number
+    readonly requestTtlMs?: number
+    readonly tokenTtlMs?: number
+  }
+  /** Risk policy evaluated in front of every tool call (HX2). */
+  readonly policy?: PolicyPort
 }

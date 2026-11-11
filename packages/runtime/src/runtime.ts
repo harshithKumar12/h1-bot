@@ -1,10 +1,13 @@
+import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   assertTransition,
   canTransition,
   FatalError,
+  hashToolArgs,
   isH1BotError,
+  isRiskTier,
   isTerminal,
   makeEvent,
   NeedsApprovalError,
@@ -13,16 +16,20 @@ import {
 } from '@h1bot/contracts'
 import type {
   ApprovalOutcome,
+  ApprovalRequestRecord,
   CheckpointData,
   CheckpointId,
   CreateTaskInput,
   EventEnvelope,
+  ExpectedTokenScope,
   HarnessPort,
   H1BotError,
   ModelRef,
   PermissionContext,
   PermissionLevel,
   PermissionPort,
+  PolicyPort,
+  RiskTier,
   RuntimePort,
   SecretsPort,
   TaskFilter,
@@ -32,6 +39,9 @@ import type {
   ToolCallResult,
 } from '@h1bot/contracts'
 import { Redactor } from '@h1bot/safety'
+import { ApprovalService } from './approvals/service.js'
+import { DurableApprovalStore } from './approvals/store.js'
+import type { ApprovalDatabase, ApprovalSqlValue } from './approvals/store.js'
 import { HarnessStepRunner } from './harness-step-runner.js'
 import { MIGRATIONS } from './migrations.js'
 import { WorkspaceSnapshotter } from './snapshot.js'
@@ -153,6 +163,51 @@ interface ActiveRun {
   readonly promise: Promise<RunResult>
 }
 
+/** Fields of `approval_requests` the legacy `ApprovalRecord` view needs. */
+interface DurableApprovalRow {
+  readonly id: string
+  readonly task_id: string
+  readonly tool: string
+  readonly args: string
+  readonly reason: string
+  readonly status: string
+  readonly created_at: number
+  readonly decided_at: number | null
+}
+
+/** Everything needed to persist one durable request (HX1/HX2). */
+interface RaiseApprovalParams {
+  readonly task: RuntimeTask
+  readonly botId: string
+  readonly toolCall: ToolCall
+  readonly argsHash: string
+  readonly tier: RiskTier
+  readonly riskSummary: string
+  readonly proposedOutcome: string
+  readonly reason: string
+  readonly mandatory: boolean
+  readonly stepId: string
+  readonly todoId?: string
+}
+
+/**
+ * What a `NeedsApprovalError` carries. `invokeTool` fills every field; a harness
+ * (or test runner) may throw a bare one, so each field has a safe fallback.
+ */
+interface ApprovalHint {
+  readonly approvalId?: string
+  readonly toolCall: ToolCall
+  readonly argsHash: string
+  readonly tier: RiskTier
+  readonly riskSummary: string
+  readonly proposedOutcome: string
+  readonly reason: string
+  readonly mandatory: boolean
+}
+
+/** Sentinel: the run is parked on a human decision, nothing is in memory. */
+const APPROVAL_KEY_SETTING = 'h1bot.approval.signing_key'
+
 function parseJson<T>(value: string | null, fallback: T): T {
   if (value === null) return fallback
   try {
@@ -201,16 +256,32 @@ function asH1BotError(error: unknown): H1BotError {
   return new FatalError(message, { code: 'unexpected', cause: error })
 }
 
-function extractApprovalToolCall(error: NeedsApprovalError): ToolCall {
-  const details = error.details
-  if (details !== null && typeof details === 'object' && 'toolCall' in details) {
-    const call = (details as { toolCall?: unknown }).toolCall
-    if (call !== null && typeof call === 'object' && 'name' in call) {
-      const record = call as { name: unknown; input?: unknown }
-      return { name: String(record.name), input: record.input ?? null }
-    }
+function readApprovalHint(error: NeedsApprovalError): ApprovalHint {
+  const raw =
+    error.details !== null && typeof error.details === 'object'
+      ? (error.details as Record<string, unknown>)
+      : {}
+  const call = raw.toolCall
+  const toolCall: ToolCall =
+    call !== null && typeof call === 'object' && 'name' in call
+      ? {
+          name: String((call as { name: unknown }).name),
+          input: (call as { input?: unknown }).input ?? null,
+        }
+      : { name: typeof raw.tool === 'string' ? raw.tool : 'step', input: { reason: error.message } }
+  const tier: RiskTier = isRiskTier(raw.tier) ? raw.tier : 'tier2'
+  const argsHash = typeof raw.argsHash === 'string' ? raw.argsHash : hashToolArgs(toolCall.input)
+  return {
+    ...(typeof raw.approvalId === 'string' ? { approvalId: raw.approvalId } : {}),
+    toolCall,
+    argsHash,
+    tier,
+    riskSummary: typeof raw.riskSummary === 'string' ? raw.riskSummary : error.message,
+    proposedOutcome:
+      typeof raw.proposedOutcome === 'string' ? raw.proposedOutcome : `Run ${toolCall.name}`,
+    reason: typeof raw.reason === 'string' ? raw.reason : error.message,
+    mandatory: raw.mandatory === true || tier === 'tier3' || tier === 'tier4',
   }
-  return { name: 'step', input: { reason: error.message } }
 }
 
 /**
@@ -225,7 +296,11 @@ export class DurableRuntime implements RuntimePort {
   private readonly snapshotter: WorkspaceSnapshotter
   private readonly harness?: HarnessPort
   private readonly permission?: PermissionPort
+  private readonly policy?: PolicyPort
   private readonly stepRunner: StepRunner
+  private readonly approvals: DurableApprovalStore
+  private readonly approvalService: ApprovalService
+  private readonly approvalKey: string
   readonly ownerId: string
 
   private readonly now: () => number
@@ -243,7 +318,6 @@ export class DurableRuntime implements RuntimePort {
   private readonly allSubscribers = new Set<(event: EventEnvelope) => void>()
   private readonly activeRuns = new Map<string, ActiveRun>()
   private readonly activeRunIds = new Map<string, string>()
-  private readonly approvalWaiters = new Map<string, (outcome: ApprovalOutcome) => void>()
   private readonly leaseLost = new Set<string>()
   private readonly heartbeats = new Set<ReturnType<typeof setInterval>>()
   private pendingEvents: EventEnvelope[] = []
@@ -270,6 +344,7 @@ export class DurableRuntime implements RuntimePort {
     this.defaultPermissionLevel = options.defaultPermission ?? 'workspace_write'
     this.harness = options.harness
     this.permission = options.permission
+    this.policy = options.policy
     this.ownerId = options.ownerId ?? `${hostname()}:${process.pid}:${newId('run')}`
     this.secrets = options.secrets
     this.redactor = new Redactor()
@@ -287,6 +362,59 @@ export class DurableRuntime implements RuntimePort {
     this.snapshotter = new WorkspaceSnapshotter(baseDir, options.snapshotLimits ?? {})
 
     this.stepRunner = options.stepRunner ?? (this.harness ? new HarnessStepRunner(this.harness) : missingStepRunner())
+
+    // Durable approvals (HX1): persistence only, no waiting. The store joins the
+    // runtime's own transactions so a pause is one atomic write.
+    const approvalDb: ApprovalDatabase = {
+      run: (sql, params) => this.db.run(sql, params),
+      get: <T>(sql: string, params?: readonly ApprovalSqlValue[]) => this.db.get<T>(sql, params),
+      all: <T>(sql: string, params?: readonly ApprovalSqlValue[]) => this.db.all<T>(sql, params),
+      tx: <T>(fn: () => T) => this.tx(fn),
+    }
+    this.approvalKey = this.resolveApprovalKey(options.approvalKey)
+    this.approvals = new DurableApprovalStore({
+      db: approvalDb,
+      signingKey: this.approvalKey,
+      now: this.now,
+      ...(options.approvalPolicy?.tokenTtlMs === undefined
+        ? {}
+        : { tokenTtlMs: options.approvalPolicy.tokenTtlMs }),
+    })
+    this.approvalService = new ApprovalService({
+      store: this.approvals,
+      db: approvalDb,
+      now: this.now,
+      ...(options.approvalPolicy?.requestTtlMs === undefined
+        ? {}
+        : { requestTtlMs: options.approvalPolicy.requestTtlMs }),
+      ...(options.approvalPolicy === undefined ? {} : { sweeps: options.approvalPolicy }),
+    })
+  }
+
+  /**
+   * The token signing key is per install. Callers may inject one (tests do);
+   * otherwise it is generated once and kept in `settings`, never bundled.
+   */
+  private resolveApprovalKey(explicit?: string): string {
+    if (explicit !== undefined) {
+      if (explicit.length < 16) {
+        throw new FatalError('The approval signing key is too short (16 characters minimum)', {
+          code: 'approval_key_too_short',
+        })
+      }
+      return explicit
+    }
+    const row = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+      APPROVAL_KEY_SETTING,
+    ])
+    if (row && row.value.length >= 16) return row.value
+    const key = randomBytes(32).toString('hex')
+    this.db.run(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [APPROVAL_KEY_SETTING, key, this.now()],
+    )
+    return key
   }
 
   /** Opens the database, applies safe migrations and prepares redaction. */
@@ -1064,50 +1192,61 @@ export class DurableRuntime implements RuntimePort {
 
   // ----------------------------------------------------------------- approvals
 
-  async approve(taskId: TaskId, requestId: string, outcome: ApprovalOutcome): Promise<void> {
+  /**
+   * Records the human decision and mints the scoped token (HX7). It executes
+   * nothing: `runTask` claims the token and resumes the paused step, so a crash
+   * right after the decision loses no work and runs nothing twice.
+   */
+  async approve(
+    taskId: TaskId,
+    requestId: string,
+    outcome: ApprovalOutcome,
+    decidedBy = 'human',
+    reason?: string,
+  ): Promise<void> {
     this.requireTask(taskId)
-    const approval = this.getApproval(taskId, requestId)
-    if (!approval) {
+    const request = await this.approvals.get(requestId)
+    if (!request || request.taskId !== taskId) {
       throw new FatalError(`Unknown approval request: ${requestId}`, { code: 'unknown_approval' })
     }
-    if (approval.outcome !== undefined && approval.outcome !== outcome) {
-      throw new FatalError('Approval request was already resolved differently', {
-        code: 'approval_already_resolved',
-      })
+    if (request.status === 'approved' || request.status === 'rejected') {
+      if (request.status !== outcome) {
+        throw new FatalError('Approval request was already resolved differently', {
+          code: 'approval_already_resolved',
+        })
+      }
+      return
+    }
+    if (request.status === 'expired') {
+      throw new FatalError('Approval request has expired', { code: 'approval_expired' })
     }
 
-    this.tx(() => {
-      if (approval.outcome === undefined) {
-        this.db.run('UPDATE approvals SET outcome = ?, resolved_at = ? WHERE task_id = ? AND request_id = ?', [
-          outcome,
-          this.now(),
-          taskId,
-          requestId,
-        ])
-        this.emitUnsafe(taskId, 'approval.resolved', { requestId, outcome })
-        const task = this.requireTask(taskId)
-        if (task.state === 'waiting_approval') {
-          if (outcome === 'approved') {
-            this.transitionUnsafe(taskId, 'running')
-          } else {
-            this.transitionUnsafe(taskId, 'failed', {
-              kind: 'fatal',
-              code: 'approval_rejected',
-              message: 'A human rejected the approval request',
-            })
-          }
-        }
-      }
+    const decision = await this.approvalService.decide(requestId, outcome, decidedBy, reason)
+    this.publish(taskId, 'approval.resolved', {
+      requestId,
+      outcome,
+      ...(decision.token === undefined ? {} : { tokenExpiresAt: decision.token.expiresAt }),
     })
 
-    const waiter = this.approvalWaiters.get(this.approvalKey(taskId, requestId))
-    if (waiter) {
-      this.approvalWaiters.delete(this.approvalKey(taskId, requestId))
-      waiter(outcome)
+    const current = this.requireTask(taskId)
+    if (current.state !== 'waiting_approval') return
+    if (outcome === 'approved') {
+      await this.transition(taskId, 'running')
+    } else {
+      await this.failTask(
+        taskId,
+        new FatalError('A human rejected the approval request', { code: 'approval_rejected' }),
+      )
     }
   }
 
+  /** Legacy `approvals` rows plus the durable requests, for the existing UI. */
   getApproval(taskId: TaskId, requestId: string): ApprovalRecord | null {
+    const durable = this.db.get<DurableApprovalRow>(
+      'SELECT * FROM approval_requests WHERE task_id = ? AND id = ?',
+      [taskId, requestId],
+    )
+    if (durable) return this.mapDurableApproval(durable)
     const row = this.db.get<ApprovalRow>('SELECT * FROM approvals WHERE task_id = ? AND request_id = ?', [
       taskId,
       requestId,
@@ -1117,9 +1256,17 @@ export class DurableRuntime implements RuntimePort {
 
   async listApprovals(taskId: TaskId): Promise<ApprovalRecord[]> {
     this.requireTask(taskId)
-    return this.db
+    const legacy = this.db
       .all<ApprovalRow>('SELECT * FROM approvals WHERE task_id = ? ORDER BY created_at ASC', [taskId])
       .map((row) => this.mapApproval(row))
+    const durable = this.db
+      .all<DurableApprovalRow>('SELECT * FROM approval_requests WHERE task_id = ? ORDER BY created_at ASC', [
+        taskId,
+      ])
+      .map((row) => this.mapDurableApproval(row))
+    // ES2022 lib has no Array#toSorted; the merged copy is never mutated later.
+    // oxlint-disable-next-line unicorn/no-array-sort
+    return [...legacy, ...durable].sort((left, right) => left.createdAt - right.createdAt)
   }
 
   private mapApproval(row: ApprovalRow): ApprovalRecord {
@@ -1135,76 +1282,214 @@ export class DurableRuntime implements RuntimePort {
     }
   }
 
-  private latestApproval(taskId: string): ApprovalRecord | null {
-    const row = this.db.get<ApprovalRow>(
-      'SELECT * FROM approvals WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
-      [taskId],
-    )
-    return row ? this.mapApproval(row) : null
+  private mapDurableApproval(row: DurableApprovalRow): ApprovalRecord {
+    const outcome =
+      row.status === 'approved'
+        ? ('approved' as const)
+        : row.status === 'rejected' || row.status === 'expired'
+          ? ('rejected' as const)
+          : undefined
+    return {
+      id: row.id,
+      taskId: row.task_id,
+      requestId: row.id,
+      toolCall: { name: row.tool, input: parseJson<unknown>(row.args, null) },
+      reason: row.reason,
+      createdAt: row.created_at,
+      ...(outcome === undefined ? {} : { outcome }),
+      ...(row.decided_at === null ? {} : { resolvedAt: row.decided_at }),
+    }
   }
 
-  private approvalKey(taskId: string, requestId: string): string {
-    return `${taskId}:${requestId}`
+  /** Durable run identity a scoped token names; survives restarts (HX7). */
+  private runIdentity(task: RuntimeTask): string {
+    return `${task.id}:${task.attempts}`
   }
 
-  private async requestApprovalDurable(
-    task: RuntimeTask,
-    call: ToolCall,
-    reason: string,
-    keySeed: string,
-  ): Promise<ApprovalOutcome> {
-    const requestId = `ap_${stableHash(keySeed)}`
-    const existing = this.getApproval(task.id, requestId)
-    if (existing?.outcome !== undefined) return existing.outcome
+  /** The paused or running step for a todo; resume reuses the same row. */
+  private findResumableStep(taskId: string, todoId?: string): StepRecord | null {
+    const row =
+      todoId === undefined
+        ? this.db.get<StepRow>(
+            "SELECT * FROM steps WHERE task_id = ? AND state IN ('running', 'paused') ORDER BY seq DESC LIMIT 1",
+            [taskId],
+          )
+        : this.db.get<StepRow>(
+            "SELECT * FROM steps WHERE task_id = ? AND todo_id = ? AND state IN ('running', 'paused') ORDER BY seq DESC LIMIT 1",
+            [taskId, todoId],
+          )
+    return row ? this.mapStep(row) : null
+  }
 
-    if (!existing) {
-      const pending = this.db.get<ApprovalRow>(
-        'SELECT * FROM approvals WHERE task_id = ? AND outcome IS NULL LIMIT 1',
-        [task.id],
-      )
-      if (pending && pending.request_id !== requestId) {
-        throw new FatalError('Another approval request is already pending for this task', {
-          code: 'approval_pending',
-        })
-      }
-      this.tx(() => {
-        this.db.run(
-          'INSERT INTO approvals (id, task_id, request_id, tool_call, reason, outcome, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)',
-          [newId('approval'), task.id, requestId, JSON.stringify(this.redactor.redact(call)), reason, this.now()],
-        )
-        this.emitUnsafe(task.id, 'approval.request', { requestId, toolCall: call, reason })
-        const current = this.requireTask(task.id)
-        if (current.state === 'running') this.transitionUnsafe(task.id, 'waiting_approval')
+  /** Scope for a direct `invokeTool` call that has no step row of its own. */
+  private callScope(taskId: string, key: string): string {
+    return this.findResumableStep(taskId)?.id ?? `call:${key}`
+  }
+
+  /**
+   * Writes the durable request (idempotent per step/tool/args), bumps the
+   * versioned run state and parks the task. No promise is created here.
+   */
+  private async persistApproval(params: RaiseApprovalParams): Promise<ApprovalRequestRecord> {
+    const at = this.now()
+    const record = await this.approvalService.request({
+      taskId: params.task.id,
+      botId: params.botId,
+      runId: this.runIdentity(params.task),
+      stepId: params.stepId,
+      ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+      tool: params.toolCall.name,
+      args: this.redactor.redact(params.toolCall.input),
+      argsHash: params.argsHash,
+      tier: params.tier,
+      riskSummary: params.riskSummary,
+      proposedOutcome: params.proposedOutcome,
+      reason: params.reason,
+      mandatory: params.mandatory,
+      idempotencyKey: `${params.task.id}:${params.stepId}:${params.toolCall.name}:${params.argsHash}`,
+    })
+    if (record.status === 'rejected') {
+      throw new FatalError('Approval rejected', { code: 'approval_rejected' })
+    }
+    if (record.status === 'expired') {
+      throw new FatalError('Approval request expired', { code: 'approval_expired' })
+    }
+    if (record.status === 'approved') {
+      throw new FatalError('The approved token is no longer available', {
+        code: 'approval_token_unavailable',
       })
     }
 
-    return this.waitForApproval(task.id, requestId)
+    this.approvalService.pause(params.task.id, record.id, params.reason, at)
+    if (this.requireTask(params.task.id).state === 'running') {
+      await this.transition(params.task.id, 'waiting_approval')
+    }
+    this.publish(params.task.id, 'approval.request', {
+      requestId: record.id,
+      toolCall: params.toolCall,
+      tool: params.toolCall.name,
+      argsHash: params.argsHash,
+      tier: params.tier,
+      riskSummary: params.riskSummary,
+      proposedOutcome: params.proposedOutcome,
+      reason: params.reason,
+      mandatory: params.mandatory,
+      stepId: params.stepId,
+      ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+      expiresAt: record.expiresAt,
+      ...(record.bundleId === undefined ? {} : { bundleId: record.bundleId }),
+    })
+    return record
   }
 
-  private waitForApproval(taskId: string, requestId: string): Promise<ApprovalOutcome> {
-    const current = this.getApproval(taskId, requestId)
-    if (current?.outcome !== undefined) return Promise.resolve(current.outcome)
-    if (isTerminal(this.requireTask(taskId).state)) return Promise.resolve('rejected')
-
-    return new Promise<ApprovalOutcome>((resolveOutcome) => {
-      const key = this.approvalKey(taskId, requestId)
-      this.approvalWaiters.set(key, resolveOutcome)
-      // Close the race where a decision landed between the read and the set.
-      const latest = this.getApproval(taskId, requestId)
-      if (latest?.outcome !== undefined || isTerminal(this.requireTask(taskId).state)) {
-        this.approvalWaiters.delete(key)
-        resolveOutcome(latest?.outcome ?? 'rejected')
-      }
+  /**
+   * Ends the call with `NeedsApprovalError` after persisting everything a human
+   * and a later runner need (HX1/HX2). Never blocks.
+   */
+  private async raiseApproval(params: RaiseApprovalParams): Promise<never> {
+    const record = await this.persistApproval(params)
+    throw new NeedsApprovalError(`Tool call requires approval: ${params.toolCall.name}`, {
+      code: 'needs_approval',
+      details: {
+        approvalId: record.id,
+        toolCall: params.toolCall,
+        tool: params.toolCall.name,
+        argsHash: params.argsHash,
+        tier: params.tier,
+        riskSummary: params.riskSummary,
+        proposedOutcome: params.proposedOutcome,
+        reason: params.reason,
+        mandatory: params.mandatory,
+        stepId: params.stepId,
+        ...(params.todoId === undefined ? {} : { todoId: params.todoId }),
+        runId: this.runIdentity(params.task),
+        expiresAt: record.expiresAt,
+      },
     })
   }
 
-  private resolveApprovals(taskId: string, outcome: ApprovalOutcome): void {
-    const prefix = `${taskId}:`
-    for (const [key, resolveOutcome] of this.approvalWaiters) {
-      if (!key.startsWith(prefix)) continue
-      this.approvalWaiters.delete(key)
-      resolveOutcome(outcome)
+  /** Reads a step's needs-approval error into the durable request row. */
+  private async captureApproval(
+    taskId: TaskId,
+    todo: TodoItem,
+    step: StepRecord,
+    error: NeedsApprovalError,
+  ): Promise<ApprovalRequestRecord> {
+    const hint = readApprovalHint(error)
+    if (hint.approvalId !== undefined) {
+      const existing = await this.approvals.get(hint.approvalId)
+      if (existing && existing.taskId === taskId) {
+        this.approvalService.pause(taskId, existing.id, hint.reason, this.now())
+        if (this.requireTask(taskId).state === 'running') {
+          await this.transition(taskId, 'waiting_approval')
+        }
+        return existing
+      }
     }
+    const task = this.requireTask(taskId)
+    return this.persistApproval({
+      task,
+      botId: task.botId,
+      toolCall: hint.toolCall,
+      argsHash: hint.argsHash,
+      tier: hint.tier,
+      riskSummary: hint.riskSummary,
+      proposedOutcome: hint.proposedOutcome,
+      reason: hint.reason,
+      mandatory: hint.mandatory,
+      stepId: step.id,
+      todoId: todo.id,
+    })
+  }
+
+  /** Clears a pause whose approval is already settled, once work resumes. */
+  private async clearSettledPause(taskId: string): Promise<void> {
+    const state = this.approvalService.getRunState(taskId)
+    if (state?.pendingApprovalId === undefined) return
+    const approval = await this.approvals.get(state.pendingApprovalId)
+    if (approval && (approval.status === 'pending' || approval.status === 'escalated')) return
+    this.approvalService.resume(taskId)
+  }
+
+  /**
+   * Durable sweep (HX4): expire, remind, escalate. Expiry fails closed; nothing
+   * here ever approves a request.
+   */
+  async sweepApprovals(now = this.now()): Promise<{
+    expired: readonly ApprovalRequestRecord[]
+    reminders: readonly ApprovalRequestRecord[]
+    escalations: readonly ApprovalRequestRecord[]
+  }> {
+    const result = await this.approvalService.sweep(now)
+    for (const request of result.reminders) {
+      this.publish(request.taskId, 'approval.reminder', {
+        requestId: request.id,
+        escalationLevel: request.escalationLevel,
+        expiresAt: request.expiresAt,
+      })
+    }
+    for (const request of result.escalations) {
+      this.publish(request.taskId, 'approval.escalated', {
+        requestId: request.id,
+        escalationLevel: request.escalationLevel,
+        reason: request.reason,
+      })
+    }
+    for (const request of result.expired) {
+      this.publish(request.taskId, 'approval.expired', {
+        requestId: request.id,
+        expiresAt: request.expiresAt,
+      })
+      const task = await this.getTask(request.taskId)
+      if (!task || task.state !== 'waiting_approval') continue
+      const state = this.approvalService.getRunState(task.id)
+      if (state?.pendingApprovalId !== undefined && state.pendingApprovalId !== request.id) continue
+      await this.failTask(
+        task.id,
+        new FatalError('Approval request expired', { code: 'approval_expired' }),
+      )
+    }
+    return result
   }
 
   // ---------------------------------------------------------------- cancellation
@@ -1213,31 +1498,15 @@ export class DurableRuntime implements RuntimePort {
     const task = this.requireTask(taskId)
     if (isTerminal(task.state)) return task
     const updated = this.tx(() => {
-      this.db.run("UPDATE steps SET state = 'cancelled', ended_at = ? WHERE task_id = ? AND state = 'running'", [
-        this.now(),
-        taskId,
-      ])
-      const pending = this.db.all<{ request_id: string }>(
-        'SELECT request_id FROM approvals WHERE task_id = ? AND outcome IS NULL',
-        [taskId],
+      this.db.run(
+        "UPDATE steps SET state = 'cancelled', ended_at = ? WHERE task_id = ? AND state IN ('running', 'paused')",
+        [this.now(), taskId],
       )
-      for (const approval of pending) {
-        this.db.run('UPDATE approvals SET outcome = ?, resolved_at = ? WHERE task_id = ? AND request_id = ?', [
-          'rejected',
-          this.now(),
-          taskId,
-          approval.request_id,
-        ])
-        this.emitUnsafe(taskId, 'approval.resolved', {
-          requestId: approval.request_id,
-          outcome: 'rejected',
-        })
-      }
       return this.transitionUnsafe(taskId, 'cancelled')
     })
 
+    this.approvalService.abandon(taskId)
     this.activeRuns.get(taskId)?.controller.abort('cancelled')
-    this.resolveApprovals(taskId, 'rejected')
     const runId = this.activeRunIds.get(taskId)
     if (runId && this.harness) await this.harness.stop(runId).catch(() => undefined)
     return updated
@@ -1249,7 +1518,7 @@ export class DurableRuntime implements RuntimePort {
     if (task.state !== 'running') return task
     this.activeRuns.get(taskId)?.controller.abort('paused')
     const updated = await this.transition(taskId, 'paused')
-    this.resolveApprovals(taskId, 'rejected')
+    this.approvalService.abandon(taskId)
     const runId = this.activeRunIds.get(taskId)
     if (runId && this.harness) await this.harness.stop(runId).catch(() => undefined)
     return updated
@@ -1295,11 +1564,15 @@ export class DurableRuntime implements RuntimePort {
     })
   }
 
-  /** Permission-gated, idempotent tool call (R8/R9). */
+  /**
+   * Permission-gated, idempotent tool call (R8/R9) that never waits for a human
+   * (HX1). A scoped token minted by an earlier decision is claimed and consumed
+   * first; otherwise policy decides, and an Ask ends with `NeedsApprovalError`.
+   */
   async invokeTool(
     taskId: TaskId,
     call: ToolCall,
-    options: { idempotencyKey?: string; runId?: string } = {},
+    options: { idempotencyKey?: string; runId?: string; stepId?: string; todoId?: string } = {},
   ): Promise<ToolCallResult> {
     const task = this.requireTask(taskId)
     const bot = this.requireBot(task.botId)
@@ -1312,38 +1585,55 @@ export class DurableRuntime implements RuntimePort {
       return cached.result as ToolCallResult
     }
 
-    if (!this.permission) {
-      throw new FatalError('No permission engine is configured', { code: 'permission_unavailable' })
-    }
-    const context: PermissionContext = {
-      botId: bot.id,
-      taskId,
-      workspaceDir: task.workspaceDir,
-      level: task.permissionLevel,
-    }
-    const decision = await this.permission.check(context, call)
-    this.publish(taskId, 'tool.call', { call, decision })
-    if (decision === 'deny') {
-      this.publish(taskId, 'tool.result', { call: call.name, denied: true })
-      throw new FatalError(`Tool call denied: ${call.name}`, { code: 'tool_denied' })
-    }
-    if (decision === 'ask') {
-      const outcome = await this.requestApprovalDurable(
-        this.requireTask(taskId),
-        call,
-        `Tool call requires approval: ${call.name}`,
-        `${taskId}:tool:${key}`,
-      )
-      if (outcome !== 'approved') {
-        this.publish(taskId, 'tool.result', { call: call.name, rejected: true })
-        throw new FatalError('Approval rejected', { code: 'approval_rejected' })
+    const argsHash = hashToolArgs(call.input)
+    const resumable = this.findResumableStep(taskId)
+    const stepId = options.stepId ?? resumable?.id ?? `call:${key}`
+    const todoId = options.todoId ?? resumable?.todoId
+    const runId = options.runId ?? this.activeRunIds.get(taskId)
+
+    // An approval decided earlier is a signed, single-use capability (HX7).
+    // It is claimed before policy so a resumed step needs no second human.
+    const stored = this.approvals.findUnconsumed(taskId, stepId, call.name, argsHash)
+    if (stored !== null) {
+      const expected: ExpectedTokenScope = {
+        runId: this.runIdentity(task),
+        stepId,
+        tool: call.name,
+        argsHash,
       }
+      const claim = await this.approvals.consumeToken(
+        stored.requestId,
+        expected,
+        this.approvalKey,
+        this.now(),
+      )
+      if (!claim.ok) {
+        this.publish(taskId, 'approval.token_rejected', {
+          requestId: stored.requestId,
+          reason: claim.reason,
+          tool: call.name,
+        })
+        this.publish(taskId, 'tool.result', { call: call.name, denied: true })
+        throw new FatalError(`Approval token rejected (${claim.reason})`, {
+          code: `approval_token_${claim.reason}`,
+        })
+      }
+      this.publish(taskId, 'approval.consumed', {
+        requestId: stored.requestId,
+        tool: call.name,
+        stepId,
+      })
+    } else {
+      await this.gateToolCall(task, bot, call, {
+        argsHash,
+        stepId,
+        ...(todoId === undefined ? {} : { todoId }),
+      })
     }
 
     if (!this.harness) {
       throw new FatalError('No harness is configured', { code: 'harness_unavailable' })
     }
-    const runId = options.runId ?? this.activeRunIds.get(taskId)
     if (!runId) {
       throw new FatalError('No active harness run for this task', { code: 'no_active_run' })
     }
@@ -1357,6 +1647,87 @@ export class DurableRuntime implements RuntimePort {
     } catch (error) {
       this.deleteLedger(fullKey)
       throw error
+    }
+  }
+
+  /**
+   * Policy (HX2) or the legacy permission port decides. `block`/`deny` throw;
+   * `ask` persists the durable request and throws `NeedsApprovalError`.
+   */
+  private async gateToolCall(
+    task: RuntimeTask,
+    bot: Bot,
+    call: ToolCall,
+    scope: { argsHash: string; stepId: string; todoId?: string },
+  ): Promise<void> {
+    const base = {
+      task,
+      botId: bot.id,
+      toolCall: call,
+      argsHash: scope.argsHash,
+      stepId: scope.stepId,
+      ...(scope.todoId === undefined ? {} : { todoId: scope.todoId }),
+    }
+
+    if (this.policy) {
+      const verdict = await this.policy.evaluate(call, {
+        botId: bot.id,
+        taskId: task.id,
+        workspaceDir: task.workspaceDir,
+        permissionLevel: task.permissionLevel,
+        autonomy: 'act_within_limits',
+      })
+      this.publish(task.id, 'policy.decision', {
+        tool: call.name,
+        argsHash: scope.argsHash,
+        tier: verdict.tier,
+        decision: verdict.decision,
+        ...(verdict.decision === 'allow'
+          ? { reason: verdict.reason, autoApproved: verdict.autoApproved }
+          : {}),
+        ...(verdict.decision === 'block' ? { reason: verdict.reason, code: verdict.code } : {}),
+      })
+      if (verdict.decision === 'block') {
+        this.publish(task.id, 'tool.result', { call: call.name, blocked: true })
+        throw new FatalError(`Tool call blocked by policy: ${call.name}`, { code: verdict.code })
+      }
+      if (verdict.decision === 'ask') {
+        return this.raiseApproval({
+          ...base,
+          tier: verdict.request.tier,
+          riskSummary: verdict.request.riskSummary,
+          proposedOutcome: verdict.request.proposedOutcome,
+          reason: verdict.request.reason,
+          mandatory: verdict.request.mandatory,
+        })
+      }
+      return
+    }
+
+    if (!this.permission) {
+      throw new FatalError('No permission engine is configured', { code: 'permission_unavailable' })
+    }
+    const context: PermissionContext = {
+      botId: bot.id,
+      taskId: task.id,
+      workspaceDir: task.workspaceDir,
+      level: task.permissionLevel,
+    }
+    const decision = await this.permission.check(context, call)
+    this.publish(task.id, 'tool.call', { call, decision })
+    if (decision === 'deny') {
+      this.publish(task.id, 'tool.result', { call: call.name, denied: true })
+      throw new FatalError(`Tool call denied: ${call.name}`, { code: 'tool_denied' })
+    }
+    if (decision === 'ask') {
+      return this.raiseApproval({
+        ...base,
+        tier: 'tier2',
+        riskSummary: `Tool call requires approval: ${call.name}`,
+        proposedOutcome: `Run ${call.name} with the given arguments`,
+        reason: `Tool call requires approval: ${call.name}`,
+        mandatory: false,
+      })
     }
   }
 
@@ -1400,9 +1771,25 @@ export class DurableRuntime implements RuntimePort {
     if (this.closed) throw new FatalError('Runtime is closed', { code: 'runtime_closed' })
 
     if (task.state === 'waiting_approval') {
-      const pending = this.latestApproval(taskId)
-      if (pending && pending.outcome === undefined) return this.resultOf(task, 'waiting_approval')
-      if (pending?.outcome === 'rejected') return this.resultOf(task, 'failed')
+      const plan = await this.approvalService.resumePlan(taskId)
+      if (plan.kind === 'pending' || plan.kind === 'none') {
+        return this.resultOf(task, 'waiting_approval')
+      }
+      if (plan.kind === 'rejected') {
+        const failed = await this.failTask(
+          taskId,
+          new FatalError('A human rejected the approval request', { code: 'approval_rejected' }),
+        )
+        return this.resultOf(failed, 'failed')
+      }
+      if (plan.kind === 'expired') {
+        const failed = await this.failTask(
+          taskId,
+          new FatalError('Approval request expired', { code: 'approval_expired' }),
+        )
+        return this.resultOf(failed, 'failed')
+      }
+      // Approved: a fresh run continues the paused todo and claims the token.
       task = await this.transition(taskId, 'running')
     }
 
@@ -1427,6 +1814,7 @@ export class DurableRuntime implements RuntimePort {
     try {
       task = this.requireTask(taskId)
       if (task.state !== 'running') task = await this.transition(taskId, 'running')
+      await this.clearSettledPause(taskId)
 
       const deadline =
         task.taskTimeoutMs !== undefined && task.taskTimeoutMs > 0
@@ -1459,10 +1847,17 @@ export class DurableRuntime implements RuntimePort {
           return this.resultOf(task, 'done')
         }
 
-        await this.executeStep(task, open, controller.signal, deadline, (id) => {
+        const stepResult = await this.executeStep(task, open, controller.signal, deadline, (id) => {
           runId = id
           this.activeRunIds.set(taskId, id)
         })
+        if (stepResult === 'paused') {
+          const parked = this.requireTask(taskId)
+          return this.resultOf(
+            parked,
+            parked.state === 'waiting_approval' ? 'waiting_approval' : undefined,
+          )
+        }
       }
     } catch (error) {
       const current = this.requireTask(taskId)
@@ -1486,9 +1881,13 @@ export class DurableRuntime implements RuntimePort {
     signal: AbortSignal,
     deadline: number | undefined,
     onRunId: (runId: string) => void,
-  ): Promise<void> {
-    let step = this.findRunningStep(task.id, todo.id)
-    if (step) {
+  ): Promise<'done' | 'paused'> {
+    const existing = this.findResumableStep(task.id, todo.id)
+    let step: StepRecord
+    if (existing) {
+      step = existing
+      // A paused row is reused, not recreated: the approval is scoped to it.
+      if (step.state === 'paused') this.setStepState(step.id, 'running')
       this.publish(task.id, 'step.start', {
         stepId: step.id,
         todoId: todo.id,
@@ -1539,12 +1938,12 @@ export class DurableRuntime implements RuntimePort {
     for (;;) {
       if (signal.aborted) {
         this.finishStep(step.id, 'cancelled')
-        return
+        return 'done'
       }
       const current = this.requireTask(task.id)
       if (current.state === 'cancelled') {
         this.finishStep(step.id, 'cancelled')
-        return
+        return 'done'
       }
       const remaining = deadline === undefined ? undefined : deadline - this.now()
       if (remaining !== undefined && remaining <= 0) {
@@ -1583,12 +1982,12 @@ export class DurableRuntime implements RuntimePort {
 
         if (signal.aborted) {
           this.finishStep(step.id, 'cancelled')
-          return
+          return 'done'
         }
         const after = this.requireTask(task.id)
         if (after.state === 'cancelled') {
           this.finishStep(step.id, 'cancelled')
-          return
+          return 'done'
         }
         const todos = this.applyStepOutcome(after.todos, todo, outcome.todos)
         this.tx(() => this.saveTodosUnsafe(task.id, todos))
@@ -1608,16 +2007,16 @@ export class DurableRuntime implements RuntimePort {
           },
           { snapshotWorkspace: true },
         )
-        return
+        return 'done'
       } catch (error) {
         if (signal.aborted) {
           this.finishStep(step.id, 'cancelled')
-          return
+          return 'done'
         }
         const after = this.requireTask(task.id)
         if (after.state === 'cancelled') {
           this.finishStep(step.id, 'cancelled')
-          return
+          return 'done'
         }
 
         const h1 = asH1BotError(error)
@@ -1632,21 +2031,15 @@ export class DurableRuntime implements RuntimePort {
         })
 
         if (h1.kind === 'needs_approval') {
-          // Keep the step running: if the process dies while waiting, recovery
-          // reuses this row and the same todo-scoped idempotency key.
-          const outcome = await this.requestApprovalDurable(
-            this.requireTask(task.id),
-            extractApprovalToolCall(h1),
-            h1.message,
-            `${task.id}:${step.id}:approval`,
-          )
+          // HX1: persist the wait, park the step and end the run. Nothing stays
+          // in memory: a restart reads the request back from SQLite.
+          await this.captureApproval(task.id, todo, step, h1)
           if (signal.aborted) {
             this.finishStep(step.id, 'cancelled')
-            return
+            return 'done'
           }
-          if (outcome === 'approved') continue
-          this.finishStep(step.id, 'failed', info)
-          throw new FatalError('Approval rejected', { code: 'approval_rejected' })
+          this.finishStep(step.id, 'paused', info)
+          return 'paused'
         }
 
         this.finishStep(step.id, 'failed', info)
@@ -1663,7 +2056,7 @@ export class DurableRuntime implements RuntimePort {
           await sleep(delay, signal)
           if (signal.aborted) {
             this.finishStep(step.id, 'cancelled')
-            return
+            return 'done'
           }
           this.setStepState(step.id, 'running')
           continue
@@ -1702,6 +2095,8 @@ export class DurableRuntime implements RuntimePort {
           idempotencyKey:
             options?.idempotencyKey ??
             `${idempotencyKey}:${call.name}:${stableHash(stableStringify(call.input))}`,
+          stepId: options?.stepId ?? step.id,
+          todoId: options?.todoId ?? todo.id,
           ...(options?.runId === undefined ? {} : { runId: options.runId }),
         }),
       runSideEffect: (key, fn) => this.runSideEffect(task.id, `${idempotencyKey}:${key}`, fn),
@@ -1733,14 +2128,6 @@ export class DurableRuntime implements RuntimePort {
       )
       return this.requireStep(id)
     })
-  }
-
-  private findRunningStep(taskId: string, todoId: string): StepRecord | null {
-    const row = this.db.get<StepRow>(
-      "SELECT * FROM steps WHERE task_id = ? AND todo_id = ? AND state = 'running' ORDER BY seq DESC LIMIT 1",
-      [taskId, todoId],
-    )
-    return row ? this.mapStep(row) : null
   }
 
   private requireStep(stepId: string): StepRecord {
