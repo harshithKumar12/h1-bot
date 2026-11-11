@@ -14,7 +14,7 @@ import path from 'node:path'
 import { createEmbeddedCoreHost } from './core/embedded-host.js'
 import { RunEventMapper, type TerminalOutcome } from './event-mapper.js'
 import { buildHarnessConfig, resolveApiKey } from './provider/config.js'
-import { ProviderRegistry, type ProviderSpec } from './provider/registry.js'
+import { ProviderRegistry, type ProviderSpec, type ResolvedProvider } from './provider/registry.js'
 import { PermissionGate } from './permission-gate.js'
 import { buildRunPrompt, buildRunTitle } from './prompt.js'
 import { redact, safeMessage } from './redact.js'
@@ -32,6 +32,15 @@ let runCounter = 0
 function nextRunId(): string {
   runCounter += 1
   return `run_${Date.now().toString(36)}_${runCounter}`
+}
+
+/** Host a credential lease may be presented to; undefined for a malformed URL. */
+function hostOf(baseUrl: string): string | undefined {
+  try {
+    return new URL(baseUrl).host
+  } catch {
+    return undefined
+  }
 }
 
 /** First positive integer among the vendor's token-count aliases. */
@@ -55,6 +64,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
   readonly providers: ProviderRegistry
   private readonly runs = new Map<string, ActiveRun>()
   private readonly secrets: HarnessAdapterOptions['secrets']
+  private readonly credentials: HarnessAdapterOptions['credentials']
   private readonly permission: HarnessAdapterOptions['permission']
   private readonly core: NonNullable<HarnessAdapterOptions['core']>
   private readonly toolExecutor: HarnessAdapterOptions['toolExecutor']
@@ -64,6 +74,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
 
   constructor(options: HarnessAdapterOptions) {
     this.secrets = options.secrets
+    this.credentials = options.credentials
     this.permission = options.permission
     this.providers = options.providers ?? new ProviderRegistry()
     this.providerOverrides = options.providerOverrides ?? {}
@@ -87,8 +98,13 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       overrides?.baseUrl === undefined ? undefined : { baseUrl: overrides.baseUrl },
     )
     let apiKey: string
+    let leaseId: string | undefined
+    let leaseDiagnostic: Record<string, unknown> | undefined
     try {
-      apiKey = await resolveApiKey(this.secrets, resolved)
+      const credential = await this.leaseApiKey(options, resolved)
+      apiKey = credential.apiKey
+      leaseId = credential.leaseId
+      leaseDiagnostic = credential.diagnostic
     } catch (error) {
       if (isH1BotError(error)) throw error
       throw new FatalError('The model API key could not be read', {
@@ -120,6 +136,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       mapper: new RunEventMapper({ taskId: options.taskId, botId: options.botId }, [apiKey]),
       events: [],
       idempotent: new Map(),
+      leaseId,
       audit: {
         prompt,
         model: resolved.modelRef.model,
@@ -135,6 +152,21 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       wakeups: new Set(),
     }
     this.runs.set(runId, run)
+    if (leaseDiagnostic !== undefined) {
+      run.seq += 1
+      run.events.push(
+        makeEvent(
+          {
+            taskId: options.taskId,
+            botId: options.botId,
+            type: 'diagnostic',
+            payload: leaseDiagnostic,
+          },
+          run.seq,
+          this.eventId?.(),
+        ),
+      )
+    }
 
     try {
       const host = await this.core({
@@ -156,6 +188,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       return { runId }
     } catch (error) {
       this.runs.delete(runId)
+      this.revokeLease(run)
       await this.closeHost(run)
       if (isH1BotError(error)) throw error
       throw new FatalError('The harness could not accept the run', {
@@ -210,6 +243,56 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
   /** Current run status; useful for diagnostics without widening HarnessPort. */
   status(runId: RunId): ActiveRun['status'] | undefined {
     return this.runs.get(runId)?.status
+  }
+
+  /**
+   * HX16: the provider key is presented through a short-lived lease scoped to
+   * this bot, task and run. A broker that cannot issue one is not a hard stop —
+   * the key is read through `SecretsPort` and the downgrade is reported on the
+   * run's event stream.
+   */
+  private async leaseApiKey(
+    options: HarnessStartOptions,
+    resolved: ResolvedProvider,
+  ): Promise<{
+    readonly apiKey: string
+    readonly leaseId?: string
+    readonly diagnostic?: Record<string, unknown>
+  }> {
+    const broker = this.credentials
+    if (broker === undefined) return { apiKey: await resolveApiKey(this.secrets, resolved) }
+    const host = hostOf(resolved.baseUrl)
+    try {
+      const lease = await broker.lease(resolved.secretKey, {
+        botId: options.botId,
+        taskId: options.taskId,
+        tool: 'model',
+        purpose: 'model_call',
+        hosts: host === undefined ? [] : [host],
+      })
+      const apiKey = await broker.secret(lease.leaseId)
+      if (apiKey.trim() === '') throw new Error('lease_secret_empty')
+      return { apiKey: apiKey.trim(), leaseId: lease.leaseId }
+    } catch (error) {
+      const apiKey = await resolveApiKey(this.secrets, resolved)
+      return {
+        apiKey,
+        diagnostic: {
+          reason: 'credential.lease_failed',
+          provider: resolved.spec.id,
+          message: safeMessage(error),
+        },
+      }
+    }
+  }
+
+  /** Revoke the run's credential lease; idempotent and never throws. */
+  private revokeLease(run: ActiveRun): void {
+    const leaseId = run.leaseId
+    run.leaseId = undefined
+    const broker = this.credentials
+    if (leaseId === undefined || broker === undefined) return
+    void broker.revoke(leaseId).catch(() => undefined)
   }
 
   private async executeTool(run: ActiveRun, request: ToolCallRequest): Promise<ToolCallResult> {
@@ -316,6 +399,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
     this.recordModelCall(run)
     run.status = outcome === 'succeeded' ? 'finished' : outcome === 'interrupted' ? 'stopped' : 'failed'
     run.finished = true
+    this.revokeLease(run)
     this.wake(run)
     void this.closeHost(run)
   }
