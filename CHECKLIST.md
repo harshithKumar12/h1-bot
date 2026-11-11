@@ -147,3 +147,33 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] Q6 Migration upgrade and rollback test [S10]
 - [x] Q7 Full user journey from website to first completed task [S10]
 - [ ] Q8 Packaged six-step journey against a live control plane [L4]
+
+## Harness adaptation (HX1 to HX16)
+Audit and design rule: `docs/HARNESS-ADAPTATION.md`, `docs/DECISIONS.md`. Ticked rows work end to end
+on the path named; unticked rows are built as a library/API but **not wired into a production path**,
+and the row text says exactly what is missing.
+
+- [x] HX1 `waiting_approval` is a durable state; the pause is a row, not a promise; resume skips finished steps. `packages/runtime/src/approvals/{store,service}.ts`, runtime `executeTask`/`recoverInterrupted`. `bun test packages/runtime/test/approval-durable.test.ts`
+- [x] HX2 Durable approval request with run, step, todo, tool, redacted args, risk summary, expiry. Migration `0005` table `approval_requests`. `bun test packages/runtime/test/approval-durable.test.ts`
+- [x] HX3 Notification channels behind `NotificationPort` (desktop toast, in-app inbox, webhook, email) and a signed decision endpoint. `packages/notifier/src/*`, `POST /api/harness/approvals/:id/decide-signed`, `GET /api/harness/inbox`. `bun test packages/notifier` (44 pass)
+- [x] HX4 Reminder, escalation chain and fail-closed expiry; never a silent auto-approve. `packages/notifier/src/reminders.ts`, `POST /api/harness/tick`. Acceptance scenarios 3 and 8
+- [ ] HX5 Trigger to durable run mapping with start-or-signal and idempotent dedupe. `DurableTriggerRouter` + `trigger_dedupe` exist and pass 10 tests, but `AutomationManager.runTrigger` still routes to automation workflows, so webhook/schedule deliveries do not start durable runs yet
+- [ ] HX6 Per-bot sandbox lifecycle (`create/use/snapshot/persist/destroy`) with egress only through tools. `FileSandbox`, `CredentialBroker`, SQLite stores and egress policy pass 27 tests and `GET /api/harness/sandbox` reports it, but steps still execute in the single `task.workspaceDir` (`bounded-workspace`), not inside a `FileSandbox`. No containers or VMs
+- [x] HX7 Scoped approval token (run, step, tool, args hash, approver, HMAC, expiry) minted on approval and verified in the execution layer. `packages/contracts/src/approvals/scoped-token.ts`; expired/mismatched rejected (acceptance scenario 7). `bun test packages/contracts/test/scoped-token.test.ts`
+- [x] HX8 Dependency-aware todos: `dependsOn`, `blocked` vs `ready`, an approval parks only its own branch. `packages/runtime/src/scheduler/todo-graph.ts`, runtime `todoGraphFor`. `bun test packages/runtime/test/todo-graph.test.ts` (acceptance scenario 12)
+- [ ] HX9 Compaction never drops the plan or open todos; a durable progress artifact is read every turn. `ProgressLedger`, `compactionDigest`, `guardCompaction` pass 7 tests in `packages/harness-adapter/test/progress-ledger.test.ts`, but no runtime turn calls them yet
+- [x] HX10 Policy lives outside the model and every decision is persisted. `packages/safety/src/permissions/tiered-policy.ts`, `policy_decisions` rows written by runtime, `GET /api/harness/why`. `bun test packages/safety` (328 pass)
+- [ ] HX11 Structured audit for tool calls, approvals and state changes plus a trajectory rebuild. `SqliteAuditLog` and `buildTrajectory` are written by runtime for `state_change`/`tool_call`/`approval` and pass 4 tests; the adapter does not emit `model_call` rows (`redactModelExchange` exists and is tested but unconnected)
+- [x] HX12 Token, cost, wall-clock and tool-call budgets checked before every step, ledger survives restart, durable cancel, human take-over aborts the run. `packages/runtime/src/budgets/durable-budget.ts`, `beginTakeOver`/`endTakeOver`, `POST /api/harness/take-over/begin`, `GET /api/harness/budget`. Acceptance scenarios 10 and 11
+- [ ] HX13 Child agents with narrowed tools and policy, with approvals routed to the parent's human. `DelegationService` (narrowing, review, counter) passes 8 tests in `packages/automation/test/delegation.test.ts`, but `runtime.invokeTool` does not enforce a child's narrowed policy
+- [x] HX14 Idempotency keys per step, reused across resume and across an approval pause. `settings` side-effect ledger keyed by task/todo/tool/args; acceptance scenario 6 proves a mid-tool kill neither re-runs nor re-asks
+- [x] HX15 Risk tiers 0-4, per-bot autonomy ladder, durable standing approvals with use caps and an audit trail. `packages/safety/src/permissions/risk-tiers.ts`, `options.autonomy`, `standing_approvals` table, `GET|PUT /api/harness/autonomy`, `GET /api/harness/standing-approvals`, `POST /api/harness/standing-approvals/revoke`. `bun test packages/safety/test/tiered-policy.test.ts`
+- [ ] HX16 Credential broker with short-lived scoped leases, secrets injected by the harness. `CredentialBroker` issues/validates leases and passes 9 tests, and `Redactor` scrubs logs, but the runtime secrets path still uses `SecretsPort` directly, so leases are not handed out per run
+
+Verification run on `harness-adapt` at `035a4fe` (Windows, Node-free bun 1.4.4, no live control plane):
+- `bun run lint` exit 0
+- `bun run typecheck` exit 0 (12 packages)
+- `bun run test` exit 0, 1461 tests pass, 0 fail (design-tokens 4, contracts 58, notifier 44, harness-adapter 76, automation 287, safety 328, web 97, sandbox 27, api 121, runtime 104, runtime-server 111, desktop 204)
+- `bun run build` exit 0
+- `bun test test/harness-acceptance.test.ts` in `packages/runtime-server` exit 0, 12 pass / 0 fail / 210 expect() calls, 9.56 s — the full fake-clock scenario list: pre-flight bundle, durable 10 h wait holding nothing, notify/remind/escalate, hour-8 signed decision resumes, kill and restart mid-wait, kill and restart mid-tool, expired and mismatched tokens rejected, timeout fails closed, tier0 vs tier2 install, budget stops a 100-iteration loop, durable cancel, independent branch completes
+- Not done, and not claimed: the six unticked rows above, notification delivery is at-most-once with no retry/backoff beyond `tick`, and phone approval is design-only (`apps/api/docs/APPROVAL-RELAY.md`)

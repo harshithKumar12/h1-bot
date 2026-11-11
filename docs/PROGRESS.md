@@ -1364,3 +1364,47 @@ Failed or blocked (each one reproduced today):
 passes in 50.7 s — reclaimed, resumable, resumed step, done, report.md, logs
 clean — so approval + SIGKILL + resume works at runtime level but not in the
 installed app.
+
+### Harness adaptation HX1 to HX16 (branch `harness-adapt`)
+
+Clean clone of `origin/main` (`bcf8675`) at `D:\Temp\opencode\h1bot-hx`, branch `harness-adapt`.
+No push to `main`; one PR is opened from `harness-adapt` and left unmerged. Full audit and the
+design rule are in `docs/HARNESS-ADAPTATION.md` and `docs/DECISIONS.md`; the per-item status is in
+`CHECKLIST.md` under "Harness adaptation (HX1 to HX16)".
+
+- Contracts were frozen once in `aadc7cf`: nine new ports (approval, policy, notification, budget,
+  progress, sandbox, credentials, delegation, trigger), mocks, new event types, table names and
+  migrations `0005`-`0009` pre-written so the work packages could not renumber them. Follow-up
+  `9272bf3` kept `canonical()` lint-clean without an ES2023 lib.
+- Seven work packages ran in their own worktrees (`hx-a-safety` ... `hx-g-automation`, at most three
+  concurrent) and were merged as `fabe5a7`, `9cb8c0d`, `f6722c4`, `25e0265`, `1f9f8d3`, `c432708`,
+  `ba62c5b`: WP-A tiered risk policy `5f792ee`, WP-B durable approvals `cf78e58`, WP-C notifier
+  `9bbc3dd`, WP-D budgets/todo graph/take-over `c962d59`, WP-E audit/trajectory/progress `4de183a`,
+  WP-F sandbox/credentials `29e8cb6`, WP-G triggers/delegation `64c106a`. No work package edited
+  `packages/contracts`, another package's paths or root config; there were no contract requests, and
+  the only post-freeze change under `packages/contracts` is `9272bf3`.
+- WP-H (`4508b84`, merged `bf2b4e7`) added `HarnessApprovalService`, `bridge.ts`, `budget-runner.ts`,
+  the `/api/harness/...` routes and the 12-scenario fake-clock acceptance simulation.
+  WP-I (`a40b838`, merged `5a032e2`) added the renderer harness panel (approval inbox and bundle,
+  autonomy, why-auto-approved, standing approvals, notifications, budgets, take-over) behind the
+  thread menu and the command palette.
+- Integration `035a4fe` wired the packages into `DurableRuntime`: budget configure/check/consume
+  around every step, `TodoGraph` scheduling with branches parked from `approval_requests`, audit rows
+  for state changes, tool calls and approvals, `beginTakeOver`/`endTakeOver`, `options.autonomy`,
+  durable per-task `budgetLimits` in `settings`, standing approvals fed to the policy gate with a
+  use spent only on an auto-approval, and `policy_decisions` rows so `/why` survives a restart.
+  Two acceptance expectations changed with it: an independent branch now runs while another parks
+  (HX8, harness call count 1 -> 2), and the dependency test passes `dependsOn` through `createTask`.
+- Gates on `harness-adapt` at `035a4fe`: `bun run lint` exit 0; `bun run typecheck` exit 0 (12
+  packages); `bun run test` exit 0, 1461 pass / 0 fail (design-tokens 4, contracts 58, notifier 44,
+  harness-adapter 76, automation 287, safety 328, web 97, sandbox 27, api 121, runtime 104,
+  runtime-server 111, desktop 204); `bun run build` exit 0; `bun test test/harness-acceptance.test.ts`
+  in `packages/runtime-server` exit 0, 12 pass / 0 fail / 210 expect() calls in 9.56 s.
+- Deliberately not claimed (see the unticked HX rows): trigger deliveries still go to automation
+  workflows rather than durable runs (HX5), steps still run in `task.workspaceDir` rather than a
+  `FileSandbox` (HX6, no containers or VMs), nothing calls `ProgressLedger` or `guardCompaction` on a
+  turn yet (HX9), the adapter emits no `model_call` audit row (HX11), a child's narrowed policy is not
+  enforced inside `invokeTool` (HX13), and credential leases are not handed out per run (HX16).
+  Notification delivery is at-most-once with no retry or backoff beyond `tick`, and phone approval is
+  design-only (`apps/api/docs/APPROVAL-RELAY.md`). `startLocalServer` still injects no policy by
+  default, so `/api/harness/why` is empty outside explicit wiring.
