@@ -18,6 +18,7 @@ import { ProviderRegistry, type ProviderSpec } from './provider/registry.js'
 import { PermissionGate } from './permission-gate.js'
 import { buildRunPrompt, buildRunTitle } from './prompt.js'
 import { redact, safeMessage } from './redact.js'
+import { redactModelExchange } from './context/model-audit.js'
 import type {
   ActiveRun,
   CoreHost,
@@ -31,6 +32,15 @@ let runCounter = 0
 function nextRunId(): string {
   runCounter += 1
   return `run_${Date.now().toString(36)}_${runCounter}`
+}
+
+/** First positive integer among the vendor's token-count aliases. */
+function tokenCount(tokens: Readonly<Record<string, unknown>>, keys: readonly string[]): number {
+  for (const key of keys) {
+    const value = tokens[key]
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.trunc(value)
+  }
+  return 0
 }
 
 /**
@@ -101,6 +111,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
     }
     const gate = new PermissionGate(this.permission, context, redactText)
     const runId = nextRunId()
+    const prompt = buildRunPrompt(options.goal, options.instructions)
     const run: ActiveRun = {
       runId,
       options,
@@ -109,6 +120,15 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       mapper: new RunEventMapper({ taskId: options.taskId, botId: options.botId }, [apiKey]),
       events: [],
       idempotent: new Map(),
+      audit: {
+        prompt,
+        model: resolved.modelRef.model,
+        response: '',
+        tokensIn: 0,
+        tokensOut: 0,
+        startedAt: Date.now(),
+        secrets: [apiKey],
+      },
       seq: 0,
       status: 'starting',
       finished: false,
@@ -128,7 +148,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       const started = await host.start({
         workspaceDir: options.workspaceDir,
         model: resolved.modelRef,
-        prompt: buildRunPrompt(options.goal, options.instructions),
+        prompt,
         title: buildRunTitle(options.goal),
       })
       run.sessionId = started.sessionId
@@ -213,6 +233,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
 
   private ingest(run: ActiveRun, event: VendorEvent): void {
     if (run.finished) return
+    this.accumulate(run, event)
     const mapped = run.mapper.map(event)
     if (mapped.draft) {
       run.seq += 1
@@ -221,6 +242,63 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       this.wake(run)
     }
     if (mapped.terminal) this.finish(run, mapped.terminal)
+  }
+
+  /** HX11: keep the completed text and token counts the audit row needs. */
+  private accumulate(run: ActiveRun, event: VendorEvent): void {
+    const data = event.data ?? {}
+    if (event.type === 'session.text.ended' && typeof data.text === 'string' && data.text !== '') {
+      run.audit.response =
+        run.audit.response === '' ? data.text : `${run.audit.response}\n\n${data.text}`
+    }
+    if (event.type === 'session.step.ended') {
+      const tokens = data.tokens
+      if (tokens !== null && typeof tokens === 'object') {
+        run.audit.tokensIn += tokenCount(tokens as Record<string, unknown>, [
+          'input',
+          'inputTokens',
+          'prompt',
+          'promptTokens',
+        ])
+        run.audit.tokensOut += tokenCount(tokens as Record<string, unknown>, [
+          'output',
+          'outputTokens',
+          'completion',
+          'completionTokens',
+        ])
+      }
+    }
+  }
+
+  /**
+   * Emit the redacted `model_call` event at finish. The runtime turns it into a
+   * durable audit row; a run that produced neither text nor tokens emits none.
+   */
+  private recordModelCall(run: ActiveRun): void {
+    const audit = run.audit
+    if (audit.response === '' && audit.tokensIn === 0 && audit.tokensOut === 0) return
+    const exchange = redactModelExchange({
+      model: audit.model,
+      prompt: audit.prompt,
+      response: audit.response,
+      tokensIn: audit.tokensIn,
+      tokensOut: audit.tokensOut,
+      durationMs: Date.now() - audit.startedAt,
+      secrets: audit.secrets,
+    })
+    run.seq += 1
+    run.events.push(
+      makeEvent(
+        {
+          taskId: run.options.taskId,
+          botId: run.options.botId,
+          type: 'model_call',
+          payload: exchange.payload,
+        },
+        run.seq,
+        this.eventId?.(),
+      ),
+    )
   }
 
   private finish(run: ActiveRun, outcome: TerminalOutcome, diagnostic?: Record<string, unknown>): void {
@@ -235,6 +313,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
         ),
       )
     }
+    this.recordModelCall(run)
     run.status = outcome === 'succeeded' ? 'finished' : outcome === 'interrupted' ? 'stopped' : 'failed'
     run.finished = true
     this.wake(run)

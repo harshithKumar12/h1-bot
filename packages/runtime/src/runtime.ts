@@ -51,7 +51,7 @@ import { Redactor } from '@h1bot/safety'
 import { ApprovalService } from './approvals/service.js'
 import { DurableApprovalStore } from './approvals/store.js'
 import type { ApprovalDatabase, ApprovalSqlValue } from './approvals/store.js'
-import { SqliteAuditLog } from './audit/audit-log.js'
+import { SqliteAuditLog, type ModelCallAuditPayload } from './audit/audit-log.js'
 import { SqliteProgressStore } from './audit/sqlite-progress.js'
 import { guardProgress, progressDigest } from './progress.js'
 import { DurableBudgetStore } from './budgets/durable-budget.js'
@@ -2424,6 +2424,37 @@ export class DurableRuntime implements RuntimePort {
   }
 
   /**
+   * HX11: the harness forwards one redacted `model_call` per run at finish.
+   * Persisting it here is what makes a trajectory rebuild possible; a malformed
+   * payload is reported instead of thrown, so auditing never breaks a step.
+   */
+  private recordForwardedAudit(
+    taskId: string,
+    event: { readonly type: string; readonly payload: unknown },
+  ): void {
+    if (event.type !== 'model_call') return
+    const payload = asModelCallPayload(event.payload)
+    if (payload === null) {
+      this.publish(taskId, 'diagnostic', { reason: 'audit.model_call_invalid' })
+      return
+    }
+    const runId = this.activeRunIds.get(taskId)
+    try {
+      this.auditLog.append({
+        taskId,
+        type: 'model_call',
+        payload,
+        ...(runId === undefined ? {} : { runId }),
+      })
+    } catch (error) {
+      this.publish(taskId, 'diagnostic', {
+        reason: 'audit.model_call_failed',
+        message: error instanceof Error ? error.message : 'unknown',
+      })
+    }
+  }
+
+  /**
    * HX6: resolve the bot's sandbox workspace, creating it once per bot and
    * re-hydrating it after a restart. With no sandbox configured this returns
    * `undefined` and steps keep using `task.workspaceDir`.
@@ -2489,6 +2520,7 @@ export class DurableRuntime implements RuntimePort {
       addTodo: (input) => this.addTodo(task.id, input),
       useRun: (runId) => onRunId(runId),
       forward: (event) => {
+        this.recordForwardedAudit(task.id, event)
         this.publish(task.id, event.type, event.payload, event.ts)
       },
     }
@@ -2650,6 +2682,26 @@ function missingStepRunner(): StepRunner {
     async run(): Promise<StepOutcome> {
       throw new FatalError('No step runner or harness is configured', { code: 'no_step_runner' })
     },
+  }
+}
+
+/** A guard for the redacted `model_call` payload the harness forwards (HX11). */
+function asModelCallPayload(value: unknown): ModelCallAuditPayload | null {
+  if (value === null || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const strings = ['prompt', 'response', 'model'] as const
+  const numbers = ['tokensIn', 'tokensOut', 'durationMs'] as const
+  for (const key of strings) if (typeof record[key] !== 'string') return null
+  for (const key of numbers) {
+    if (typeof record[key] !== 'number' || !Number.isFinite(record[key])) return null
+  }
+  return {
+    prompt: record.prompt as string,
+    response: record.response as string,
+    model: record.model as string,
+    tokensIn: record.tokensIn as number,
+    tokensOut: record.tokensOut as number,
+    durationMs: record.durationMs as number,
   }
 }
 
