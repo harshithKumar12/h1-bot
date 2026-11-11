@@ -20,7 +20,7 @@ interface FakeBridge {
   readonly windowListeners: () => number
 }
 
-function makeBridge(nativeWindowControls = false): FakeBridge {
+function makeBridge(nativeWindowControls: NativeBridge['nativeWindowControls'] = false): FakeBridge {
   const closeRequested = new Set<Listener<void>>()
   const maximized = new Set<Listener<boolean>>()
   const deepLinks = new Set<Listener<DeepLinkPayload>>()
@@ -136,6 +136,18 @@ describe('WindowShell with the native shell (S9)', () => {
 
     expect(document.querySelector('.window')).toHaveAttribute('data-window-controls', 'native')
     expect(screen.queryByRole('button', { name: 'Close window' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Window controls' })).not.toBeInTheDocument()
+  })
+
+  it('reserves the caption area when the preload reports the object form', () => {
+    // The preload exposes `{ overlay, inset, height }`, not a boolean: treating
+    // that object as falsy was the duplicate-caption-row bug.
+    const fake = makeBridge({ overlay: true, inset: false, height: 40 })
+    install(fake.bridge)
+
+    renderShell(fake.bridge)
+
+    expect(document.querySelector('.window')).toHaveAttribute('data-window-controls', 'native')
     expect(screen.queryByRole('group', { name: 'Window controls' })).not.toBeInTheDocument()
   })
 
