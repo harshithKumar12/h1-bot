@@ -240,7 +240,7 @@ The three questions above are answered by the ADRs in this file. L1 answered the
 - **Consequences:** approvals are idempotent by `(task, idempotency_key)`; a crash between decision and execution is absorbed by the step/tool idempotency ledger; OpenCode's interactive prompts stay disabled and the vendored `execute.before` plugin hook routes every call through the policy (`docs/VENDORING.md` §9).
 
 #### (HX2) Policy is data, not prompt text
-- **Where it lands:** `packages/safety/src/policy/tiers.ts` (editable tier data) and `packages/safety/src/policy/risk-policy.ts` (evaluator). Every decision is appended to `policy_decisions` and emitted as `policy.decision`.
+- **Where it lands:** `packages/safety/src/permissions/risk-tiers.ts` (editable tier data) and `packages/safety/src/permissions/tiered-policy.ts` (evaluator). Every decision is appended to `policy_decisions` and emitted as `policy.decision`.
 - **Why:** a model that can talk itself past a rule is not a policy. Commands and URLs are parsed (argv, URL host/path), never string-matched, so chaining, metacharacters, symlinks, traversal, env tricks and Windows case/long-path tricks fail closed.
 
 #### (HX3) Pre-flight approvals are one bundle, not one interruption per step
