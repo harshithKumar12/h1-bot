@@ -7,6 +7,7 @@ import type {
   PermissionLevel,
   PermissionPort,
   PolicyPort,
+  SandboxPort,
   SecretsPort,
   Task,
   TaskId,
@@ -192,6 +193,11 @@ export interface StepContext {
   readonly step: StepRecord
   readonly attempt: number
   readonly instructions?: string
+  /**
+   * Workspace this step must run in. Set when a `SandboxPort` is configured
+   * (HX6); otherwise the runner falls back to `task.workspaceDir`.
+   */
+  readonly workspaceDir?: string
   readonly idempotencyKey: string
   /** Permission-gated and idempotent tool invocation (R8). */
   callTool(
@@ -266,6 +272,13 @@ export interface RuntimeOptions {
   readonly policy?: PolicyPort
   /** Per-bot autonomy ladder fed to the policy gate (HX15). */
   readonly autonomy?: AutonomyLevel
+  /**
+   * Per-bot workspace sandbox (HX6). When present, every step of a task runs in
+   * that bot's sandbox folder instead of the task's raw `workspaceDir`.
+   */
+  readonly sandbox?: SandboxPort
+  /** Parent folder for sandbox workspaces. Defaults to `workspaceRoot`. */
+  readonly sandboxRoot?: string
   /** Default hard limits applied to every run that does not set its own (HX12). */
   readonly budgetLimits?: BudgetLimits
 }

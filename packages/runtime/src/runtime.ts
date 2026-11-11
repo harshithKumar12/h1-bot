@@ -36,6 +36,7 @@ import type {
   PolicyVerdict,
   RiskTier,
   RuntimePort,
+  SandboxPort,
   SecretsPort,
   StandingApprovalRef,
   TaskFilter,
@@ -317,6 +318,8 @@ export class DurableRuntime implements RuntimePort {
   private readonly takeOver: TakeOverController
   private readonly budgetDefaults?: BudgetLimits
   private readonly autonomy: AutonomyLevel
+  private readonly sandbox?: SandboxPort
+  private readonly sandboxRoot?: string
   readonly ownerId: string
 
   private readonly now: () => number
@@ -361,6 +364,8 @@ export class DurableRuntime implements RuntimePort {
     this.harness = options.harness
     this.permission = options.permission
     this.policy = options.policy
+    this.sandbox = options.sandbox
+    this.sandboxRoot = options.sandboxRoot ?? options.workspaceRoot
     this.ownerId = options.ownerId ?? `${hostname()}:${process.pid}:${newId('run')}`
     this.secrets = options.secrets
     this.redactor = new Redactor()
@@ -2062,6 +2067,9 @@ export class DurableRuntime implements RuntimePort {
       if (task.state !== 'running') task = await this.transition(taskId, 'running')
       await this.clearSettledPause(taskId)
 
+      // HX6: every step of this task runs in the bot's sandbox workspace.
+      const workspaceDir = await this.sandboxWorkspaceFor(task)
+
       const deadline =
         task.taskTimeoutMs !== undefined && task.taskTimeoutMs > 0
           ? task.createdAt + task.taskTimeoutMs
@@ -2132,10 +2140,17 @@ export class DurableRuntime implements RuntimePort {
           return this.resultOf(task, 'done')
         }
 
-        const stepResult = await this.executeStep(task, open, controller.signal, deadline, (id) => {
-          runId = id
-          this.activeRunIds.set(taskId, id)
-        })
+        const stepResult = await this.executeStep(
+          task,
+          open,
+          controller.signal,
+          deadline,
+          (id) => {
+            runId = id
+            this.activeRunIds.set(taskId, id)
+          },
+          workspaceDir,
+        )
         if (stepResult === 'paused') {
           const parked = this.requireTask(taskId)
           if (parked.state !== 'waiting_approval') return this.resultOf(parked, undefined)
@@ -2170,6 +2185,7 @@ export class DurableRuntime implements RuntimePort {
     signal: AbortSignal,
     deadline: number | undefined,
     onRunId: (runId: string) => void,
+    workspaceDir?: string,
   ): Promise<'done' | 'paused'> {
     const existing = this.findResumableStep(task.id, todo.id)
     let step: StepRecord
@@ -2265,7 +2281,7 @@ export class DurableRuntime implements RuntimePort {
         const context = this.buildStepContext(current, todo, step, attempt, (id) => {
           this.activeRunIds.set(task.id, id)
           onRunId(id)
-        })
+        }, workspaceDir)
         const stepPromise = this.stepRunner.run(context, attemptController.signal)
         const outcome = await this.withTimeout(stepPromise, timeoutMs, attemptController, timeoutIsTask)
 
@@ -2359,12 +2375,38 @@ export class DurableRuntime implements RuntimePort {
     }
   }
 
+  /**
+   * HX6: resolve the bot's sandbox workspace, creating it once per bot and
+   * re-hydrating it after a restart. With no sandbox configured this returns
+   * `undefined` and steps keep using `task.workspaceDir`.
+   */
+  private async sandboxWorkspaceFor(task: RuntimeTask): Promise<string | undefined> {
+    const sandbox = this.sandbox
+    if (sandbox === undefined) return undefined
+    const root = this.sandboxRoot
+    if (root === undefined || root.trim() === '') {
+      throw new FatalError('A sandbox root is required to use a sandbox', { code: 'sandbox_root_missing' })
+    }
+    const existing = (await sandbox.list(task.botId)).find((info) => info.state !== 'destroyed')
+    const info =
+      existing === undefined
+        ? await sandbox.create({ botId: task.botId, rootDir: root })
+        : await sandbox.use(existing.id)
+    this.publish(task.id, 'sandbox.ready', {
+      sandboxId: info.id,
+      botId: info.botId,
+      workspaceDir: info.workspaceDir,
+    })
+    return info.workspaceDir
+  }
+
   private buildStepContext(
     task: RuntimeTask,
     todo: TodoItem,
     step: StepRecord,
     attempt: number,
     onRunId: (runId: string) => void,
+    workspaceDir?: string,
   ): StepContext {
     // Keyed by todo, not step row: after a crash the step row is recreated but
     // the side-effect ledger must still recognise the same work item (R8).
@@ -2379,6 +2421,7 @@ export class DurableRuntime implements RuntimePort {
       step,
       attempt,
       idempotencyKey,
+      ...(workspaceDir === undefined ? {} : { workspaceDir }),
       ...(instructions === '' ? {} : { instructions }),
       callTool: (call, options) =>
         this.invokeTool(task.id, call, {
