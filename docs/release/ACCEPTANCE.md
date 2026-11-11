@@ -653,7 +653,7 @@ were re-taken after rebuilding with `/api`.
 | 11 | Kill mid-task, relaunch, resume | **BLOCKED** in the app / **PASS** at runtime level | no task can start. `bun run smoke:real` (dev-only `.env` path, same endpoint) → `RESULT: PASS` in 50.7 s: reclaimed, resumable, resumed step, done, report.md, logs clean |
 | 12 | Quit and relaunch keeps the session | **FAIL** | normal window close + relaunch lands on the intake screen, while `cmdkey` still holds `h1bot/secrets/device.token`, `entitlement-cache.json` holds the trial plan, `/api/pairing/status` is `paired:true` and `/api/bootstrap` still has the bot and the failed task (F2). `28-app-relaunch.png`, `29-app-after-approve.png` |
 | 13 | "Enter a code" fallback | **FAIL** | the screen calls `POST /api/pairing-code`, which is 409 for a device without a session, and reports "Could not reach the pairing service" (F5). `21-app-intake-unpaired.png`, `13-app-code-entry.png` |
-| 14 | Revoked computer | **PASS** | `control_plane_unauthorized`, "This computer is no longer authorized.", credential dropped, new tasks blocked; `17-app-revoked.png`, `19-app-repaired.png` |
+| 14 | Revoked computer | **PASS** | `control_plane_unauthorized`, "This computer is no longer authorized.", credential dropped, new tasks blocked; `17-app-revoked.png` |
 | 15 | Control plane unreachable | **PASS** | `control_plane_unreachable`, cached plan kept, no "Plan ended" banner; `16-app-control-plane-down.png` |
 | 16 | Free plan bot allowance | **PASS** | bot #3 refused with 403 `bot_read_only`, "Your plan allows 2 bots…"; `15-app-free-plan.png` |
 | 17 | Remove the stale computer and pair again | **PASS** | `22-web-computers-before-remove.png`, `23-web-computers-after-remove.png`, `27-web-account-computer-paired.png` |
@@ -674,8 +674,9 @@ listed here because they are part of the accepted scope.
 5. The app reports "Could not reach the pairing service", which is the wrong cause.
 
 Removing the computer on the web account page (`Remove`, screenshots 22/23) and
-minting a fresh code makes the same flow succeed. A reinstall therefore cannot
-re-pair until the old computer is removed server-side.
+minting a fresh code makes the same flow succeed. A reinstall starts from the
+same state (no credential, device row still registered), so it is expected to hit
+the same 409; that path was not run end-to-end here.
 
 **F2 — relaunch does not restore the paired session (UI only).**
 1. Pair, create a bot, run a task.
@@ -697,8 +698,8 @@ workspace without restarting: the profile shows `?` / `Free` and the thread show
 "Reconnect to continue. New tasks are paused until H1bot can check your account.",
 while `/api/bootstrap` reports `plan:"trial"`, `online:true` and the account
 email. `apps/desktop/src/bridge/live.ts` (`createLiveDesktop`) copies
-`snapshot.entitlement` and `snapshot.account` into `deps` once at boot and never
-refreshes them after pairing.
+`snapshot.entitlement` and `snapshot.account` into `deps` once at boot, and
+nothing re-fetches them after pairing (observed).
 
 **F4 — Settings never configures the model the runtime uses (journey blocker).**
 1. Open Settings, type Base URL `http://localhost:20128/v1`, Model name
