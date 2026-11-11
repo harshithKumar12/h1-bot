@@ -53,7 +53,7 @@ describe('R14 database migration safety', () => {
         ]) {
           raw.exec(`DROP TABLE ${table}`)
         }
-        raw.exec("DELETE FROM migrations WHERE name IN ('0003_automation_tables', '0004_automation_templates')")
+        raw.exec('DELETE FROM migrations WHERE id >= 3')
         raw.exec('PRAGMA user_version = 2')
       } finally {
         raw.close()

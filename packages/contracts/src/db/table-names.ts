@@ -18,6 +18,20 @@ export const SQLITE_TABLES = [
   'automation_agents',
   'automation_memory',
   'automation_trigger_ledger',
+  // Harness adaptation (HX1–HX16).
+  'approval_requests',
+  'approval_decisions',
+  'approval_tokens',
+  'run_state',
+  'budget_state',
+  'progress_artifacts',
+  'audit_events',
+  'trigger_dedupe',
+  'delegations',
+  'notifications',
+  'policy_decisions',
+  'credential_leases',
+  'sandbox_snapshots',
   'migrations',
 ] as const
 export type SqliteTable = (typeof SQLITE_TABLES)[number]

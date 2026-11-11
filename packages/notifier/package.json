@@ -1,0 +1,27 @@
+{
+  "name": "@h1bot/notifier",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Notification channels behind NotificationPort: desktop toast, in-app approval inbox, webhook and email, with reminder and escalation delivery for durable approvals.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "lint": "oxlint src test"
+  },
+  "dependencies": {
+    "@h1bot/contracts": "workspace:*"
+  },
+  "h1bot": {
+    "owner": "HX-C",
+    "items": "HX3, HX4 (delivery)"
+  }
+}

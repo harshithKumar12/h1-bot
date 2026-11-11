@@ -193,4 +193,232 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
         ON automation_templates(category);
     `,
   },
+  {
+    // Harness adaptation 0005 (WP-B): durable approvals, scoped tokens, run
+    // state, policy/standing approval audit. `approval_requests` is additive;
+    // the pre-HX `approvals` table stays readable for old history.
+    name: '0005_durable_approvals',
+    sql: `
+      CREATE TABLE IF NOT EXISTS approval_requests (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        run_id TEXT,
+        step_id TEXT,
+        todo_id TEXT,
+        tool TEXT NOT NULL,
+        args TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+        risk_tier TEXT NOT NULL,
+        risk_summary TEXT NOT NULL,
+        proposed_outcome TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL,
+        mandatory INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        decided_at INTEGER,
+        decided_by TEXT,
+        escalation_level INTEGER NOT NULL DEFAULT 0,
+        escalated_at INTEGER,
+        idempotency_key TEXT NOT NULL,
+        bundle_id TEXT,
+        UNIQUE(task_id, idempotency_key)
+      );
+      CREATE INDEX IF NOT EXISTS approval_requests_status_idx
+        ON approval_requests(status, created_at);
+      CREATE INDEX IF NOT EXISTS approval_requests_bundle_idx ON approval_requests(bundle_id);
+      CREATE INDEX IF NOT EXISTS approval_requests_task_idx ON approval_requests(task_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS approval_decisions (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        decided_by TEXT NOT NULL,
+        decided_at INTEGER NOT NULL,
+        reason TEXT,
+        token_id TEXT
+      );
+      CREATE INDEX IF NOT EXISTS approval_decisions_request_idx
+        ON approval_decisions(request_id, decided_at);
+
+      CREATE TABLE IF NOT EXISTS approval_tokens (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        step_id TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+        approver TEXT NOT NULL,
+        issued_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        signature TEXT NOT NULL,
+        consumed_at INTEGER,
+        UNIQUE(request_id)
+      );
+      CREATE INDEX IF NOT EXISTS approval_tokens_scope_idx
+        ON approval_tokens(task_id, step_id, tool, consumed_at);
+
+      CREATE TABLE IF NOT EXISTS run_state (
+        task_id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL DEFAULT 0,
+        pause_reason TEXT,
+        paused_at INTEGER,
+        resumed_at INTEGER,
+        pending_approval_id TEXT,
+        data TEXT NOT NULL DEFAULT '{}',
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS policy_decisions (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        auto_approved INTEGER NOT NULL DEFAULT 0,
+        approval_id TEXT,
+        outcome TEXT,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS policy_decisions_task_idx ON policy_decisions(task_id, at);
+
+      CREATE TABLE IF NOT EXISTS standing_approvals (
+        id TEXT PRIMARY KEY,
+        bot_id TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        max_uses INTEGER NOT NULL,
+        uses INTEGER NOT NULL DEFAULT 0,
+        created_from TEXT,
+        revoked_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS standing_approvals_lookup_idx
+        ON standing_approvals(bot_id, tool, args_hash);
+    `,
+  },
+  {
+    // Harness adaptation 0006 (WP-D): durable budgets and take-over control.
+    name: '0006_budgets',
+    sql: `
+      CREATE TABLE IF NOT EXISTS budget_state (
+        run_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        limits TEXT NOT NULL DEFAULT '{}',
+        usage TEXT NOT NULL DEFAULT '{}',
+        started_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        stopped INTEGER NOT NULL DEFAULT 0,
+        stop_reason TEXT
+      );
+      CREATE INDEX IF NOT EXISTS budget_state_task_idx ON budget_state(task_id);
+    `,
+  },
+  {
+    // Harness adaptation 0007 (WP-E): structured audit + durable progress.
+    name: '0007_audit_and_progress',
+    sql: `
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        run_id TEXT,
+        seq INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        ts INTEGER NOT NULL,
+        payload TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS audit_events_seq_idx ON audit_events(task_id, seq);
+      CREATE INDEX IF NOT EXISTS audit_events_run_idx ON audit_events(run_id, seq);
+
+      CREATE TABLE IF NOT EXISTS progress_artifacts (
+        run_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `,
+  },
+  {
+    // Harness adaptation 0008 (WP-G): trigger dedupe and delegations.
+    name: '0008_triggers_and_delegation',
+    sql: `
+      CREATE TABLE IF NOT EXISTS trigger_dedupe (
+        key TEXT PRIMARY KEY,
+        outcome TEXT NOT NULL,
+        task_id TEXT,
+        run_id TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS trigger_dedupe_task_idx ON trigger_dedupe(task_id);
+
+      CREATE TABLE IF NOT EXISTS delegations (
+        id TEXT PRIMARY KEY,
+        parent_task_id TEXT NOT NULL,
+        child_task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        allowed_tools TEXT NOT NULL,
+        max_risk_tier TEXT NOT NULL,
+        approval_owner TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS delegations_parent_idx ON delegations(parent_task_id);
+    `,
+  },
+  {
+    // Harness adaptation 0009 (WP-C + WP-F): notification inbox, credential
+    // leases and sandbox snapshots.
+    name: '0009_notifications',
+    sql: `
+      CREATE TABLE IF NOT EXISTS notifications (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        request_id TEXT,
+        kind TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        status TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        sent_at INTEGER,
+        dedupe_key TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS notifications_dedupe_idx
+        ON notifications(dedupe_key) WHERE dedupe_key IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS notifications_request_idx ON notifications(request_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS credential_leases (
+        lease_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        secret_key TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        issued_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS credential_leases_task_idx ON credential_leases(task_id);
+
+      CREATE TABLE IF NOT EXISTS sandbox_snapshots (
+        id TEXT PRIMARY KEY,
+        sandbox_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        label TEXT,
+        dir TEXT NOT NULL,
+        files INTEGER NOT NULL,
+        bytes INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS sandbox_snapshots_sandbox_idx ON sandbox_snapshots(sandbox_id);
+    `,
+  },
 ])

@@ -376,7 +376,11 @@ function seedLiveSteps(): Record<string, LiveStep[]> {
   }
 }
 
-const unused = (name: string): Promise<never> => Promise.reject(new Error(`${name} is not used in preview`))
+function unusedInPreview(name: string): Promise<never> {
+  return Promise.reject(new Error(`${name} is not used in preview`))
+}
+
+const unused = unusedInPreview
 
 /**
  * Dev-only panel fixture used by `?preview=panel` screenshots: the same shapes
