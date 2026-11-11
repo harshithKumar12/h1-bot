@@ -14,6 +14,7 @@ export type AutomationErrorCode =
   | 'not_found'
   | 'already_exists'
   | 'workflow_disabled'
+  | 'workflow_failed'
   | 'trigger_disabled'
   | 'trigger_not_found'
   | 'webhook_signature_invalid'

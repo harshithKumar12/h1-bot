@@ -3,11 +3,21 @@ import type {
   EventEnvelope,
   PermissionContext,
   PermissionPort,
+  RunId,
   RuntimePort,
   SecretsPort,
   ToolCall,
+  TriggerEvent,
 } from '@h1bot/contracts'
 import { AutomationError } from './errors.js'
+import {
+  DurableTriggerRouter,
+  type TriggerDedupeStore,
+  type TriggerSignalInput,
+  type TriggerSignalResult,
+  type TriggerStartInput,
+  type TriggerStartResult,
+} from './durable-trigger-router.js'
 import { requireFlag, resolveFlags, type AutomationFlags } from './flags.js'
 import { AutomationGate } from './gate.js'
 import {
@@ -107,6 +117,12 @@ export interface AutomationManagerOptions {
   readonly integrations?: readonly IntegrationDefinition[]
   /** Write-through store; when present, definitions survive a process restart. */
   readonly persistence?: AutomationPersistence
+  /**
+   * Durable trigger → run mapping (HX5). When present, webhook and schedule
+   * deliveries claim their key in this store before anything runs, so a
+   * redelivery after a crash is a duplicate instead of a second run.
+   */
+  readonly dedupeStore?: TriggerDedupeStore
 }
 
 export interface TriggerRunOutcome {
@@ -167,6 +183,7 @@ export class AutomationManager {
   private readonly externalSources = new Map<string, ExternalTriggerSource>()
   /** Tasks this manager created; their events must never re-enter `handleEvent`. */
   private readonly ownedTasks = new Set<string>()
+  private readonly triggerRouter: DurableTriggerRouter | undefined
 
   constructor(options: AutomationManagerOptions) {
     this.runtime = options.runtime
@@ -226,6 +243,18 @@ export class AutomationManager {
 
     this.cloud = new CloudVmRunner({ flags: this.flags, gate: this.gate })
     for (const provider of options.cloudProviders ?? []) this.cloud.register(provider)
+
+    this.triggerRouter =
+      options.dedupeStore === undefined
+        ? undefined
+        : new DurableTriggerRouter({
+            store: options.dedupeStore,
+            runner: {
+              startRun: (input) => this.startTriggeredRun(input),
+              signalRun: (input) => this.signalTriggeredRun(input),
+            },
+            now: this.clock,
+          })
   }
 
   // -------------------------------------------------------------------------
@@ -547,10 +576,30 @@ export class AutomationManager {
 
     const deliveryId =
       request.deliveryId ?? header(request.headers, 'x-h1bot-delivery') ?? `${timestamp}:${signature.slice(0, 32)}`
+    const parsed = parseBody(request.body)
+
+    if (this.triggerRouter !== undefined) {
+      // HX5: the durable dedupe row is claimed before the run starts, so a
+      // redelivery is a duplicate even if the process died mid-run.
+      const outcome = await this.triggerRouter.signal({
+        source: 'webhook',
+        eventId: deliveryId,
+        occurredAt: this.clock(),
+        accountId: trigger.accountId,
+        workflowId: trigger.workflowId,
+        payload: parsed,
+        dedupeKey: `webhook:${trigger.id}:${deliveryId}`,
+      })
+      if (outcome.kind === 'duplicate') return { accepted: false, duplicate: true }
+      if (outcome.kind === 'rejected') {
+        throw new AutomationError('workflow_failed', outcome.reason)
+      }
+      return { accepted: true, duplicate: false, runKey: outcome.runId }
+    }
+
     const claimed = await this.claimDelivery(`webhook:${trigger.id}:${deliveryId}`)
     if (!claimed) return { accepted: false, duplicate: true }
 
-    const parsed = parseBody(request.body)
     const run = await this.runWorkflow({
       workflowId: trigger.workflowId,
       accountId: trigger.accountId,
@@ -607,8 +656,24 @@ export class AutomationManager {
           runs.push(this.outcomeForError(trigger, error))
           continue
         }
-        const claimed = await this.claimDelivery(`schedule:${trigger.id}:${slot}`)
         this.triggers.markScheduleFired(trigger.id, slot)
+        if (this.triggerRouter !== undefined) {
+          const outcome = await this.triggerRouter.signal({
+            source: 'schedule',
+            eventId: String(slot),
+            occurredAt: this.clock(),
+            accountId: trigger.accountId,
+            workflowId: trigger.workflowId,
+            dedupeKey: `schedule:${trigger.id}:${slot}`,
+          })
+          if (outcome.kind === 'rejected') {
+            runs.push(this.outcomeForError(trigger, new AutomationError('workflow_failed', outcome.reason)))
+          } else if (outcome.kind !== 'duplicate') {
+            runs.push({ triggerId: trigger.id, kind: 'schedule', runKey: outcome.runId })
+          }
+          continue
+        }
+        const claimed = await this.claimDelivery(`schedule:${trigger.id}:${slot}`)
         if (!claimed) continue
         const outcome = await this.runTrigger(trigger, {
           kind: 'schedule',
@@ -1042,6 +1107,68 @@ export class AutomationManager {
 
   private async claimDelivery(key: string): Promise<boolean> {
     return this.ledger.claim(key)
+  }
+
+  /**
+   * HX5: start a durable run for a deduped trigger event. The workflow and
+   * account come from the event, so a redelivery that loses its trigger still
+   * resolves the same definition.
+   */
+  private async startTriggeredRun(input: TriggerStartInput): Promise<TriggerStartResult> {
+    const event: TriggerEvent = input.event
+    const trigger = this.triggerForEvent(event)
+    if (trigger === undefined) {
+      return { kind: 'rejected', reason: 'no trigger matches this event' }
+    }
+    const run = await this.runWorkflow({
+      workflowId: trigger.workflowId,
+      accountId: trigger.accountId,
+      input: {
+        kind: event.source,
+        triggerId: trigger.id,
+        eventId: event.eventId,
+        payload: event.payload,
+      },
+      idempotencyKey: `trigger:${trigger.id}:${event.eventId}`,
+    })
+    this.emitEvent('automation.trigger.fired', {
+      accountId: trigger.accountId,
+      triggerId: trigger.id,
+      workflowId: trigger.workflowId,
+      taskId: run.taskId,
+      payload: { kind: event.source, eventId: event.eventId },
+    })
+    return { kind: 'started', taskId: run.taskId, runId: run.runKey as RunId }
+  }
+
+  /**
+   * HX5: signal an existing task. The runtime's durable unit is the task, so
+   * the event is appended to its history and the task id doubles as the run
+   * reference in the dedupe row until the runtime exposes per-run ids.
+   */
+  private async signalTriggeredRun(input: TriggerSignalInput): Promise<TriggerSignalResult> {
+    const { taskId, event } = input
+    const task = await this.runtime.getTask(taskId)
+    if (task === null) {
+      return { kind: 'rejected', reason: 'the target task does not exist' }
+    }
+    await this.runtime.appendEvent(taskId, 'trigger.signal', {
+      source: event.source,
+      eventId: event.eventId,
+      payload: event.payload,
+    })
+    return { kind: 'signaled', runId: taskId as unknown as RunId }
+  }
+
+  private triggerForEvent(event: TriggerEvent): TriggerDefinition | undefined {
+    return this.triggers
+      .list()
+      .find(
+        (candidate) =>
+          candidate.enabled &&
+          candidate.workflowId === event.workflowId &&
+          (event.accountId === undefined || candidate.accountId === event.accountId),
+      )
   }
 
   private async isOwnedTask(taskId: string): Promise<boolean> {
