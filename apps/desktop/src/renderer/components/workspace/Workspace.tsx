@@ -33,6 +33,7 @@ import { SettingsDialog } from '../overlays/SettingsDialog'
 import { BotDialog, type BotDraft } from '../overlays/BotDialog'
 import { NewTaskDialog, type TaskDraft } from '../overlays/NewTaskDialog'
 import { PluginsDialog } from '../overlays/PluginsDialog'
+import { HarnessPanel } from '../harness/HarnessPanel'
 import type { SendInput } from './Composer'
 
 export interface WorkspaceProps {
@@ -49,6 +50,7 @@ type Overlay =
   | { readonly kind: 'new-task' }
   | { readonly kind: 'bot'; readonly bot?: BotRecord }
   | { readonly kind: 'plugins' }
+  | { readonly kind: 'harness' }
   | { readonly kind: 'profile' }
   | { readonly kind: 'menu'; readonly botId: string }
   | { readonly kind: 'delete'; readonly bot: BotRecord }
@@ -602,6 +604,12 @@ export function Workspace({
       icon: 'plug',
       run: () => setOverlay({ kind: 'plugins' }),
     },
+    {
+      id: 'harness',
+      label: 'Approvals and safety',
+      icon: 'shield',
+      run: () => setOverlay({ kind: 'harness' }),
+    },
   ]
 
   const selectedPending = selected === null ? 0 : (pendingByBot[selected.id] ?? 0)
@@ -710,6 +718,7 @@ export function Workspace({
           onDeleteBot={() => setOverlay({ kind: 'delete', bot: selected })}
           onManagePlan={managePlan}
           onOpenSettings={() => setOverlay({ kind: 'settings' })}
+          onOpenHarness={() => setOverlay({ kind: 'harness' })}
           onTogglePanel={() => setPanelOpen((value) => !value)}
         />
       )}
@@ -858,6 +867,19 @@ export function Workspace({
           entitlement={entitlement}
           onManagePlan={managePlan}
           onClose={() => setOverlay(null)}
+        />
+      ) : null}
+
+      {overlay?.kind === 'harness' ? (
+        <HarnessPanel
+          client={deps.harness}
+          bot={selected}
+          bots={bots}
+          taskId={task?.id}
+          accountName={deps.account.name}
+          now={now}
+          onClose={() => setOverlay(null)}
+          onNotify={pushToast}
         />
       ) : null}
 

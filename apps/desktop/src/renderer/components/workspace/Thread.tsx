@@ -33,6 +33,7 @@ export interface Props {
   readonly onDeleteBot: () => void
   readonly onManagePlan: () => void
   readonly onOpenSettings: () => void
+  readonly onOpenHarness: () => void
   readonly onTogglePanel: () => void
 }
 
@@ -110,6 +111,7 @@ export function Thread({
   onDeleteBot,
   onManagePlan,
   onOpenSettings,
+  onOpenHarness,
   onTogglePanel,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -219,6 +221,10 @@ export function Thread({
                 <button type="button" role="menuitem" className="menu__item" onClick={() => runMenu(onEditBot)}>
                   <Icon name="list-check" size={14} />
                   Standing instructions
+                </button>
+                <button type="button" role="menuitem" className="menu__item" onClick={() => runMenu(onOpenHarness)}>
+                  <Icon name="shield" size={14} />
+                  Approvals and safety
                 </button>
                 <button type="button" role="menuitem" className="menu__item" onClick={() => runMenu(onDeleteBot)}>
                   <Icon name="trash" size={14} />
