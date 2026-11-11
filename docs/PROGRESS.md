@@ -1254,6 +1254,29 @@ Fresh clone of `origin` into `D:\h1bot-merge2`, starting at `5112672`. Three PRs
 - Follow-up gates with the wiring in place (`1a66c26`): `bun run check` exit 0 in 120.7 s (lint, typecheck; desktop 200 with the 3 new panel tests, web 96, api 119 + 1 skip, runtime-server 87, runtime 51, automation 269, safety 251, contracts 41, harness 69 + 2 skip, design-tokens 4); `bun run build` exit 0 in 23.9 s; `bun run smoke:real` PASS in 28.5 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
 - No tracked `.env`, `.sqlite`, `.db`, `.pem`, `.pfx` or `.p12` files before the first merge or after the last — only `.env.example` (`/`, `apps/api/`, `deploy/`) and `secrets` source modules/tests.
 
+### Merge captain — 2026-11-11 (wave 7)
+
+Fresh clone of `origin` into `D:\h1bot-merge-w7`, starting at `f3df001` (after #19). Four PRs were open; merged in the requested order a → b → c → d → e → f (b was already merged, d had no PR):
+
+| PR | Item | Branch | Merge commit | Result |
+|---|---|---|---|---|
+| #22 | a. release-desktop CI | `s9-release-ci` | `e2e3ad3` | PASS |
+| #19 | b. Review/Files wiring | `s3-desktop-v2` | `f3df001` | already merged before the clone, skipped |
+| #20 | c. duplicate window controls | `fix/window-controls-duplicate` | `35da2d0` | PASS |
+| — | d. icon PR | — | — | no icon PR existed, skipped |
+| #23 | e. L7 pairing | `l7-pairing` | `b3997a8` | PASS, after the user approved one removed assertion |
+| #21 | f. S10 acceptance docs | `docs/s10-installed-acceptance` | `672ffda` | PASS |
+
+- #22 touches only `.github/workflows/release-desktop.yml`, `apps/desktop/RELEASE.md`, `apps/desktop/scripts/build-runtime.mjs` and `docs/PROGRESS.md`; the Windows job installs the vendored harness and builds the NSIS installer, and a `Release desktop` dispatch at the PR head (`5c8ec81`) was green with the `h1bot-windows` artifact, so the Windows installer is now built in CI.
+- #20 is the one-file fix (`apps/desktop/src/renderer/shell/native-window.ts`) plus its regression test (`test/native-window.test.tsx`); no assertion was removed.
+- #23 keeps every `docs/PROGRESS.md` and `docs/CONTRACT-REQUESTS.md` entry and adds `docs/release/PAIRING.md`. Its diff stays inside `apps/api`, `apps/desktop/src/{shell,bridge}`, `packages/runtime-server`, the web device page and docs; `packages/contracts` is untouched, no migrations were added, no tracked secret files appeared, and the device credential is written only through `SecretsPort` (never to an env var, file or log). One pre-existing assertion was removed from `apps/api/test/device.test.ts` (an unauthenticated `POST /device/pair` had to return 401; session-less pairing is now the supported flow) and replaced by two broader tests; it was reported and approved before the merge.
+- #21 is docs only (`docs/release/ACCEPTANCE.md`, 19 screenshots, `docs/PROGRESS.md`) and conflicted only in `docs/PROGRESS.md`; both sides were kept, L7 then S10 then L6.
+- Every PR's `checks` job (`Desktop checks`) was green on its rebased head. The `QA release — macOS DMG` check was cancelled 1–4 s after every trigger (PR sync, rerun and manual dispatch) for the whole run; that is a `qa-release` concurrency cancellation in this environment, not a build failure, and it is the only non-green check.
+- Post-merge on `main` (`672ffda`): `bun run check` exit 1 in 0.4 s because it stops at lint, which reports only the known pre-existing `apps/desktop/src/renderer/data/mock-workspace.ts:385` warning and nothing new. Run separately: typecheck exit 0 in 14.7 s; test exit 0 in 73.1 s (web 97, api 122, runtime-server 99, desktop 204, runtime 51, automation 269, safety 251, contracts 41, harness 69, design-tokens 4); build exit 0 in 17.7 s.
+- `bun run smoke:real` PASS in 31.7 s (reclaimed, resumable, resumed step, done, report.md, logs clean).
+- `Release desktop` dispatched on `main` (`channel=dev`): run [42950384159](https://github.com/harshithKumar12/h1-bot/actions/runs/42950384159) — `windows`, `macos` and `publish` all success; artifacts `h1bot-windows` (161.3 MB), `h1bot-macos` (335.1 MB) and `h1bot-downloads` (0.5 MB); installer `h1bot-0.0.0-windows-x64.exe`, SHA-256 `638ce4d792dcd374af0c71bde10ceca36aa238dbb6fad5fd643b7a06004984c7`.
+- No tracked `.env`, `.sqlite`, `.db`, `.pem` or `secret` files before or after the merges beyond the known `.env.example` files and `secrets` source modules; the cloned `.env` stayed untracked.
+
 ### S10 QA notes
 
 **Bug found and fixed:** `packages/safety/src/secrets/windows.ts` silently failed every credential
