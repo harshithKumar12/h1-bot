@@ -31,8 +31,6 @@ import {
   GIT_READ_FLAGS,
   GIT_VALUE_FLAGS,
   HTTP_SAFE_METHODS,
-  INSTALL_SCRIPTS_DISABLED_FLAGS,
-  INSTALL_SCRIPTS_ENV_NAMES,
   LOCAL_DEPENDENCY_MARKERS,
   NESTED_SHELL_COMMAND_FLAGS,
   NESTED_SHELL_PROGRAMS,
@@ -108,6 +106,8 @@ interface ParsedSegment {
   readonly argv: readonly string[]
   readonly redirects: readonly RedirectTarget[]
   readonly dynamic: boolean
+  /** True for any `<`/`>` operator, including fd duplication such as `2>&1`. */
+  readonly redirect: boolean
 }
 
 interface ParsedLine {
@@ -328,6 +328,9 @@ function registryHost(value: string): string {
 function isVcsDependency(spec: string): boolean {
   const lowered = spec.toLowerCase()
   if (VCS_OR_URL_DEPENDENCY_MARKERS.some((marker) => lowered.startsWith(marker))) return true
+  // `pkg@git+https://...` hides the URL after the version separator.
+  if (lowered.includes('://')) return true
+  if (/(?:^|@)(?:git\+|git:|github:|gitlab:|bitbucket:|ssh:)/.test(lowered)) return true
   if (lowered.startsWith('@')) return false
   return /^[a-z0-9_.-]+\/[a-z0-9_.-]+(?:#.*)?$/.test(lowered)
 }
@@ -339,6 +342,96 @@ function localDependencyPath(spec: string): string | null {
   return spec.slice(marker.length)
 }
 
+/** A dependency that names a filesystem path instead of a registry package. */
+function isLocalDependency(spec: string): boolean {
+  if (localDependencyPath(spec) !== null) return true
+  if (spec.startsWith('@')) return false
+  if (/^[A-Za-z]:[\\/]/.test(spec)) return true
+  if (spec.startsWith('/') || spec.startsWith('\\')) return true
+  if (spec.startsWith('~/') || spec.startsWith('~\\')) return true
+  return /^\.\.?[\\/]/.test(spec)
+}
+
+/**
+ * The explicit flag each tool uses to prove install scripts are off. The
+ * environment is deliberately absent: a caller can set `npm_config_*` without
+ * the execution layer carrying it, so policy must not treat it as proof.
+ */
+const INSTALL_SCRIPTS_FLAGS: Readonly<Record<string, string>> = {
+  npm: '--ignore-scripts',
+  pnpm: '--ignore-scripts',
+  yarn: '--ignore-scripts',
+  bun: '--ignore-scripts',
+  pip: '--only-binary=:all:',
+  pip3: '--only-binary=:all:',
+}
+
+/** Flags that move an install to a config file, index or requirements list. */
+const INSTALL_SOURCE_FLAGS: Readonly<Record<string, readonly string[]>> = {
+  npm: ['--userconfig', '--globalconfig'],
+  pnpm: ['--userconfig', '--globalconfig'],
+  yarn: ['--userconfig', '--globalconfig'],
+  bun: ['--userconfig', '--globalconfig'],
+  pip: [
+    '-r',
+    '--requirement',
+    '-e',
+    '--editable',
+    '-f',
+    '--find-links',
+    '-i',
+    '--index-url',
+    '--extra-index-url',
+  ],
+  pip3: [
+    '-r',
+    '--requirement',
+    '-e',
+    '--editable',
+    '-f',
+    '--find-links',
+    '-i',
+    '--index-url',
+    '--extra-index-url',
+  ],
+}
+
+/**
+ * True only when the flag is present and the last token that can change it
+ * still disables scripts. `--ignore-scripts=false`, `--no-ignore-scripts` and a
+ * repeated flag with another value turn it back off. Tokens after `--` are
+ * package names, so they cannot enable or negate anything.
+ */
+function installScriptsDisabled(args: readonly string[], tool: string): boolean {
+  const flag = INSTALL_SCRIPTS_FLAGS[tool]
+  if (flag === undefined) return false
+  let disabled = false
+  for (const arg of args) {
+    if (arg === '--') break
+    if (flag === '--ignore-scripts') {
+      if (arg === '--ignore-scripts' || arg === '--ignore-scripts=true') disabled = true
+      else if (arg === '--no-ignore-scripts' || arg.startsWith('--ignore-scripts=')) disabled = false
+    } else if (flag === '--only-binary=:all:') {
+      if (arg === '--only-binary=:all:') disabled = true
+      else if (arg === '--no-binary' || arg.startsWith('--no-binary=')) disabled = false
+      else if (arg === '--only-binary' || arg.startsWith('--only-binary=')) disabled = false
+    }
+  }
+  return disabled
+}
+
+/** True when an install flag points at a config file, index or requirements list. */
+function installUsesHiddenSource(args: readonly string[], tool: string): boolean {
+  const flags = INSTALL_SOURCE_FLAGS[tool] ?? []
+  return args.some((arg) => {
+    const separator = arg.indexOf('=')
+    const flag = separator > 0 ? arg.slice(0, separator) : arg
+    if (flags.includes(flag)) return true
+    // pip also accepts the value glued to the short flag (`-rrequirements.txt`).
+    return (tool === 'pip' || tool === 'pip3') && /^-[refi].+/.test(arg)
+  })
+}
+
 /** Characters a backslash quotes in an unquoted shell word. */
 const ESCAPE_CHARS = ' \t"\'`$(){}[]<>&|;*?!#\\'
 
@@ -347,6 +440,7 @@ function parseCommandLine(line: string): ParseResult {
   let argv: string[] = []
   let redirects: RedirectTarget[] = []
   let dynamicSegment = false
+  let segmentRedirect = false
   let lineDynamic = false
   let pendingRedirect: { append: boolean; input: boolean } | null = null
   let token = ''
@@ -372,11 +466,12 @@ function parseCommandLine(line: string): ParseResult {
     flushToken()
     if (dynamicSegment) lineDynamic = true
     if (argv.length > 0 || redirects.length > 0) {
-      segments.push({ argv, redirects, dynamic: dynamicSegment })
+      segments.push({ argv, redirects, dynamic: dynamicSegment, redirect: segmentRedirect })
     }
     argv = []
     redirects = []
     dynamicSegment = false
+    segmentRedirect = false
   }
 
   let quote: '"' | "'" | null = null
@@ -468,6 +563,7 @@ function parseCommandLine(line: string): ParseResult {
       continue
     }
     if (char === '>' || char === '<') {
+      segmentRedirect = true
       if (started && /^[0-9]+$/.test(token)) {
         token = ''
         started = false
@@ -520,7 +616,7 @@ function parseShellInput(input: Record<string, unknown>): ParseResult {
     const dynamic = result.argv.some((token) => hasDynamicMarker(token))
     return {
       ok: true,
-      line: { segments: [{ argv: result.argv, redirects: [], dynamic }], dynamic },
+      line: { segments: [{ argv: result.argv, redirects: [], dynamic, redirect: false }], dynamic },
     }
   }
   if (result.code === 'shell_metacharacter_rejected' && typeof input.command === 'string') {
@@ -878,7 +974,13 @@ export class TieredPolicy implements PolicyPort {
     let hasSecret = false
     let networkWrite = false
     for (const segment of parsed.line.segments) {
-      const result = this.classifySegment(segment, ec, 0, baseEnv)
+      // A tier0 install needs a command that cannot hide a second action.
+      const singleCommand =
+        parsed.line.segments.length === 1 &&
+        !segment.redirect &&
+        segment.redirects.length === 0 &&
+        !segment.dynamic
+      const result = this.classifySegment(segment, ec, 0, baseEnv, singleCommand)
       worst = maxClassification(worst, result.classification)
       hasSecret = hasSecret || result.hasSecret
       networkWrite = networkWrite || result.networkWrite
@@ -897,6 +999,7 @@ export class TieredPolicy implements PolicyPort {
     ec: EvalContext,
     depth: number,
     baseEnv: Record<string, string>,
+    singleCommand: boolean,
   ): SegmentResult {
     let worst = makeClassification('tier0', 'shell', 'shell_segment_noop')
     let hasSecret = false
@@ -935,7 +1038,7 @@ export class TieredPolicy implements PolicyPort {
       const verdict = this.inspectToken(programToken, false, ec)
       if (verdict !== null) worst = maxClassification(worst, verdict)
     }
-    const content = this.classifyProgram(program.name, args, env, depth, segment.argv, ec)
+    const content = this.classifyProgram(program.name, args, env, depth, segment.argv, ec, singleCommand)
     worst = maxClassification(worst, content.classification)
     hasSecret = hasSecret || content.hasSecret
     return {
@@ -952,6 +1055,7 @@ export class TieredPolicy implements PolicyPort {
     depth: number,
     argv: readonly string[],
     ec: EvalContext,
+    singleCommand: boolean,
   ): ProgramResult {
     let base =
       this.inspectArgs(args, WRITING_PROGRAMS.includes(name), ec) ??
@@ -999,7 +1103,12 @@ export class TieredPolicy implements PolicyPort {
     }
 
     if (PACKAGE_MANAGERS.includes(name) || name === 'npx' || name === 'bunx') {
-      mergeResult(this.classifyPackage(name, args, env, ec))
+      mergeResult(this.classifyPackage(name, args, ec, singleCommand))
+      return { classification: base, hasSecret, networkWrite }
+    }
+
+    if ((name === 'pip' || name === 'pip3') && findSubcommand(args, PACKAGE_VALUE_FLAGS) === 'install') {
+      mergeResult(this.classifyPackage(name, args, ec, singleCommand))
       return { classification: base, hasSecret, networkWrite }
     }
 
@@ -1074,8 +1183,8 @@ export class TieredPolicy implements PolicyPort {
   private classifyPackage(
     name: string,
     args: readonly string[],
-    env: Record<string, string>,
     ec: EvalContext,
+    singleCommand: boolean,
   ): ProgramResult {
     if (name === 'npx' || name === 'bunx') {
       return {
@@ -1084,7 +1193,7 @@ export class TieredPolicy implements PolicyPort {
         networkWrite: false,
       }
     }
-    if (!PACKAGE_MANAGERS.includes(name)) {
+    if (!PACKAGE_MANAGERS.includes(name) && name !== 'pip' && name !== 'pip3') {
       return {
         classification: makeClassification('tier2', 'package', 'package_unknown_subcommand'),
         hasSecret: false,
@@ -1108,23 +1217,27 @@ export class TieredPolicy implements PolicyPort {
 
     if (PACKAGE_INSTALL_SUBCOMMANDS.includes(subcommand)) {
       const deps = positionals.slice(1)
-      const scriptsDisabled =
-        args.some((arg) => INSTALL_SCRIPTS_DISABLED_FLAGS.includes(arg)) ||
-        INSTALL_SCRIPTS_ENV_NAMES.some((variable) => {
-          const value = env[variable]
-          return value === '1' || value?.toLowerCase() === 'true'
-        })
+      const scriptsDisabled = singleCommand && installScriptsDisabled(args, name)
       const registry = flagValue(args, ['--registry', '--registry-url', '--npm-registry'])
       const trustedRegistry =
         registry === null || DEFAULT_PACKAGE_REGISTRIES.includes(registryHost(registry))
       let tier: RiskTier = 'tier0'
       let reason = 'package_install_vetted'
-      if (deps.some(isVcsDependency)) {
+      if (!singleCommand) {
+        tier = 'tier2'
+        reason = 'package_install_compound_command'
+      } else if (deps.some(isVcsDependency)) {
         tier = 'tier2'
         reason = 'package_vcs_or_url_dependency'
+      } else if (deps.some(isLocalDependency)) {
+        tier = 'tier2'
+        reason = 'package_local_dependency'
       } else if (!scriptsDisabled) {
         tier = 'tier2'
         reason = 'package_install_scripts'
+      } else if (installUsesHiddenSource(args, name)) {
+        tier = 'tier2'
+        reason = 'package_install_hidden_source'
       } else if (!trustedRegistry) {
         tier = 'tier2'
         reason = 'package_unknown_registry'
@@ -1291,7 +1404,7 @@ export class TieredPolicy implements PolicyPort {
       networkWrite: false,
     }
     for (const segment of parsed.line.segments) {
-      const inner = this.classifySegment(segment, ec, depth + 1, env)
+      const inner = this.classifySegment(segment, ec, depth + 1, env, false)
       result = {
         classification: maxClassification(result.classification, inner.classification),
         hasSecret: result.hasSecret || inner.hasSecret,
@@ -1342,10 +1455,11 @@ export class TieredPolicy implements PolicyPort {
       }
     }
     return this.classifySegment(
-      { argv: args.slice(index), redirects: [], dynamic: false },
+      { argv: args.slice(index), redirects: [], dynamic: false, redirect: false },
       ec,
       depth + 1,
       nextEnv,
+      false,
     )
   }
 
@@ -1372,10 +1486,11 @@ export class TieredPolicy implements PolicyPort {
       }
     }
     return this.classifySegment(
-      { argv: args.slice(index), redirects: [], dynamic: false },
+      { argv: args.slice(index), redirects: [], dynamic: false, redirect: false },
       ec,
       depth + 1,
       env,
+      false,
     )
   }
 
