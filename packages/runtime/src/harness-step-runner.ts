@@ -17,7 +17,7 @@ export class HarnessStepRunner implements StepRunner {
       taskId: context.task.id,
       botId: context.task.botId,
       goal: context.todo.title,
-      workspaceDir: context.task.workspaceDir,
+      workspaceDir: context.workspaceDir ?? context.task.workspaceDir,
       model: context.task.model,
       permissionLevel: context.task.permissionLevel,
       ...(context.instructions === undefined ? {} : { instructions: context.instructions }),

@@ -230,3 +230,19 @@ The three questions above are answered by the ADRs in this file. L1 answered the
 - After vendoring, drop all upstream cloud console, enterprise, Slack, Salesforce, SST and marketing-web packages; keep the agent core, SDK, plugin API, desktop and UI packages. Full keep/drop table in `docs/VENDORING.md`.
 - Phone-home is off by default: model catalog served from the bundled snapshot; plugin update checks, desktop auto-updater, the Console provider, UI provider-icon fetch, and the project avatar all disabled; Sentry initializes only with `VITE_SENTRY_DSN`.
 - `packages/contracts` and `packages/design-tokens` are frozen for wave 1; changes go through `docs/CONTRACT-REQUESTS.md`.
+
+### Harness adaptation (HX1–HX16), 2026-11-11
+
+#### (HX1) A pending approval holds no promise, socket or thread
+- **Where it lands:** `packages/contracts/src/ports/policy.ts` (`PolicyPort.evaluate` returns an `allow`/`ask`/`block` value); `packages/contracts/src/ports/approval.ts` (`ApprovalPort` is persistence only: create/get/list/resolve/expire/escalate, none wait); `packages/runtime/src/approvals` + migration `0005`; `packages/runtime/src/runtime.ts`.
+- **Rule:** when policy returns Ask, the harness step ends with a paused outcome, the runner persists the wait and returns `waiting_approval`. The harness run and its sockets are stopped. On a decision a fresh step consumes a single-use `ScopedApprovalToken` (run, step, tool, args hash, expiry, approver, HMAC signature) and executes the approved call. Expired or mismatched tokens are rejected.
+- **Why:** a ten-hour idle bot must not depend on a process staying alive. A live promise costs memory and a socket, and loses the decision on restart.
+- **Consequences:** approvals are idempotent by `(task, idempotency_key)`; a crash between decision and execution is absorbed by the step/tool idempotency ledger; OpenCode's interactive prompts stay disabled and the vendored `execute.before` plugin hook routes every call through the policy (`docs/VENDORING.md` §9).
+
+#### (HX2) Policy is data, not prompt text
+- **Where it lands:** `packages/safety/src/permissions/risk-tiers.ts` (editable tier data) and `packages/safety/src/permissions/tiered-policy.ts` (evaluator). Every decision is appended to `policy_decisions` and emitted as `policy.decision`.
+- **Why:** a model that can talk itself past a rule is not a policy. Commands and URLs are parsed (argv, URL host/path), never string-matched, so chaining, metacharacters, symlinks, traversal, env tricks and Windows case/long-path tricks fail closed.
+
+#### (HX3) Pre-flight approvals are one bundle, not one interruption per step
+- **Where it lands:** `PolicyPort.dryRun`; the runtime's pre-flight bundle at task start (`bundle_id` in migration `0005`); one notification per bundle.
+- **Why:** the human checks in once. Asking at hour 5 is acceptable only when unavoidable; ten separate interruptions across ten hours is a product failure.

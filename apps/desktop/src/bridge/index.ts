@@ -10,6 +10,18 @@ export { HttpPairingClient, type PairingStatusView } from './pairing.js'
 export { HttpEntitlementPort, type PlanSnapshotView } from './entitlement.js'
 export { eventsToThread, eventToThreadItem, summariseToolCall, type TaskHints } from './threads.js'
 export {
+  HttpHarnessClient,
+  type ApprovalTickView,
+  type AuditRecordView,
+  type BudgetView,
+  type HarnessApprovalDecisionInput,
+  type PolicyDecisionView,
+  type TakeOverDecisionView,
+  type TakeOverLeaseView,
+  type TakeOverResultView,
+  type WhyAutoApprovedView,
+} from './harness.js'
+export {
   HttpDesktopBackend,
   createLiveDesktop,
   readInjectedServer,

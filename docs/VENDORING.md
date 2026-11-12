@@ -306,3 +306,28 @@ Reading the two failures:
   in `script/build.ts` (P9). Each is fixed and recorded.
 - `dist/`, `.turbo/` and `*.tsbuildinfo` are gitignored in the vendored tree; build
   output is never committed.
+
+## 9. Harness adaptation (HX1–HX16): no new vendored patch
+
+- **OpenCode's interactive permission UI is disabled, not removed.** The vendored
+  core is started with a permissive ruleset
+  (`packages/harness-adapter/src/core/embedded-host.ts`: `permissions: [{ action: '*',
+  resource: '*', effect: 'allow' }]`) so it never prompts. Enforcement happens in
+  the adapter's own plugin: `createPermissionPlugin` registers
+  `tool.hook('execute.before')` and throws unless H1bot's policy allows the call
+  (`packages/harness-adapter/src/permission-plugin.ts`,
+  `src/permission-gate.ts`). A throwing `execute.before` prevents the tool body
+  from running, so a deny cannot be bypassed by the model.
+- **Why no patch:** the plugin hook is a supported upstream extension point. A
+  patch would have to be re-applied on every re-vendor, and `docs/VENDORING.md`
+  §4 exists to keep that list short.
+- **Additive adapter work is not a patch:** `packages/harness-adapter/src/context`
+  (compaction and progress), the model-call audit and the approval pause live in
+  H1bot packages that import the core through `HarnessPort`; nothing under
+  `packages/opencode-core` changes for the adaptation.
+- **One caveat, stated honestly:** the core still executes a tool body when the
+  plugin allows it. Filesystem containment is enforced by H1bot's bounded
+  workspace and the per-bot sandbox, not by the vendored core. Stronger
+  isolation (containers/VMs) is a later `SandboxPort` backend; see
+  `packages/sandbox/README.md`.
+

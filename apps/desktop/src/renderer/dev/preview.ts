@@ -78,6 +78,17 @@ export function readPreview(search: string, now: number): Preview | null {
   if (value === 'workspace' || value === 'approval') return { screen: 'workspace', deps: { now } }
   // Dev-only: workspace with a fixture backend so the wired work panel shows rows.
   if (value === 'panel') return { screen: 'workspace', deps: { now, panelData: true } }
+  // Dev-only: the approvals and safety panel over a populated, empty or failing
+  // harness client, so its screenshots are real renders rather than mocks.
+  if (value === 'harness') {
+    return { screen: 'workspace', deps: { now, harnessPreview: 'rows' } }
+  }
+  if (value === 'harness-empty') {
+    return { screen: 'workspace', deps: { now, harnessPreview: 'empty' } }
+  }
+  if (value === 'harness-error') {
+    return { screen: 'workspace', deps: { now, harnessPreview: 'error' } }
+  }
 
   return null
 }

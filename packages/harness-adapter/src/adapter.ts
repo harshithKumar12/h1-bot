@@ -14,10 +14,11 @@ import path from 'node:path'
 import { createEmbeddedCoreHost } from './core/embedded-host.js'
 import { RunEventMapper, type TerminalOutcome } from './event-mapper.js'
 import { buildHarnessConfig, resolveApiKey } from './provider/config.js'
-import { ProviderRegistry, type ProviderSpec } from './provider/registry.js'
+import { ProviderRegistry, type ProviderSpec, type ResolvedProvider } from './provider/registry.js'
 import { PermissionGate } from './permission-gate.js'
 import { buildRunPrompt, buildRunTitle } from './prompt.js'
 import { redact, safeMessage } from './redact.js'
+import { redactModelExchange } from './context/model-audit.js'
 import type {
   ActiveRun,
   CoreHost,
@@ -33,6 +34,24 @@ function nextRunId(): string {
   return `run_${Date.now().toString(36)}_${runCounter}`
 }
 
+/** Host a credential lease may be presented to; undefined for a malformed URL. */
+function hostOf(baseUrl: string): string | undefined {
+  try {
+    return new URL(baseUrl).host
+  } catch {
+    return undefined
+  }
+}
+
+/** First positive integer among the vendor's token-count aliases. */
+function tokenCount(tokens: Readonly<Record<string, unknown>>, keys: readonly string[]): number {
+  for (const key of keys) {
+    const value = tokens[key]
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.trunc(value)
+  }
+  return 0
+}
+
 /**
  * HarnessPort over the vendored OpenCode core (H1).
  *
@@ -45,6 +64,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
   readonly providers: ProviderRegistry
   private readonly runs = new Map<string, ActiveRun>()
   private readonly secrets: HarnessAdapterOptions['secrets']
+  private readonly credentials: HarnessAdapterOptions['credentials']
   private readonly permission: HarnessAdapterOptions['permission']
   private readonly core: NonNullable<HarnessAdapterOptions['core']>
   private readonly toolExecutor: HarnessAdapterOptions['toolExecutor']
@@ -54,6 +74,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
 
   constructor(options: HarnessAdapterOptions) {
     this.secrets = options.secrets
+    this.credentials = options.credentials
     this.permission = options.permission
     this.providers = options.providers ?? new ProviderRegistry()
     this.providerOverrides = options.providerOverrides ?? {}
@@ -77,8 +98,13 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       overrides?.baseUrl === undefined ? undefined : { baseUrl: overrides.baseUrl },
     )
     let apiKey: string
+    let leaseId: string | undefined
+    let leaseDiagnostic: Record<string, unknown> | undefined
     try {
-      apiKey = await resolveApiKey(this.secrets, resolved)
+      const credential = await this.leaseApiKey(options, resolved)
+      apiKey = credential.apiKey
+      leaseId = credential.leaseId
+      leaseDiagnostic = credential.diagnostic
     } catch (error) {
       if (isH1BotError(error)) throw error
       throw new FatalError('The model API key could not be read', {
@@ -101,6 +127,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
     }
     const gate = new PermissionGate(this.permission, context, redactText)
     const runId = nextRunId()
+    const prompt = buildRunPrompt(options.goal, options.instructions)
     const run: ActiveRun = {
       runId,
       options,
@@ -109,12 +136,37 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       mapper: new RunEventMapper({ taskId: options.taskId, botId: options.botId }, [apiKey]),
       events: [],
       idempotent: new Map(),
+      leaseId,
+      audit: {
+        prompt,
+        model: resolved.modelRef.model,
+        response: '',
+        tokensIn: 0,
+        tokensOut: 0,
+        startedAt: Date.now(),
+        secrets: [apiKey],
+      },
       seq: 0,
       status: 'starting',
       finished: false,
       wakeups: new Set(),
     }
     this.runs.set(runId, run)
+    if (leaseDiagnostic !== undefined) {
+      run.seq += 1
+      run.events.push(
+        makeEvent(
+          {
+            taskId: options.taskId,
+            botId: options.botId,
+            type: 'diagnostic',
+            payload: leaseDiagnostic,
+          },
+          run.seq,
+          this.eventId?.(),
+        ),
+      )
+    }
 
     try {
       const host = await this.core({
@@ -128,7 +180,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       const started = await host.start({
         workspaceDir: options.workspaceDir,
         model: resolved.modelRef,
-        prompt: buildRunPrompt(options.goal, options.instructions),
+        prompt,
         title: buildRunTitle(options.goal),
       })
       run.sessionId = started.sessionId
@@ -136,6 +188,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       return { runId }
     } catch (error) {
       this.runs.delete(runId)
+      this.revokeLease(run)
       await this.closeHost(run)
       if (isH1BotError(error)) throw error
       throw new FatalError('The harness could not accept the run', {
@@ -192,6 +245,56 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
     return this.runs.get(runId)?.status
   }
 
+  /**
+   * HX16: the provider key is presented through a short-lived lease scoped to
+   * this bot, task and run. A broker that cannot issue one is not a hard stop —
+   * the key is read through `SecretsPort` and the downgrade is reported on the
+   * run's event stream.
+   */
+  private async leaseApiKey(
+    options: HarnessStartOptions,
+    resolved: ResolvedProvider,
+  ): Promise<{
+    readonly apiKey: string
+    readonly leaseId?: string
+    readonly diagnostic?: Record<string, unknown>
+  }> {
+    const broker = this.credentials
+    if (broker === undefined) return { apiKey: await resolveApiKey(this.secrets, resolved) }
+    const host = hostOf(resolved.baseUrl)
+    try {
+      const lease = await broker.lease(resolved.secretKey, {
+        botId: options.botId,
+        taskId: options.taskId,
+        tool: 'model',
+        purpose: 'model_call',
+        hosts: host === undefined ? [] : [host],
+      })
+      const apiKey = await broker.secret(lease.leaseId)
+      if (apiKey.trim() === '') throw new Error('lease_secret_empty')
+      return { apiKey: apiKey.trim(), leaseId: lease.leaseId }
+    } catch (error) {
+      const apiKey = await resolveApiKey(this.secrets, resolved)
+      return {
+        apiKey,
+        diagnostic: {
+          reason: 'credential.lease_failed',
+          provider: resolved.spec.id,
+          message: safeMessage(error),
+        },
+      }
+    }
+  }
+
+  /** Revoke the run's credential lease; idempotent and never throws. */
+  private revokeLease(run: ActiveRun): void {
+    const leaseId = run.leaseId
+    run.leaseId = undefined
+    const broker = this.credentials
+    if (leaseId === undefined || broker === undefined) return
+    void broker.revoke(leaseId).catch(() => undefined)
+  }
+
   private async executeTool(run: ActiveRun, request: ToolCallRequest): Promise<ToolCallResult> {
     const decision = await run.gate.authorize(request.call)
     if (!decision.allowed) return { ok: false, error: decision.error }
@@ -213,6 +316,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
 
   private ingest(run: ActiveRun, event: VendorEvent): void {
     if (run.finished) return
+    this.accumulate(run, event)
     const mapped = run.mapper.map(event)
     if (mapped.draft) {
       run.seq += 1
@@ -221,6 +325,63 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       this.wake(run)
     }
     if (mapped.terminal) this.finish(run, mapped.terminal)
+  }
+
+  /** HX11: keep the completed text and token counts the audit row needs. */
+  private accumulate(run: ActiveRun, event: VendorEvent): void {
+    const data = event.data ?? {}
+    if (event.type === 'session.text.ended' && typeof data.text === 'string' && data.text !== '') {
+      run.audit.response =
+        run.audit.response === '' ? data.text : `${run.audit.response}\n\n${data.text}`
+    }
+    if (event.type === 'session.step.ended') {
+      const tokens = data.tokens
+      if (tokens !== null && typeof tokens === 'object') {
+        run.audit.tokensIn += tokenCount(tokens as Record<string, unknown>, [
+          'input',
+          'inputTokens',
+          'prompt',
+          'promptTokens',
+        ])
+        run.audit.tokensOut += tokenCount(tokens as Record<string, unknown>, [
+          'output',
+          'outputTokens',
+          'completion',
+          'completionTokens',
+        ])
+      }
+    }
+  }
+
+  /**
+   * Emit the redacted `model_call` event at finish. The runtime turns it into a
+   * durable audit row; a run that produced neither text nor tokens emits none.
+   */
+  private recordModelCall(run: ActiveRun): void {
+    const audit = run.audit
+    if (audit.response === '' && audit.tokensIn === 0 && audit.tokensOut === 0) return
+    const exchange = redactModelExchange({
+      model: audit.model,
+      prompt: audit.prompt,
+      response: audit.response,
+      tokensIn: audit.tokensIn,
+      tokensOut: audit.tokensOut,
+      durationMs: Date.now() - audit.startedAt,
+      secrets: audit.secrets,
+    })
+    run.seq += 1
+    run.events.push(
+      makeEvent(
+        {
+          taskId: run.options.taskId,
+          botId: run.options.botId,
+          type: 'model_call',
+          payload: exchange.payload,
+        },
+        run.seq,
+        this.eventId?.(),
+      ),
+    )
   }
 
   private finish(run: ActiveRun, outcome: TerminalOutcome, diagnostic?: Record<string, unknown>): void {
@@ -235,8 +396,10 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
         ),
       )
     }
+    this.recordModelCall(run)
     run.status = outcome === 'succeeded' ? 'finished' : outcome === 'interrupted' ? 'stopped' : 'failed'
     run.finished = true
+    this.revokeLease(run)
     this.wake(run)
     void this.closeHost(run)
   }

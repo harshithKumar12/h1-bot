@@ -89,6 +89,13 @@
         "@h1bot/contracts": "workspace:*",
       },
     },
+    "packages/notifier": {
+      "name": "@h1bot/notifier",
+      "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+      },
+    },
     "packages/runtime": {
       "name": "@h1bot/runtime",
       "version": "0.0.0",
@@ -113,6 +120,14 @@
       "version": "0.0.0",
       "dependencies": {
         "@h1bot/contracts": "workspace:*",
+      },
+    },
+    "packages/sandbox": {
+      "name": "@h1bot/sandbox",
+      "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+        "@h1bot/safety": "workspace:*",
       },
     },
   },
@@ -177,11 +192,15 @@
 
     "@h1bot/harness-adapter": ["@h1bot/harness-adapter@workspace:packages/harness-adapter"],
 
+    "@h1bot/notifier": ["@h1bot/notifier@workspace:packages/notifier"],
+
     "@h1bot/runtime": ["@h1bot/runtime@workspace:packages/runtime"],
 
     "@h1bot/runtime-server": ["@h1bot/runtime-server@workspace:packages/runtime-server"],
 
     "@h1bot/safety": ["@h1bot/safety@workspace:packages/safety"],
+
+    "@h1bot/sandbox": ["@h1bot/sandbox@workspace:packages/sandbox"],
 
     "@h1bot/web": ["@h1bot/web@workspace:apps/web"],
 

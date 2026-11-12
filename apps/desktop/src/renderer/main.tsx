@@ -9,6 +9,7 @@ import { WindowShell } from './components/window/WindowShell'
 import { ServiceErrorPage } from './components/system/ServiceErrorPage'
 import { getNativeBridge } from './shell/native-window'
 import { createLiveDesktop, readInjectedServer } from '../bridge/live'
+import { HttpHarnessClient } from '../bridge/harness'
 
 interface StartupDiagnostics {
   readonly generatedAt: string
@@ -100,7 +101,11 @@ async function start(): Promise<void> {
   try {
     const live = await createLiveDesktop({ target })
     configureLinks(live.links)
-    root.render(<App deps={live.deps} />)
+    const deps: DesktopDeps = {
+      ...live.deps,
+      harness: new HttpHarnessClient(live.backend.client),
+    }
+    root.render(<App deps={deps} />)
   } catch (error) {
     fail(
       'The local service did not answer. It may still be starting, or it stopped. Retry in a moment.',

@@ -65,6 +65,25 @@ export {
   type ShellTier,
 } from './permissions/shell-commands.js'
 
+// Risk tiers, the autonomy ladder and the tiered policy (HX15)
+export {
+  AUTONOMY_LADDER,
+  BLOCKED_TOOL_NAMES,
+  DEFAULT_PACKAGE_REGISTRIES,
+  POLICY_CODES,
+  POLICY_FILE_PATHS,
+  PROGRAM_RULES,
+  RISK_TIER_TABLE,
+  TIER_RANK,
+  TOOL_RULES,
+  type AutonomyRule,
+  type ProgramRule,
+  type TierDefinition,
+  type ToolRule,
+} from './permissions/risk-tiers.js'
+export { TieredPolicy, type TieredPolicyOptions } from './permissions/tiered-policy.js'
+export { PolicyPermissionGate, type PolicyPermissionGateOptions } from './permissions/policy-gate.js'
+
 // Approval gate
 export {
   ApprovalGate,

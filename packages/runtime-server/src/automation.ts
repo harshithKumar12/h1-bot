@@ -9,6 +9,7 @@ import {
   type AutomationPersistence,
   type TaskTemplate,
   type TriggerDefinition,
+  type TriggerDedupeStore,
   type TriggerInput,
   type WebhookRequest,
   type WebhookResult,
@@ -91,6 +92,11 @@ export interface AutomationServiceOptions {
   readonly tickMs?: number
   /** Write-through store; when present, definitions survive a process restart. */
   readonly persistence?: AutomationPersistence
+  /**
+   * Durable trigger dedupe (HX5). With it, webhook and schedule deliveries claim
+   * a `trigger_dedupe` row before a workflow starts, so a replay is a duplicate.
+   */
+  readonly dedupeStore?: TriggerDedupeStore
 }
 
 /**
@@ -151,6 +157,7 @@ export class AutomationService {
       entitlement: options.entitlement,
       ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
       ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
+      ...(options.dedupeStore === undefined ? {} : { dedupeStore: options.dedupeStore }),
       templates: BUILTIN_TEMPLATES,
       eventSink: sink,
       clock: this.now,

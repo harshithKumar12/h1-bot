@@ -2,7 +2,11 @@ import {
   InMemoryRuntime,
   InMemorySecrets,
   SECRET_KEYS,
+  type ApprovalRequestRecord,
   type Entitlement,
+  type NotificationMessage,
+  type PolicyDecisionRecord,
+  type StandingApprovalRef,
   type Task,
 } from '@h1bot/contracts'
 import {
@@ -18,6 +22,13 @@ import {
   type ThreadItem,
 } from './types'
 import { createMockPairingClient, type PairingClient } from './pairing-client'
+import type {
+  HarnessApprovalDecisionInput,
+  HarnessAuditRecord,
+  HarnessClientPort,
+  HarnessPreviewVariant,
+  HarnessTakeOverLease,
+} from './harness'
 
 /**
  * MOCK workspace data.
@@ -48,6 +59,11 @@ export interface DesktopDepsOptions {
    * routes, so `?preview=panel` screenshots show the wired views with rows.
    */
   readonly panelData?: boolean
+  /**
+   * Dev-only: fixture harness routes and an open harness panel, so the
+   * `?preview=harness*` screenshots show the panel with real rows.
+   */
+  readonly harnessPreview?: HarnessPreviewVariant
 }
 
 const ACCOUNT: AccountRecord = {
@@ -376,7 +392,212 @@ function seedLiveSteps(): Record<string, LiveStep[]> {
   }
 }
 
-const unused = (name: string): Promise<never> => Promise.reject(new Error(`${name} is not used in preview`))
+function unusedInPreview(name: string): Promise<never> {
+  return Promise.reject(new Error(`${name} is not used in preview`))
+}
+
+const unused = unusedInPreview
+
+function previewRouteDown(): Promise<never> {
+  return Promise.reject(new Error('preview: the local harness routes are offline'))
+}
+
+function previewApprovals(taskId: string, now: number): ApprovalRequestRecord[] {
+  const base = {
+    taskId,
+    botId: 'bot_build',
+    status: 'pending' as const,
+    mandatory: false,
+    createdAt: now - 4 * MINUTE,
+    expiresAt: now + 50 * MINUTE,
+    escalationLevel: 0,
+    bundleId: 'bundle_preview',
+  }
+  return [
+    {
+      ...base,
+      id: 'req_preview_install',
+      tool: 'npm install',
+      args: { package: '@types/node', version: '22.7.5' },
+      argsHash: 'hash-preview-install',
+      tier: 'tier2',
+      riskSummary:
+        'Installing packages runs lifecycle scripts that can change files in your workspace.',
+      proposedOutcome: 'npm install --save-dev @types/node@22.7.5',
+      reason: 'Package installs run scripts from the package.',
+      idempotencyKey: 'preview-install',
+    },
+    {
+      ...base,
+      id: 'req_preview_test',
+      tool: 'npm test',
+      args: { script: 'test' },
+      argsHash: 'hash-preview-test',
+      tier: 'tier1',
+      riskSummary: 'The test script runs code from the project.',
+      proposedOutcome: 'npm test',
+      reason: 'A local command reports its result.',
+      idempotencyKey: 'preview-test',
+    },
+  ]
+}
+
+function previewInboxMessage(now: number): NotificationMessage {
+  return {
+    id: 'msg_preview_install',
+    kind: 'approval.request',
+    taskId: 'task_preview',
+    botId: 'bot_build',
+    title: 'Approval requested: npm install',
+    body: 'The bot wants to install a package.',
+    requestId: 'req_preview_install',
+    actions: [{ id: 'approve', label: 'Approve' }],
+    createdAt: now - 4 * MINUTE,
+  }
+}
+
+function previewStanding(now: number): StandingApprovalRef {
+  return {
+    id: 'standing_preview_install',
+    tool: 'npm install',
+    argsHash: 'hash-preview-install',
+    tier: 'tier2',
+    expiresAt: now + 2 * HOUR,
+    uses: 1,
+    maxUses: 3,
+  }
+}
+
+function previewDecisions(taskId: string, now: number): PolicyDecisionRecord[] {
+  return [
+    {
+      at: now - 6 * MINUTE,
+      botId: 'bot_build',
+      taskId,
+      tool: 'workspace.read',
+      argsHash: 'hash-preview-read',
+      tier: 'tier0',
+      decision: 'allow',
+      reason: 'Reads inside the workspace never ask.',
+      autoApproved: true,
+    },
+    {
+      at: now - 3 * MINUTE,
+      botId: 'bot_build',
+      taskId,
+      tool: 'npm install',
+      argsHash: 'hash-preview-install',
+      tier: 'tier2',
+      decision: 'ask',
+      reason: 'Package installs run scripts from the package.',
+      autoApproved: false,
+    },
+  ]
+}
+
+function previewAudit(taskId: string, now: number): HarnessAuditRecord[] {
+  return [
+    {
+      id: 'audit_preview_read',
+      taskId,
+      at: now - 6 * MINUTE,
+      kind: 'policy.decision',
+      tool: 'workspace.read',
+      tier: 'tier0',
+      decision: 'allow',
+      reason: 'Reads inside the workspace never ask.',
+    },
+    {
+      id: 'audit_preview_install',
+      taskId,
+      at: now - 3 * MINUTE,
+      kind: 'approval.requested',
+      tool: 'npm install',
+      tier: 'tier2',
+      decision: 'ask',
+      requestId: 'req_preview_install',
+    },
+  ]
+}
+
+/**
+ * Dev-only harness routes for `?preview=harness*`. Every value is read back by
+ * the panel exactly like a live route; nothing here is imported by a normal
+ * launch, which boots `src/bridge/live.ts` instead.
+ */
+function harnessPreviewClient(
+  preview: HarnessPreviewVariant,
+  taskId: string,
+  now: number,
+  accountName: string,
+): HarnessClientPort {
+  if (preview === 'error') {
+    return {
+      listApprovals: previewRouteDown,
+      decide: previewRouteDown,
+      tick: previewRouteDown,
+      listInbox: previewRouteDown,
+      autonomy: previewRouteDown,
+      setAutonomy: previewRouteDown,
+      standingApprovals: previewRouteDown,
+      revokeStanding: previewRouteDown,
+      budget: previewRouteDown,
+      beginTakeOver: previewRouteDown,
+      endTakeOver: previewRouteDown,
+      takeOver: previewRouteDown,
+      whyAutoApproved: previewRouteDown,
+    }
+  }
+
+  const empty = preview === 'empty'
+  const approvals = empty ? [] : previewApprovals(taskId, now)
+  let lease: HarnessTakeOverLease | null = null
+
+  return {
+    listApprovals: async () => approvals,
+    decide: async (input: HarnessApprovalDecisionInput) => {
+      const found = approvals.find((row) => row.id === input.requestId)
+      if (found === undefined) return previewRouteDown()
+      return { ...found, status: input.outcome, decidedBy: input.decidedBy, decidedAt: now }
+    },
+    tick: async () => ({
+      notified: [],
+      reminders: empty ? [] : approvals.slice(0, 1),
+      escalations: [],
+      expired: [],
+    }),
+    listInbox: async () => (empty ? [] : [previewInboxMessage(now)]),
+    autonomy: async (botId) => ({ botId, autonomy: 'act_within_limits' }),
+    setAutonomy: async (botId, autonomy) => ({ botId, autonomy }),
+    standingApprovals: async () => (empty ? [] : [previewStanding(now)]),
+    revokeStanding: async (botId, approvalId) => ({ botId, approvalId, revoked: true }),
+    budget: async () => ({
+      usage: { tokens: 42_000, costUsd: 0.42, wallClockMs: 15 * MINUTE, toolCalls: 7 },
+      limits: { maxTokens: 100_000, maxCostUsd: 2, maxWallClockMs: HOUR, maxToolCalls: 20 },
+    }),
+    beginTakeOver: async (input) => {
+      lease = {
+        taskId: input.taskId,
+        holder: accountName,
+        acquiredAt: now,
+        expiresAt: now + HOUR,
+      }
+      return {
+        decision: { granted: true, lease },
+        task: { id: input.taskId, state: 'paused' },
+      }
+    },
+    endTakeOver: async (input) => {
+      lease = null
+      return { taskId: input.taskId, released: true }
+    },
+    takeOver: async () => lease,
+    whyAutoApproved: async () =>
+      empty
+        ? { decisions: [], audit: [] }
+        : { decisions: previewDecisions(taskId, now), audit: previewAudit(taskId, now) },
+  }
+}
 
 /**
  * Dev-only panel fixture used by `?preview=panel` screenshots: the same shapes
@@ -500,6 +721,12 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
     pairing: options.pairing ?? createMockPairingClient(),
     now: options.now === undefined ? () => Date.now() : () => now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
+    ...(options.harnessPreview === undefined
+      ? {}
+      : {
+          harness: harnessPreviewClient(options.harnessPreview, tasks.build.id, now, ACCOUNT.name),
+          harnessPreview: options.harnessPreview,
+        }),
   }
 
   // Preview-only: a fixture backend so the wired work panel can be screenshotted.

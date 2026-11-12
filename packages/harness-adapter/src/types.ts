@@ -1,5 +1,6 @@
 import type {
   EventEnvelope,
+  CredentialBroker,
   HarnessStartOptions,
   ModelRef,
   PermissionContext,
@@ -78,6 +79,12 @@ export interface ProviderRuntimeOverrides {
 export interface HarnessAdapterOptions {
   readonly secrets: SecretsPort
   readonly permission: PermissionPort
+  /**
+   * Credential broker (HX16). When present, the provider key is leased for the
+   * life of one run and revoked when the run finishes, fails or is stopped. A
+   * lease that cannot be issued falls back to `secrets`.
+   */
+  readonly credentials?: CredentialBroker
   /** Defaults to the built-in registry (DeepSeek V4.1 Flash). */
   readonly providers?: ProviderRegistry
   readonly providerOverrides?: Readonly<Record<string, ProviderRuntimeOverrides>>
@@ -91,6 +98,19 @@ export interface HarnessAdapterOptions {
   readonly eventId?: () => string
 }
 
+/** Accumulates one run's model exchange for the HX11 audit row. */
+export interface ModelCallAccumulator {
+  readonly prompt: string
+  readonly model: string
+  /** Concatenated completed assistant text, joined by blank lines. */
+  response: string
+  tokensIn: number
+  tokensOut: number
+  readonly startedAt: number
+  /** Values the audit builder must redact; never persisted. */
+  readonly secrets: readonly string[]
+}
+
 /** Internal run bookkeeping. */
 export interface ActiveRun {
   readonly runId: string
@@ -100,6 +120,10 @@ export interface ActiveRun {
   readonly mapper: RunEventMapper
   readonly events: EventEnvelope[]
   readonly idempotent: Map<string, ToolCallResult>
+  /** Accumulated for the `model_call` audit row emitted at finish (HX11). */
+  readonly audit: ModelCallAccumulator
+  /** Credential lease held for this run; revoked at finish (HX16). */
+  leaseId?: string
   seq: number
   status: 'starting' | 'running' | 'stopped' | 'finished' | 'failed'
   finished: boolean

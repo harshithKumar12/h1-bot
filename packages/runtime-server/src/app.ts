@@ -2,8 +2,9 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import type { HarnessPort, PermissionPort, SecretsPort } from '@h1bot/contracts'
+import type { HarnessPort, PermissionPort, PolicyPort, SecretsPort } from '@h1bot/contracts'
 import { DurableRuntime, type RecoveryReport } from '@h1bot/runtime'
+import { SqliteTriggerDedupeStore } from '@h1bot/automation'
 import {
   ProviderRegistry,
   createHarnessAdapter,
@@ -11,13 +12,21 @@ import {
 } from '@h1bot/harness-adapter'
 import {
   LocalApiGuard,
-  PermissionEngine,
+  PolicyPermissionGate,
   Redactor,
+  TieredPolicy,
   createLaunchToken,
   createOsSecrets,
   type OsSecretStore,
 } from '@h1bot/safety'
+import {
+  CredentialBroker,
+  FileSandbox,
+  InMemoryLeaseStore,
+  SqliteSandboxStore,
+} from '../../sandbox/src/index.js'
 import { ApprovalBroker } from './approvals.js'
+import { wireHarness, type HarnessBridge } from './bridge.js'
 import { AutomationService } from './automation.js'
 import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
@@ -62,6 +71,8 @@ export interface StartLocalServerOptions {
   readonly env?: Record<string, string | undefined>
   readonly secrets?: SecretsPort
   readonly permission?: PermissionPort
+  /** Inject the tiered policy (tests); defaults to `TieredPolicy`. */
+  readonly policy?: PolicyPort
   readonly harness?: HarnessPort
   /** Extra providers for the default harness, e.g. one built from `.env`. */
   readonly providers?: readonly ProviderSpec[]
@@ -89,6 +100,7 @@ export interface LocalServerHandle {
   readonly guard: LocalApiGuard
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
+  readonly harness: HarnessBridge
   readonly automation: AutomationService
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
@@ -162,11 +174,16 @@ export async function startLocalServer(
 
   let runtime = options.runtime
   let ownsRuntime = false
+  // The permission gate is built before the runtime exists (the runtime needs a
+  // harness, the harness needs the gate) and reads through this ref afterwards.
+  let runtimeRef: DurableRuntime | undefined = options.runtime
   let secrets: SecretsPort | null = options.secrets ?? null
   let devSecrets: DevEnvSecrets | null = null
   const approvals = new ApprovalBroker({ now })
   let server: Server | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
+  let approvalTick: ReturnType<typeof setInterval> | null = null
+  let approvalTicking = false
   let automation: AutomationService | null = null
   let settings: SettingsStore | null = null
   let closed = false
@@ -194,14 +211,32 @@ export async function startLocalServer(
     } else {
       await registerStoredSecrets(secrets, redactor)
     }
+    const policy = options.policy ?? new TieredPolicy({ now })
+    // F1/F4: one policy for the durable runner and the in-core tool gate, so
+    // the two can never disagree about the same call. An Ask never waits here;
+    // asks are collected once at task start (HX4).
     const permission =
       options.permission ??
-      new PermissionEngine({ gate: approvals.gate, now, redactor })
+      new PolicyPermissionGate({
+        policy,
+        autonomyFor: (botId) => runtimeRef?.getAutonomy(botId) ?? 'act_within_limits',
+        standingApprovalsFor: (botId) => runtimeRef?.listStandingApprovals(botId) ?? [],
+      })
+    // HX16: the provider key is leased per run and revoked when the run ends.
+    // Leases live in memory on purpose: a lease must never outlive the process
+    // that issued it, and every run revokes its own on finish/failure/stop.
+    const credentials = new CredentialBroker({
+      secrets,
+      store: new InMemoryLeaseStore(),
+      now,
+      redactor,
+    })
     const harness =
       options.harness ??
       createHarnessAdapter({
         secrets,
         permission,
+        credentials,
         redact: (text: string) => redactor.redactText(text),
         ...(options.providers === undefined
           ? {}
@@ -213,6 +248,7 @@ export async function startLocalServer(
         dbPath: config.dbPath,
         harness,
         permission,
+        policy,
         secrets,
         ...(config.workspaceRoot === undefined ? {} : { workspaceRoot: config.workspaceRoot }),
         snapshotDir: config.snapshotDir,
@@ -224,13 +260,23 @@ export async function startLocalServer(
       ownsRuntime = true
     }
     const activeRuntime = runtime
+    runtimeRef = activeRuntime
     approvals.attach(activeRuntime)
+    // HX6: every step runs in the bot's sandbox folder. The durable store needs
+    // the runtime's own database, so the sandbox is attached right after open.
+    const sandbox = new FileSandbox({ store: new SqliteSandboxStore(activeRuntime.database), now })
+    activeRuntime.attachSandbox(sandbox, config.workspaceRoot)
 
     const recovery = await activeRuntime.recoverInterrupted()
     for (const taskId of recovery.reclaimed) {
       // Reclaimed work is re-leased when it runs; nothing else to do here.
       logger(`recovered stale task ${taskId}`)
     }
+
+    // WP-H: approvals, budgets, take-over and sandbox all read through to the
+    // runtime's own SQLite file, so a restart loses nothing and no handler
+    // holds a promise, socket or thread open.
+    const harnessBridge = wireHarness({ runtime: activeRuntime, sandbox, policy, now })
 
     const workspaceStore = new BotWorkspaceStore(
       join(config.dataDir, 'bot-workspaces.json'),
@@ -271,6 +317,8 @@ export async function startLocalServer(
       logger,
       tickMs: config.automationTickMs,
       persistence: automationStore,
+      // HX5: a replayed webhook or schedule is a duplicate, even after restart.
+      dedupeStore: new SqliteTriggerDedupeStore(activeRuntime.database.raw),
     })
     automation = automationService
 
@@ -300,6 +348,7 @@ export async function startLocalServer(
       entitlement,
       hub,
       approvals,
+      harness: harnessBridge,
       automation,
       workspaceStore,
       pairing,
@@ -344,6 +393,23 @@ export async function startLocalServer(
     // entitlement gate and creates its work through the durable runner.
     automation.start()
 
+    // HX3/HX4: notify a new ask, then remind and escalate on later ticks. A
+    // plain interval is the whole scheduler — the state is durable rows, so a
+    // restart simply resumes ticking.
+    approvalTick = setInterval(() => {
+      if (approvalTicking) return
+      approvalTicking = true
+      void harnessBridge.approvals
+        .tick()
+        .catch((error: unknown) => {
+          logger(`approval tick failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        .finally(() => {
+          approvalTicking = false
+        })
+    }, config.approvalTickMs)
+    if (typeof approvalTick.unref === 'function') approvalTick.unref()
+
     if (options.autoResume ?? config.autoResume) {
       for (const taskId of recovery.resumable) {
         void activeRuntime.runTask(taskId).catch((error: unknown) => {
@@ -356,8 +422,10 @@ export async function startLocalServer(
       if (closed) return
       closed = true
       if (heartbeat !== null) clearInterval(heartbeat)
+      if (approvalTick !== null) clearInterval(approvalTick)
       automationService.close()
       approvals.close()
+      await harnessBridge.close()
       hub.close()
       await new Promise<void>((resolve) => {
         if (server === null) return resolve()
@@ -386,6 +454,7 @@ export async function startLocalServer(
       guard,
       hub,
       approvals,
+      harness: harnessBridge,
       automation,
       recovery,
       descriptorPath,
@@ -394,6 +463,7 @@ export async function startLocalServer(
     }
   } catch (error) {
     if (heartbeat !== null) clearInterval(heartbeat)
+    if (approvalTick !== null) clearInterval(approvalTick)
     automation?.close()
     approvals.close()
     if (server !== null) {
