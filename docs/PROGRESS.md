@@ -1465,3 +1465,97 @@ PR #26 absorbs it and stays unmerged.
   test/harness-acceptance.test.ts` exit 0, 14 pass / 0 fail / 260 expect() calls in 9.98 s.
 - Still not claimed: notification delivery is at-most-once with no retry/backoff beyond `tick`;
   phone approval is design-only; HX6 has no containers or VMs.
+
+### Merge round: PR #24, #25, #26 (2026-11-12)
+
+Clean clone `D:\h1bot-merge-w7`; merge commits only; `main` pushed after each PR; no force-push to
+`main`. Start: `main == origin/main == bcf8675`. End: `main == origin/main == 3700722`.
+
+- `#24` merged as `fb315ce` (no rebase required).
+- `#25` was docs-only: rebased `71f9fef` -> `da52402`, gates green, merged as `738818d`.
+- `#26` rebased onto `738818d`; two conflicts, both resolved by keeping both sides: in
+  `apps/desktop/src/renderer/data/mock-workspace.ts` (`unusedInPreview` stays and a module-level
+  `const unused = unusedInPreview` feeds the fixture) and in `docs/PROGRESS.md` (the #25 section and
+  the harness-adaptation sections both stay). Safety patch `6a74a5a` on top, merged as `3700722`.
+
+**#26 review checks**
+
+- Contracts are additive only: 24 files, 79 new exports, no renames and no collisions.
+- Migrations `0005`-`0009` are each used exactly once.
+- No test was deleted; no `.skip`/`.only` was added; the four modified tests each gained assertions
+  rather than losing them.
+- Install enforcement before the patch was an allow-list plus an environment variable; the
+  environment path was the gap the patch closes (below).
+- Signing key: `DurableRuntime.resolveApprovalKey` generates `randomBytes(32).toString('hex')` and
+  stores it in the runtime SQLite `settings` row `h1bot.approval.signing_key`; it survives a restart
+  (the restart scenario in `packages/runtime-server/test/harness-acceptance.test.ts`). It is **not**
+  the OS credential store.
+
+**Patch `6a74a5a`** (only `packages/safety/src/permissions/tiered-policy.ts` and its tests)
+
+- Dropped `INSTALL_SCRIPTS_ENV_NAMES` and the flag allow-list; the environment can no longer prove
+  anything. npm/pnpm/yarn/bun need `--ignore-scripts`; pip/pip3 need `--only-binary=:all:`.
+- Tokens after `--` cannot re-enable scripts; `--ignore-scripts=false`, `--no-ignore-scripts`, an
+  uppercase flag or a repeated flag with another value all fall back to Ask.
+- Tier0 also requires one fully parsed command: no second segment, no redirect (including `2>&1`),
+  no dynamic segment.
+- Ask when a dependency is a git/URL/local path, when the registry is not the default, or when the
+  install reads a config file, requirements list or index (`--userconfig`, `-r`, `-e`, `-i`,
+  `--extra-index-url`, ...). Unknown package tool or unparseable command -> Ask; pip is only routed
+  for `install`.
+- 37 new tests in `packages/safety/test/risk-tiers.test.ts` (`describe('package install scripts')`)
+  cover each rule and the bypasses: flag before/after a chained command, pipe, redirect, `2>&1`,
+  substitution, negated/repeated flag, env `npm_config_ignore_scripts=true|1`, assignment prefix,
+  `env` wrapper, quoting/escape tricks, uppercase program name, git/URL/Windows path/local
+  dependency, unknown registry, pip variants and an unknown tool.
+
+**#26 conditions**
+
+- Condition 1 PASS: against a live runtime the key is present in `settings` (`key_len=64`) and
+  absent from the diagnostics export, report and events; export top-level keys are
+  `report,bots,tasks,events,secretNames` and no `settings` table is included.
+- Condition 2 PASS: no flag -> ask/tier2; `--ignore-scripts` -> allow/tier0; env `true` and env `1`
+  -> ask/tier2; chained -> ask/tier2; negated -> ask/tier2; `pip --only-binary=:all:` -> allow/tier0;
+  local dependency -> ask/tier3.
+
+**Gates**
+
+- `harness-adapt` at `6a74a5a`: `bun run check` exit 0 in 229.9 s; `bun run build` exit 0 in 40.3 s;
+  GitHub `checks` pass in 2m20s. The `macOS universal .dmg` job still fails about 1 s after trigger;
+  that is the known environmental job and is not the gate.
+- `main` at `3700722`: `bun run check` exit 0 in 203.3 s; `bun run typecheck` exit 0 in 57.1 s;
+  `bun run test` exit 0 in 206.6 s; `bun run build` exit 0 in 54.6 s.
+- `bun run smoke:real` on `main` at `3700722`: **FAIL**, exit 1, 180.7 s,
+  `smoke failed: waiting_approval timed out (task state: failed, approvals: 0)`.
+
+**Smoke failure (open, two independent #26 regressions, both reproduced)**
+
+1. `startLocalServer` attaches `FileSandbox` at `config.workspaceRoot` and
+   `runtime.sandboxWorkspaceFor` runs every step there. `BoundedWorkspace` requires that root to
+   exist: with a missing root the first `mkdir` throws `SafetyError path_not_found`,
+   `FileSandbox.create` wraps it as `sandbox_unavailable` ("The sandbox folder could not be
+   created."), and the task fails before any approval is created. The smoke creates `data/` and
+   `workspace/` but not `H1BOT_WORKSPACE_ROOT` (`<root>/workspaces`); no boot step creates it, and
+   `BotWorkspaceStore` only creates the default root for a bot that did not name a folder.
+2. With the root pre-created the task reaches `done` in 46.4 s with `approvals: 0`: the step goes
+   through `PolicyPermissionGate` under the default autonomy `act_within_limits`, so `mkdir
+   smoke-dir` is auto-approved (`preflight.planned: asks 0`, no `policy_decisions` or
+   `approval_requests` rows). Before #26 the server used `PermissionEngine` with
+   `ApprovalBroker.gate`, which asked for that call. `report.md` also lands in the sandbox folder
+   (`workspaces/bot-<botId>`), not the bot's requested `workspaceDir`, so that check would miss it
+   either way.
+   Both were confirmed with a temporary untracked one-line `mkdirSync` in `scripts/smoke/real.ts`
+   plus a kept temp database, then reverted; the tree is clean.
+
+**Secret scan**: `git ls-files | grep -Ei '\.env|\.sqlite|\.db$|\.pem|secret'` returns 16 matches,
+all `.env.example`, secrets modules or fixtures (`qa/q3-secret-leak.test.ts`,
+`packages/safety/src/secrets/*`). No real `.env`, database, `.pem` or key file is tracked.
+
+**Release blockers**
+
+- The approval signing key lives in the runtime SQLite file; move it to `SecretsPort`/the OS
+  credential store before release.
+- The policy only proves a scripts-disabled flag the caller supplied. Having the harness add
+  `--ignore-scripts`/`--only-binary=:all:` itself is still a follow-up, not part of #26.
+- `smoke:real` is red on `main` for the two reasons above (missing sandbox root; the approval
+  behavior change under `act_within_limits`).
