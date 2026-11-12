@@ -25,7 +25,17 @@ export class BotWorkspaceStore {
     return this.values[botId] ?? null
   }
 
+  /**
+   * Records an explicitly chosen folder. An empty value clears the mapping, so
+   * `get(botId)` answers whether the bot has a folder of its own; the lazy
+   * default under `defaultRoot` is never recorded.
+   */
   set(botId: string, workspaceDir: string | null | undefined): string {
+    if (workspaceDir === undefined || workspaceDir === null || workspaceDir.trim() === '') {
+      delete this.values[botId]
+      this.write()
+      return this.resolveFor(botId, null)
+    }
     const resolved = this.resolveFor(botId, workspaceDir)
     this.values[botId] = resolved
     this.write()

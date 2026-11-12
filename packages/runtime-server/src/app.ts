@@ -12,7 +12,6 @@ import {
 } from '@h1bot/harness-adapter'
 import {
   LocalApiGuard,
-  PolicyPermissionGate,
   Redactor,
   TieredPolicy,
   createLaunchToken,
@@ -40,6 +39,7 @@ import {
 import { EntitlementService } from './entitlement.js'
 import { RuntimeEventHub } from './event-hub.js'
 import { InstanceLock } from './instance-lock.js'
+import { PolicyApprovalPermission } from './policy-permission.js'
 import { createRequestHandler, type LocalServerOptions } from './server.js'
 import { BotWorkspaceStore } from './workspace-store.js'
 
@@ -213,12 +213,15 @@ export async function startLocalServer(
     }
     const policy = options.policy ?? new TieredPolicy({ now })
     // F1/F4: one policy for the durable runner and the in-core tool gate, so
-    // the two can never disagree about the same call. An Ask never waits here;
-    // asks are collected once at task start (HX4).
+    // the two can never disagree about the same call. A tool the vendored
+    // harness runs inside its own agent loop never reaches the durable
+    // approval path, so an Ask becomes a real human approval through the
+    // broker instead of failing closed (P4).
     const permission =
       options.permission ??
-      new PolicyPermissionGate({
+      new PolicyApprovalPermission({
         policy,
+        approvals,
         autonomyFor: (botId) => runtimeRef?.getAutonomy(botId) ?? 'act_within_limits',
         standingApprovalsFor: (botId) => runtimeRef?.listStandingApprovals(botId) ?? [],
       })
@@ -262,10 +265,31 @@ export async function startLocalServer(
     const activeRuntime = runtime
     runtimeRef = activeRuntime
     approvals.attach(activeRuntime)
+    // The bounded workspace proves its root by real path before the first tool
+    // runs, so the root must exist before any task starts.
+    try {
+      mkdirSync(config.workspaceRoot, { recursive: true, mode: 0o700 })
+    } catch (error) {
+      throw new Error(
+        `The workspace root could not be created: ${config.workspaceRoot} (${
+          error instanceof Error ? error.message : String(error)
+        })`,
+        { cause: error },
+      )
+    }
+    const workspaceStore = new BotWorkspaceStore(
+      join(config.dataDir, 'bot-workspaces.json'),
+      config.workspaceRoot,
+    )
     // HX6: every step runs in the bot's sandbox folder. The durable store needs
     // the runtime's own database, so the sandbox is attached right after open.
+    // A bot that has a folder of its own keeps it; the sandbox is the fallback.
     const sandbox = new FileSandbox({ store: new SqliteSandboxStore(activeRuntime.database), now })
-    activeRuntime.attachSandbox(sandbox, config.workspaceRoot)
+    activeRuntime.attachSandbox(
+      sandbox,
+      config.workspaceRoot,
+      (botId) => workspaceStore.get(botId) !== null,
+    )
 
     const recovery = await activeRuntime.recoverInterrupted()
     for (const taskId of recovery.reclaimed) {
@@ -278,10 +302,6 @@ export async function startLocalServer(
     // holds a promise, socket or thread open.
     const harnessBridge = wireHarness({ runtime: activeRuntime, sandbox, policy, now })
 
-    const workspaceStore = new BotWorkspaceStore(
-      join(config.dataDir, 'bot-workspaces.json'),
-      config.workspaceRoot,
-    )
     const settingsStore = new SettingsStore(config.dbPath)
     settings = settingsStore
     const entitlement = new EntitlementService({
