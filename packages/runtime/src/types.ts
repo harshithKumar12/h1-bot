@@ -279,8 +279,10 @@ export interface RuntimeOptions {
   readonly defaultPermission?: PermissionLevel
   readonly defaultModel?: ModelRef
   /**
-   * HMAC key for scoped approval tokens. When absent, the runtime generates a
-   * per-install key once and keeps it in `settings` (never a bundled secret).
+   * HMAC key for scoped approval tokens. Normally absent: the runtime generates
+   * one per install and keeps it in the OS credential store through
+   * `SecretsPort` (never in SQLite). Tests inject a fixed key; with no
+   * `SecretsPort` the key is generated per process and held in memory only.
    */
   readonly approvalKey?: string
   /** Reminder/escalation/expiry policy for approvals (HX4). */

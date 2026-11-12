@@ -163,6 +163,15 @@ export {
   type ShellRunResult,
 } from './execution/shell-runner.js'
 export {
+  describeInstallSafety,
+  hardenPackageInstall,
+  type InstallHardened,
+  type InstallRejectReason,
+  type InstallRejected,
+  type InstallSafety,
+  type InstallUnchanged,
+} from './execution/install-safety.js'
+export {
   SafeExecutor,
   type ExecuteOptions,
   type SafeExecutorOptions,

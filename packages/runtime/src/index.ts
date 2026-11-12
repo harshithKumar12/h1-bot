@@ -5,7 +5,7 @@
  * lease/recovery, revert), migrations, the workspace snapshotter and the types
  * S7/UI consume.
  */
-export { DurableRuntime } from './runtime.js'
+export { DurableRuntime, isInternalSecretName } from './runtime.js'
 export { DurableApprovalStore, approvalDatabase } from './approvals/store.js'
 export type {
   ApprovalDatabase,

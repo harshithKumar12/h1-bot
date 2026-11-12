@@ -227,8 +227,23 @@ interface ApprovalHint {
   readonly mandatory: boolean
 }
 
-/** Sentinel: the run is parked on a human decision, nothing is in memory. */
-const APPROVAL_KEY_SETTING = 'h1bot.approval.signing_key'
+/**
+ * Where the per-install token signing key lives now: the OS credential store,
+ * reached through `SecretsPort`. It is never written to SQLite, a file, an
+ * event or an export.
+ */
+const APPROVAL_KEY_SECRET = 'approval.signingKey'
+/** The pre-move location. Read once, migrated, then deleted (L11). */
+const LEGACY_APPROVAL_KEY_SETTING = 'h1bot.approval.signing_key'
+
+/**
+ * Credential-store entries the runtime owns for itself: real secrets, so they are
+ * redacted and never exported, but not the user's keys to list or delete.
+ */
+export function isInternalSecretName(name: string): boolean {
+  return name === APPROVAL_KEY_SECRET
+}
+
 /** Per-bot autonomy ladder, stored in `settings` so it survives a restart. */
 const AUTONOMY_SETTING_PREFIX = 'h1bot.autonomy:'
 
@@ -280,6 +295,19 @@ function asH1BotError(error: unknown): H1BotError {
   return new FatalError(message, { code: 'unexpected', cause: error })
 }
 
+/** A usable HMAC key, or a typed refusal that never echoes the value. */
+function assertApprovalKey(key: string): string {
+  if (typeof key !== 'string' || key.trim() === '') {
+    throw new FatalError('An approval signing key is required', { code: 'approval_key_missing' })
+  }
+  if (key.length < 16) {
+    throw new FatalError('The approval signing key is too short (16 characters minimum)', {
+      code: 'approval_key_too_short',
+    })
+  }
+  return key
+}
+
 function readApprovalHint(error: NeedsApprovalError): ApprovalHint {
   const raw =
     error.details !== null && typeof error.details === 'object'
@@ -322,9 +350,20 @@ export class DurableRuntime implements RuntimePort {
   private readonly permission?: PermissionPort
   private readonly policy?: PolicyPort
   private readonly stepRunner: StepRunner
-  private readonly approvals: DurableApprovalStore
-  private readonly approvalService: ApprovalService
-  private readonly approvalKey: string
+  private readonly approvalDb: ApprovalDatabase
+  private readonly approvalTokenTtlMs?: number
+  private readonly approvalRequestTtlMs?: number
+  private readonly approvalSweeps?: RuntimeOptions['approvalPolicy']
+  private readonly explicitApprovalKey?: string
+  /** Assigned by `start()`, once the key from the credential store is known. */
+  private approvals!: DurableApprovalStore
+  private approvalService!: ApprovalService
+  /**
+   * HMAC key for scoped tokens. Resolved by `resolveApprovalKey` before the
+   * store exists and held in memory only: the durable copy is the OS credential
+   * store entry `approval.signingKey` (L11).
+   */
+  private approvalKey = ''
   private readonly auditLog: SqliteAuditLog
   private readonly budget: DurableBudgetStore
   private readonly takeOver: TakeOverController
@@ -401,31 +440,18 @@ export class DurableRuntime implements RuntimePort {
     this.stepRunner = options.stepRunner ?? (this.harness ? new HarnessStepRunner(this.harness) : missingStepRunner())
 
     // Durable approvals (HX1): persistence only, no waiting. The store joins the
-    // runtime's own transactions so a pause is one atomic write.
-    const approvalDb: ApprovalDatabase = {
+    // runtime's own transactions so a pause is one atomic write. The signing key
+    // comes from the OS credential store, so it is resolved in `open()`, not here.
+    this.approvalDb = {
       run: (sql, params) => this.db.run(sql, params),
       get: <T>(sql: string, params?: readonly ApprovalSqlValue[]) => this.db.get<T>(sql, params),
       all: <T>(sql: string, params?: readonly ApprovalSqlValue[]) => this.db.all<T>(sql, params),
       tx: <T>(fn: () => T) => this.tx(fn),
     }
-    this.approvalKey = this.resolveApprovalKey(options.approvalKey)
-    this.approvals = new DurableApprovalStore({
-      db: approvalDb,
-      signingKey: this.approvalKey,
-      now: this.now,
-      ...(options.approvalPolicy?.tokenTtlMs === undefined
-        ? {}
-        : { tokenTtlMs: options.approvalPolicy.tokenTtlMs }),
-    })
-    this.approvalService = new ApprovalService({
-      store: this.approvals,
-      db: approvalDb,
-      now: this.now,
-      ...(options.approvalPolicy?.requestTtlMs === undefined
-        ? {}
-        : { requestTtlMs: options.approvalPolicy.requestTtlMs }),
-      ...(options.approvalPolicy === undefined ? {} : { sweeps: options.approvalPolicy }),
-    })
+    this.approvalTokenTtlMs = options.approvalPolicy?.tokenTtlMs
+    this.approvalRequestTtlMs = options.approvalPolicy?.requestTtlMs
+    this.approvalSweeps = options.approvalPolicy
+    this.explicitApprovalKey = options.approvalKey
 
     // Structured audit (HX11), durable budgets (HX12) and the take-over lease.
     this.auditLog = new SqliteAuditLog(this.db, { now: this.now })
@@ -463,36 +489,131 @@ export class DurableRuntime implements RuntimePort {
   }
 
   /**
-   * The token signing key is per install. Callers may inject one (tests do);
-   * otherwise it is generated once and kept in `settings`, never bundled.
+   * The token signing key is per install (L11).
+   *
+   * Resolution order: an explicit key (tests), a key left in `settings` by an
+   * earlier build, then the OS credential store via `SecretsPort` under
+   * `approval.signingKey`, then one generated for this process and held in
+   * memory. The key is never written to SQLite, a file, an event or an export.
+   *
+   * The legacy row is migrated into the store once and then deleted, so tokens
+   * signed before the upgrade still verify after it. When no store can accept the
+   * key (read-only source, locked keychain) the row is left in place: it is the
+   * only durable copy, and deleting it would rotate the key on every restart.
    */
-  private resolveApprovalKey(explicit?: string): string {
-    if (explicit !== undefined) {
-      if (explicit.length < 16) {
-        throw new FatalError('The approval signing key is too short (16 characters minimum)', {
-          code: 'approval_key_too_short',
-        })
-      }
-      return explicit
+  private async resolveApprovalKey(explicit?: string): Promise<string> {
+    if (explicit !== undefined) return assertApprovalKey(explicit)
+    const legacy = this.readLegacyApprovalKey()
+
+    // 1. A key left on disk by an earlier build wins, and moves into the store so
+    //    tokens minted before the upgrade keep verifying after it.
+    if (legacy !== null && legacy.length >= 16) {
+      this.redactor.registerSecret(APPROVAL_KEY_SECRET, legacy)
+      if (await this.storeApprovalKey(legacy)) this.deleteLegacyApprovalKey(legacy)
+      return assertApprovalKey(legacy)
     }
-    const row = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
-      APPROVAL_KEY_SETTING,
-    ])
-    if (row && row.value.length >= 16) return row.value
+
+    // 2. The OS credential store. A read-only or locked store yields no key.
+    const stored = await this.readStoredApprovalKey()
+    if (stored !== null) {
+      this.redactor.registerSecret(APPROVAL_KEY_SECRET, stored)
+      return assertApprovalKey(stored)
+    }
+
+    // 3. First use: generate once and persist when a store can take it. Without
+    //    one the key lives for this process only and never touches disk.
     const key = randomBytes(32).toString('hex')
-    this.db.run(
-      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      [APPROVAL_KEY_SETTING, key, this.now()],
-    )
-    return key
+    await this.storeApprovalKey(key)
+    this.redactor.registerSecret(APPROVAL_KEY_SECRET, key)
+    return assertApprovalKey(key)
   }
 
-  /** Opens the database, applies safe migrations and prepares redaction. */
+  /**
+   * A store failure is not fatal: a read-only source (the dev `.env`) or a
+   * locked keychain still yields a usable process key, and the run continues
+   * without ever writing the key to disk.
+   */
+  private async readStoredApprovalKey(): Promise<string | null> {
+    if (this.secrets === undefined) return null
+    try {
+      const stored = await this.secrets.get(APPROVAL_KEY_SECRET)
+      return stored !== null && stored.length >= 16 ? stored : null
+    } catch {
+      return null
+    }
+  }
+
+  /** True only when the store accepted the write. */
+  private async storeApprovalKey(key: string): Promise<boolean> {
+    if (this.secrets === undefined) return false
+    try {
+      await this.secrets.set(APPROVAL_KEY_SECRET, key)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** The pre-L11 `settings` row, read at most once per open. */
+  private readLegacyApprovalKey(): string | null {
+    const row = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [
+      LEGACY_APPROVAL_KEY_SETTING,
+    ])
+    return row?.value ?? null
+  }
+
+  /** Migration is complete once the store holds the key; drop the disk copy. */
+  private deleteLegacyApprovalKey(legacy: string | null): void {
+    if (legacy === null) return
+    this.tx(() => {
+      this.db.run('DELETE FROM settings WHERE key = ?', [LEGACY_APPROVAL_KEY_SETTING])
+    })
+    // A plain DELETE leaves the old bytes in free pages, where a file scan still
+    // finds them. Overwrite the freed space, then checkpoint the WAL so the
+    // pre-delete image is not left in `-wal` either.
+    this.db.exec('PRAGMA secure_delete = ON')
+    this.db.exec('VACUUM')
+    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  }
+
+  /**
+   * A key for a second store over the runtime's own database (the local server's
+   * approval service), so both sign and verify with the same bytes. Read-only:
+   * it never re-reads or writes the database.
+   */
+  get approvalSigningKey(): string {
+    return this.approvalKey
+  }
+
+  /** Opens the database, applies safe migrations, resolves the key and redacts. */
   static async open(options: RuntimeOptions): Promise<DurableRuntime> {
     const runtime = new DurableRuntime(options)
-    await runtime.refreshRedaction()
+    await runtime.start()
     return runtime
+  }
+
+  /**
+   * Finish construction once the key is known: the approval stores need it, and
+   * `open` is the only async entry point.
+   */
+  private async start(): Promise<void> {
+    this.approvalKey = await this.resolveApprovalKey(this.explicitApprovalKey)
+    this.approvals = new DurableApprovalStore({
+      db: this.approvalDb,
+      signingKey: this.approvalKey,
+      now: this.now,
+      ...(this.approvalTokenTtlMs === undefined ? {} : { tokenTtlMs: this.approvalTokenTtlMs }),
+    })
+    this.approvalService = new ApprovalService({
+      store: this.approvals,
+      db: this.approvalDb,
+      now: this.now,
+      ...(this.approvalRequestTtlMs === undefined
+        ? {}
+        : { requestTtlMs: this.approvalRequestTtlMs }),
+      ...(this.approvalSweeps === undefined ? {} : { sweeps: this.approvalSweeps }),
+    })
+    await this.refreshRedaction()
   }
 
   /**

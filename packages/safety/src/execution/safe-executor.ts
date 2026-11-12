@@ -8,6 +8,7 @@ import type { ToolAuditEntry, ToolCategory, ToolProfile } from '../types.js'
 import { BoundedWorkspace } from '../workspace/bounded-workspace.js'
 import { WorkspaceJournal } from '../workspace/journal.js'
 import { runShellCommand, resolveShellCwd, type ShellRunResult } from './shell-runner.js'
+import { describeInstallSafety, hardenPackageInstall } from './install-safety.js'
 import {
   readBoolean,
   readOptionalNumber,
@@ -245,16 +246,31 @@ export class SafeExecutor {
             argv.message,
           )
         }
+        // L11: the harness, not the caller, proves install scripts are off. This
+        // runs after the decision so the approval fingerprint and risk tier stay
+        // exactly what a human saw; only capabilities are removed.
+        const install = hardenPackageInstall(argv.argv)
+        if (install.kind === 'rejected') {
+          throw new SafetyError('shell_command_not_allowed', install.message, {
+            reason: install.reason,
+          })
+        }
         const cwd = resolveShellCwd(context.workspaceDir, readOptionalString(input, 'cwd'), this.platform)
         const outcome = await runShellCommand({
-          argv: argv.argv,
+          argv: install.argv,
           cwd,
           timeoutMs: readOptionalNumber(input, 'timeoutMs'),
           maxOutputBytes: this.maxOutputBytes,
           platform: this.platform,
+          ...(install.kind === 'hardened' ? { env: install.env } : {}),
           ...(options.signal ? { signal: options.signal } : {}),
         })
-        return { output: this.shellOutput(outcome) }
+        return {
+          output: {
+            ...this.shellOutput(outcome),
+            ...(install.kind === 'hardened' ? { install: describeInstallSafety(install) } : {}),
+          },
+        }
       }
       default:
         throw new SafetyError('tool_not_supported', 'That tool has no safe local implementation.')
