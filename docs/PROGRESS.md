@@ -12,7 +12,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
-| S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-07 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; see notes for blockers (packaged shell uses mock data, no Razorpay adapter, USD hardcoded) |
+| S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-11 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; second installed-app acceptance run on 2026-11-11 still **FAILED** (desktop settings never reach the runtime, relaunch drops the session) — see the run-2 notes |
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 | L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
 | L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
@@ -1312,3 +1312,55 @@ loads from disk; `h1bot://app` is always in `allowedOrigins`.
 **Q6:** Runtime "rollback" = restore the pre-migration backup (SQLite `VACUUM INTO`); apps/api has
 no rollback by design (forward-only). The test covers per-migration transaction rollback on failure
 plus refusal of tampered/reordered/future/damaged migrations.
+
+### S10 installed-app acceptance, run 2 (2026-11-11)
+
+Second acceptance run of the installed Windows app against a live local control
+plane. Full report, step table and screenshots: `docs/release/ACCEPTANCE.md`
+(run 2), `docs/qa/screens/installed-2/`. **Q8 and D11 stay unticked.**
+
+Artifacts: CI run 42950384159 `h1bot-windows` installer SHA-256
+`638CE4D7…4984C7` verified before install, `NotSigned`, baked to the production
+control plane, so the journey used a local-URL build from the same commit
+`bcf8675` (SHA-256 `13AE4EA8…24FBEB`, `NotSigned`, `127.0.0.1:8787` /
+`127.0.0.1:5174`). PGlite on 5433, `apps/api` on 8787 with the fake payment
+provider, website on 5174 built with `VITE_API_BASE_URL=/api`.
+
+Passed: hash check, silent install and launch, web sign-up/sign-in, pairing-code
+mint, deep link focusing the app with the code, runtime pairing, bot creation,
+revoked-computer handling, offline grace, Free plan bot limit, removing a stale
+computer on the web.
+
+Failed or blocked (each one reproduced today):
+
+1. **Re-pair after credential loss → 409 `device_exists`.** Pair, delete
+   `h1bot/secrets/device.token` (or reinstall), mint a new code for the same
+   account, open `h1bot://pair?code=…`: `POST /api/pairing/redeem` answers 409
+   `device_exists`, the runtime stays unpaired and the UI says "Could not reach
+   the pairing service". Workaround: remove the computer on the web account page
+   first. A reinstall cannot re-pair until that is done.
+2. **Relaunch drops to the intake screen.** Close the window normally and
+   relaunch: the app shows "Continue in browser / Enter a code" although
+   `cmdkey` still has the device credential, `entitlement-cache.json` has the
+   trial plan and `/api/pairing/status` is `paired:true` with the bot and task
+   intact. Repeating the hand-off and pressing "I approved it" restores the
+   workspace. `credentialExpiresAt` also reads `null` after the relaunch.
+3. **Renderer keeps the boot snapshot after pairing.** Pairing a running,
+   unpaired app leaves "Free", an empty "Signed in as" and the "Reconnect to
+   continue" banner until the hand-off is repeated, while `/api/bootstrap` says
+   `trial`, `online:true`.
+4. **Settings never reaches the runtime (journey blocker).** "Save endpoint"
+   writes `localStorage` only (`writeModelConfig`), `GET /api/settings` stays
+   `{"endpoint":null,"model":null,"permissionLevel":null}`, bots are created with
+   `DEFAULT_MODEL` deepseek and the packaged provider registry only has
+   `DEEPSEEK_PROVIDER`. Every task dies with "Stopped (fatal · missing_api_key):
+   No API key stored for provider deepseek", so the approval and resume steps
+   cannot be reached in the installed app.
+5. **"Enter a code" is a dead end.** The screen calls `POST /api/pairing-code`
+   (409 for an unpaired device) and has no input field; it shows
+   "Could not reach the pairing service".
+
+`bun run smoke:real` with the provided `.env` (same endpoint/key, dev-only path)
+passes in 50.7 s — reclaimed, resumable, resumed step, done, report.md, logs
+clean — so approval + SIGKILL + resume works at runtime level but not in the
+installed app.
