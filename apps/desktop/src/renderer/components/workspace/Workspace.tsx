@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { SECRET_KEYS, type ApprovalOutcome, type Entitlement, type PermissionLevel } from '@h1bot/contracts'
+import { type ApprovalOutcome, type Entitlement, type PermissionLevel } from '@h1bot/contracts'
 import type {
+  AccountRecord,
   BotRecord,
   Connectivity,
   DesktopDeps,
   LiveStep,
+  ModelSettingsView,
   RoutineRecord,
   ThreadItem,
 } from '../../data/types'
-import { DEFAULT_MODEL, modelLabel } from '../../data/types'
+import { DEFAULT_MODEL, isModelConfigured, modelLabel } from '../../data/types'
 import { useRuntimeTask } from '../../data/runtime-hooks'
 import { initialsOf, uid } from '../../lib/format'
 import {
@@ -38,6 +40,7 @@ import type { SendInput } from './Composer'
 
 export interface WorkspaceProps {
   readonly deps: DesktopDeps
+  readonly account?: AccountRecord
   readonly entitlement?: Entitlement
   readonly connectivity?: Connectivity
   readonly onSignOut: () => void
@@ -77,6 +80,18 @@ function isPanelTab(value: string | null): value is PanelTab {
   return value !== null && PANEL_TABS.some((entry) => entry.id === value)
 }
 
+/** The local server's error code, when the call came back as a `LocalApiError`. */
+function errorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) return null
+  const code = (error as { readonly code?: unknown }).code
+  return typeof code === 'string' ? code : null
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim() !== '') return error.message
+  return fallback
+}
+
 function storedPanelTab(): PanelTab {
   try {
     const value = window.localStorage.getItem(PANEL_TAB_KEY)
@@ -92,6 +107,7 @@ function focusComposer(): void {
 
 export function Workspace({
   deps,
+  account = deps.account,
   entitlement = deps.entitlement,
   connectivity = deps.connectivity,
   onSignOut,
@@ -111,8 +127,13 @@ export function Workspace({
   const [defaultPermission, setDefaultPermission] = useState<PermissionLevel>('workspace_write')
   const [decidingId, setDecidingId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<ToastItem[]>([])
-  const [hasKey, setHasKey] = useState<boolean | null>(null)
-  const [keyVersion, setKeyVersion] = useState(0)
+  /**
+   * The endpoint, model name and "is a key saved" live in the local server's
+   * database, not in browser storage (F4). `null` means "not read yet": the
+   * workspace does not block a task on a guess.
+   */
+  const [modelView, setModelView] = useState<ModelSettingsView | null>(null)
+  const [modelVersion, setModelVersion] = useState(0)
   // The work panel starts closed on every launch (design-desktop §6).
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelTab, setPanelTab] = useState<PanelTab>(storedPanelTab)
@@ -129,6 +150,21 @@ export function Workspace({
   const selectedReadOnly = selected !== null && readOnlyIds.has(selected.id)
   const readOnlyReason = readOnlyReasonFor()
   const banners = buildBanners(entitlement, connectivity, now, bots)
+
+  /**
+   * Why a task cannot start yet, or `null` when it can. Empty means "nothing
+   * configured", which the composer labels "Set up a model" instead of letting
+   * the run fail after it is queued (F4).
+   */
+  const modelProblemFor = (bot: BotRecord | null): string | null => {
+    const view = modelView
+    if (view === null) return null
+    const configured = isModelConfigured(bot?.model) || isModelConfigured(view.model)
+    if (!configured) return 'Set up a model'
+    if (!view.hasKey) return 'Add your model API key'
+    return null
+  }
+  const selectedModelProblem = modelProblemFor(selected)
 
   const pendingByBot = useMemo(() => {
     const counts: Record<string, number> = {}
@@ -231,18 +267,18 @@ export function Workspace({
 
   useEffect(() => {
     let active = true
-    void deps.secrets
-      .has(SECRET_KEYS.modelApiKey(DEFAULT_MODEL.provider))
-      .then((value) => {
-        if (active) setHasKey(value)
+    void deps.settings
+      .read()
+      .then((view) => {
+        if (active) setModelView(view)
       })
       .catch(() => {
-        if (active) setHasKey(false)
+        if (active) setModelView(null)
       })
     return () => {
       active = false
     }
-  }, [deps.secrets, keyVersion])
+  }, [deps.settings, modelVersion])
 
   useEffect(() => {
     if (overlay?.kind !== 'profile' && overlay?.kind !== 'menu') return
@@ -320,6 +356,12 @@ export function Workspace({
     try {
       let taskId = bot.taskId
       if (!canReply) {
+        const problem = modelProblemFor(bot)
+        if (problem !== null) {
+          pushToast(`${problem} before starting a task.`, 'error')
+          setOverlay({ kind: 'settings' })
+          return false
+        }
         const backend = deps.backend
         if (backend !== undefined && !(await backend.canStartTask())) {
           pushToast('Your plan has ended. New tasks are locked; history is still available.', 'error')
@@ -362,7 +404,15 @@ export function Workspace({
         ),
       )
       return true
-    } catch {
+    } catch (error) {
+      // The server is the authority: a model that is not ready comes back as a
+      // 409 with the message the user should act on, not a fatal run failure.
+      const code = errorCode(error)
+      if (code === 'model_missing' || code === 'model_key_missing') {
+        pushToast(errorMessage(error, 'Set up a model in Settings before starting a task.'), 'error')
+        setOverlay({ kind: 'settings' })
+        return false
+      }
       pushToast('Could not start the task. Check the runtime and try again.', 'error')
       return false
     }
@@ -476,7 +526,7 @@ export function Workspace({
       unread: 0,
       workspaceDir: draft.workspaceDir,
       permissionLevel: draft.permissionLevel,
-      model: DEFAULT_MODEL,
+      model: modelView?.model ?? DEFAULT_MODEL,
       standingInstructions: draft.standingInstructions,
     }
     setBots((current) => [...current, bot])
@@ -626,7 +676,7 @@ export function Workspace({
         bots={bots}
         selectedId={selectedId}
         pendingByBot={pendingByBot}
-        account={deps.account}
+        account={account}
         planDetail={planLine(entitlement, now)}
         botsUsed={bots.length}
         botLimit={effectiveBotLimit(entitlement, now)}
@@ -710,6 +760,7 @@ export function Workspace({
           banners={banners}
           locked={locked}
           lockedReason={lockedReason}
+          modelProblem={selectedModelProblem}
           readOnly={selectedReadOnly}
           decidingId={decidingId}
           panelOpen={panelOpen}
@@ -781,15 +832,15 @@ export function Workspace({
 
       {overlay?.kind === 'settings' ? (
         <SettingsDialog
+          settings={deps.settings}
           secrets={deps.secrets}
-          account={deps.account}
+          account={account}
           entitlement={entitlement}
           botsUsed={bots.length}
           now={now}
-          hasKey={hasKey}
           defaultPermission={defaultPermission}
           onDefaultPermissionChange={setDefaultPermission}
-          onKeySaved={() => setKeyVersion((version) => version + 1)}
+          onSaved={() => setModelVersion((version) => version + 1)}
           onSignOut={handleSignOut}
           onManagePlan={managePlan}
           onManageComputers={manageComputers}
@@ -817,6 +868,7 @@ export function Workspace({
         <BotDialog
           mode={overlay.bot === undefined ? 'create' : 'edit'}
           bot={overlay.bot}
+          model={overlay.bot?.model ?? modelView?.model ?? null}
           botsUsed={bots.length}
           botLimit={effectiveBotLimit(entitlement, now)}
           defaultPermission={defaultPermission}
@@ -878,7 +930,7 @@ export function Workspace({
           bot={selected}
           bots={bots}
           taskId={task?.id}
-          accountName={deps.account.name}
+          accountName={account.name}
           now={now}
           onClose={() => setOverlay(null)}
           onNotify={pushToast}

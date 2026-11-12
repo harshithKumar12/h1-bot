@@ -11,11 +11,10 @@ import type {
   RoutineRecord,
   ThreadItem,
 } from '../renderer/data/types.js'
-import { DEFAULT_MODEL } from '../renderer/data/types.js'
 import type { LinkConfig } from '../renderer/config/links.js'
 import { HttpEntitlementPort } from './entitlement.js'
 import { LocalApiClient, parseSseJson, type LocalApiTarget } from './http.js'
-import { HttpPairingClient } from './pairing.js'
+import { HttpPairingClient, HttpSettingsClient } from './pairing.js'
 import { HttpRuntimePort } from './runtime-port.js'
 import { HttpSecretsPort } from './secrets-port.js'
 import { eventsToThread, type TaskHints } from './threads.js'
@@ -255,7 +254,9 @@ export class HttpDesktopBackend implements DesktopBackend {
       workspaceDir: input.workspaceDir,
       permissionLevel: input.permissionLevel,
       instructions: input.standingInstructions,
-      model: input.model ?? DEFAULT_MODEL,
+      // Omitted when the draft names no model: the runtime then falls back to
+      // the saved Settings model (or its "not configured" placeholder).
+      ...(input.model === undefined ? {} : { model: input.model }),
     })
   }
 
@@ -265,7 +266,7 @@ export class HttpDesktopBackend implements DesktopBackend {
       workspaceDir: input.workspaceDir,
       permissionLevel: input.permissionLevel,
       instructions: input.standingInstructions,
-      model: input.model ?? DEFAULT_MODEL,
+      ...(input.model === undefined ? {} : { model: input.model }),
     })
   }
 
@@ -430,6 +431,7 @@ export async function createLiveDesktop(options: LiveDesktopOptions): Promise<Li
     liveSteps: snapshot.liveSteps,
     plugins: [],
     pairing: new HttpPairingClient(client),
+    settings: new HttpSettingsClient(client),
     now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
   }

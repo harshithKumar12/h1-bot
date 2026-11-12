@@ -163,14 +163,21 @@ describe('mock control plane: computers', () => {
     expect((failure as ApiError).code).toBe('invalid_code')
   })
 
-  test('the same computer name cannot be paired twice', async () => {
+  test('pairing the same computer again replaces it instead of failing', async () => {
     const { api } = await signedIn()
-    await api.pairDevice({ code: await mint(api), deviceName: 'Studio' })
-    const failure = await api
-      .pairDevice({ code: await mint(api), deviceName: 'Studio' })
-      .catch((error: unknown) => error)
-    expect((failure as ApiError).code).toBe('device_exists')
-    expect((failure as ApiError).status).toBe(409)
+    const first = await api.pairDevice({ code: await mint(api), deviceName: 'Studio' })
+    const second = await api.pairDevice({ code: await mint(api), deviceName: 'Studio' })
+    expect(second.id).not.toBe(first.id)
+    expect(await api.listDevices()).toHaveLength(1)
+  })
+
+  test('re-pairing works even when every computer slot is taken', async () => {
+    const { api } = await signedIn()
+    await api.pairDevice({ code: await mint(api), deviceName: 'One' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'Two' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'Three' })
+    await api.pairDevice({ code: await mint(api), deviceName: 'Three' })
+    expect(await api.listDevices()).toHaveLength(3)
   })
 
   test('pairing stops at the computer limit', async () => {

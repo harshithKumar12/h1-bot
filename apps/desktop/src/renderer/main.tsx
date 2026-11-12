@@ -105,7 +105,7 @@ async function start(): Promise<void> {
       ...live.deps,
       harness: new HttpHarnessClient(live.backend.client),
     }
-    root.render(<App deps={deps} />)
+    root.render(<App deps={deps} initialScreen="starting" />)
   } catch (error) {
     fail(
       'The local service did not answer. It may still be starting, or it stopped. Retry in a moment.',

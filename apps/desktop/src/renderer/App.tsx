@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PairingCode } from '@h1bot/contracts'
-import type { DesktopDeps } from './data/types'
+import type { AccountRecord, Connectivity, DesktopDeps } from './data/types'
+import type { Entitlement } from '@h1bot/contracts'
 import { LINKS } from './config/links'
 import { getNativeBridge } from './shell/native-window'
 import { WindowShell } from './components/window/WindowShell'
 import { SignInPage, type SignInState } from './components/signin/SignInPage'
 import { DeviceAuthorizationPage, type DeviceState } from './components/signin/DeviceAuthorizationPage'
+import { CodeEntryPage } from './components/signin/CodeEntryPage'
 import { Workspace } from './components/workspace/Workspace'
 
-export type Screen = 'signin' | 'device' | 'workspace'
+export type Screen = 'starting' | 'signin' | 'code' | 'device' | 'workspace'
 
 export interface AppProps {
   readonly deps: DesktopDeps
@@ -16,13 +18,28 @@ export interface AppProps {
   readonly initialSignInState?: SignInState
 }
 
+/** The parts of the desktop session that a refresh can change (F3). */
+interface Session {
+  readonly account: AccountRecord
+  readonly entitlement: Entitlement
+  readonly connectivity: Connectivity
+}
+
+/** A failed local-server call still has to say something useful. */
+function messageOf(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim() !== '') return error.message
+  return fallback
+}
+
 /**
  * Auth gate (design.md B3) + workspace. Work renders only in `ready`
- * (here: `workspace`), after browser sign-in and device pairing succeed.
+ * (here: `workspace`), after this computer holds a device credential.
  *
- * Pairing codes come from `POST /devices/pairing-codes` (via `deps.pairing`),
- * never from sign-up or login. The code's lifetime is the `expiresAt` returned
- * by that call, not a timer the renderer invents.
+ * At launch the app asks the runtime to re-validate the stored credential
+ * (`pairing.check()`): a valid credential goes straight to the workspace with
+ * the account, plan and connectivity refreshed, and the pairing screens appear
+ * only when there is no usable credential. Pairing codes are always minted by
+ * the website and redeemed by the app, never the other way round.
  */
 export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle' }: AppProps) {
   const [screen, setScreen] = useState<Screen>(initialScreen)
@@ -34,8 +51,15 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
   const [pairingAttempt, setPairingAttempt] = useState(0)
   /** Code handed back by the browser through `h1bot://pair?code=…` (K3). */
   const [handoffCode, setHandoffCode] = useState<string | null>(null)
+  const [codeBusy, setCodeBusy] = useState(false)
+  const [codeError, setCodeError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [session, setSession] = useState<Session>(() => ({
+    account: deps.account,
+    entitlement: deps.entitlement,
+    connectivity: deps.connectivity,
+  }))
   const timers = useRef<number[]>([])
 
   const clearTimers = (): void => {
@@ -48,6 +72,50 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
   }
 
   useEffect(() => () => clearTimers(), [])
+
+  /**
+   * Re-read the account, plan and connectivity. The runtime keeps the last good
+   * plan when the control plane is unreachable, so a failure here leaves the
+   * cached values in place instead of blocking the workspace.
+   */
+  const refreshSession = useCallback(async (): Promise<void> => {
+    const backend = deps.backend
+    if (backend === undefined) return
+    try {
+      const snapshot = await backend.refresh()
+      setSession({
+        account: snapshot.account,
+        entitlement: snapshot.entitlement,
+        connectivity: snapshot.connectivity,
+      })
+    } catch {
+      // Offline: keep the cached snapshot the runtime already handed us.
+    }
+  }, [deps.backend])
+
+  // Launch gate: a stored credential that the control plane still accepts opens
+  // the workspace directly; anything else shows the pairing screens (F3).
+  useEffect(() => {
+    if (screen !== 'starting') return
+    let active = true
+    void deps.pairing
+      .check()
+      .then(async (status) => {
+        if (!active) return
+        if (!status.paired) {
+          setScreen('signin')
+          return
+        }
+        await refreshSession()
+        if (active) setScreen('workspace')
+      })
+      .catch(() => {
+        if (active) setScreen('signin')
+      })
+    return () => {
+      active = false
+    }
+  }, [screen, deps.pairing, refreshSession])
 
   // Ask the control plane for a fresh single-use code whenever the device
   // screen is shown or the user asks for another one. A code handed back by
@@ -130,7 +198,31 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
 
   const finishPairing = (): void => {
     setDeviceState('approved')
-    schedule(() => setScreen('workspace'), 900)
+    schedule(() => {
+      // Show the workspace immediately; the refreshed plan arrives as a prop
+      // update, and a failed refresh leaves the cached plan in place.
+      void refreshSession()
+      setScreen('workspace')
+    }, 900)
+  }
+
+  /** Typed-code path: the app redeems the website's code (F4). */
+  const redeemCode = async (code: string): Promise<void> => {
+    setCodeBusy(true)
+    setCodeError(null)
+    try {
+      const status = await deps.pairing.redeem(code.trim())
+      if (!status.paired) {
+        setCodeError('This pairing code is not valid. Start pairing again.')
+        return
+      }
+      await refreshSession()
+      setScreen('workspace')
+    } catch (error) {
+      setCodeError(messageOf(error, 'Could not pair this computer. Try again.'))
+    } finally {
+      setCodeBusy(false)
+    }
   }
 
   const signOut = (): void => {
@@ -141,6 +233,7 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
     setDeviceState('waiting')
     setPairing(null)
     setHandoffCode(null)
+    setCodeError(null)
     setScreen('signin')
   }
 
@@ -150,6 +243,19 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
   return (
     <WindowShell>
       {() => {
+        if (screen === 'starting') {
+          return (
+            <div className="signin signin--device">
+              <div className="signin__center">
+                <p className="signin__status" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  Opening H1bot…
+                </p>
+              </div>
+            </div>
+          )
+        }
+
         if (screen === 'signin') {
           return (
             <SignInPage
@@ -168,8 +274,23 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
               onManagePlan={() => deps.openExternal(LINKS.account)}
               onPairWithCode={() => {
                 setHandoffCode(null)
-                setDeviceState('preparing')
-                setScreen('device')
+                setCodeError(null)
+                setScreen('code')
+              }}
+            />
+          )
+        }
+
+        if (screen === 'code') {
+          return (
+            <CodeEntryPage
+              busy={codeBusy}
+              error={codeError}
+              onSubmit={(code) => void redeemCode(code)}
+              onOpenPage={() => deps.openExternal(LINKS.pairing)}
+              onBack={() => {
+                setCodeError(null)
+                setScreen('signin')
               }}
             />
           )
@@ -188,7 +309,10 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
               }}
               onOpenPage={() => deps.openExternal(pairingUrl)}
               onApprove={finishPairing}
-              onOpenWorkspace={() => setScreen('workspace')}
+              onOpenWorkspace={() => {
+                void refreshSession()
+                setScreen('workspace')
+              }}
               onNewCode={() => {
                 setHandoffCode(null)
                 setPairingAttempt((attempt) => attempt + 1)
@@ -206,8 +330,9 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
         return (
           <Workspace
             deps={deps}
-            entitlement={deps.entitlement}
-            connectivity={deps.connectivity}
+            account={session.account}
+            entitlement={session.entitlement}
+            connectivity={session.connectivity}
             onSignOut={signOut}
           />
         )

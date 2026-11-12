@@ -194,20 +194,27 @@ export class ControlPlaneClient {
     }
     if (!response.ok) {
       let code = `control_plane_${response.status}`
+      // The server's own sentence is what the user needs (a wrong, expired or
+      // reused pairing code all say the same thing and name the cause), so it
+      // travels with the error instead of being replaced by a generic line.
+      let message = 'The account service refused that request.'
       // `ApiError` in the frozen contract is flat (`{ code, message }`); older
       // servers and the test fake nested it under `error`. Accept both so a
       // refusal keeps its stable code instead of degrading to a status string.
       try {
         const payload = (await response.json()) as {
           code?: unknown
-          error?: { code?: unknown }
+          message?: unknown
+          error?: { code?: unknown; message?: unknown }
         }
         if (typeof payload.code === 'string') code = payload.code
         else if (typeof payload.error?.code === 'string') code = payload.error.code
+        const said = typeof payload.message === 'string' ? payload.message : payload.error?.message
+        if (typeof said === 'string' && said.trim() !== '' && said.length <= 300) message = said.trim()
       } catch {
-        // Non-JSON error body; keep the status-derived code.
+        // Non-JSON error body; keep the status-derived code and generic message.
       }
-      throw new ControlPlaneError(code, 'The account service refused that request.', {
+      throw new ControlPlaneError(code, message, {
         status: response.status,
         retryable: response.status >= 500 || response.status === 429,
       })

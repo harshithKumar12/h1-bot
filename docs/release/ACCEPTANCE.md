@@ -1,7 +1,8 @@
 # S10 installed-app acceptance
 
-> **Latest result: run 2 (2026-11-11) — FAILED.** The run-2 report is the last
-> section of this file. Run 1 (2026-11-10) is kept below it for history.
+> **Latest result: run 3 (2026-11-12) — items 1-6 PASS; the end-to-end task is
+> blocked by the known L10 `sandbox_unavailable` bug on `main`.** The run-3 report
+> is the last section of this file. Runs 2 and 1 are kept below it for history.
 
 ## Run 1 — 2026-11-10
 
@@ -763,3 +764,97 @@ earlier, in its own settings wiring (F4).
 | D11 sign-in and device authorization screens | **not ticked** | the installed app needs a repeated browser hand-off, drops to intake on relaunch, and the "Enter a code" screen is dead |
 
 Both stay unticked. Run 1's gate section above is unchanged.
+
+## Run 3 — 2026-11-12 (installed build, S10's seven failures re-checked)
+
+Status: **PASS on items 1-6 and their installed evidence; item 7's real-task step
+is blocked by a known bug that already exists on `main` (not introduced here).**
+The seven run-2 failures were fixed on branch `l9-model-settings-pairing`
+(base `origin/main` `52976b5`). The installed journey below re-tests each one on a
+packaged, installed build, never `bun run dev`. Screenshots are in
+`docs/qa/screens/installed-3/`.
+
+The one step this run cannot finish is *"run a real task end to end"*. The task
+starts (the Settings model reaches the runtime, the composer unlocks and the
+server accepts it), then fails with `sandbox_unavailable` / "The sandbox folder
+could not be created." That is the known L10 defect on `main`: the sandbox root
+folder is never created, so a real task can fail before approval. It is
+deliberately **not** fixed here (see the PR description for the steps that must
+be re-run after L10 merges). It is not a model-settings failure.
+
+### Artifacts
+
+| Field | Value |
+|---|---|
+| Branch | `l9-model-settings-pairing`, based on `origin/main` `52976b5` |
+| Installer | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Size | `170,578,083` bytes |
+| SHA-256 | `64B58C514166B95FA7ABEB548993083C96D52817C13D65C4E6168C1F92B6C25A` |
+| Signature | `NotSigned` (no signer certificate on this host) |
+| Baked URLs | `http://127.0.0.1:8787` (control plane), `http://127.0.0.1:5174` (site) — `apps/desktop/dist/shell/build-config.json` |
+| Install | silent `/S`, exit 0 into `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe` |
+| Icon | `assets/brand/app-icon.png` replaced with the supplied artwork (1254→1024 LANCZOS, RGBA, no crop), then `bun run icons` regenerated `.ico`, `.icns`, tray and taskbar PNGs |
+
+The packaged build was produced from this branch with
+`H1BOT_CONTROL_PLANE_URL=http://127.0.0.1:8787`, `H1BOT_WEBSITE_URL=http://127.0.0.1:5174`
+and `H1BOT_CHANNEL=dev`. `electron-builder`'s Electron download fails with
+`read ECONNRESET` on this host, so the cached `electron-v44.9.1-win32-x64.zip`
+was extracted and passed with `-c.electronDist=...`; the app it packages is the
+branch build, unchanged.
+
+### Environment (exactly as run)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11 Home Single Language 10.0.26300, x64 |
+| Control plane | `apps/api` on `http://127.0.0.1:8787`, `H1BOT_PAYMENT_PROVIDER=fake`, migrations 001-003 applied |
+| Database | PGlite over TCP `127.0.0.1:5433`, data dir `D:/Temp/opencode/pgdata-s10-3` |
+| Website | `apps/web` production build served at `http://127.0.0.1:5174`, `/api/*` proxied to `:8787`, built with `VITE_API_BASE_URL=/api` |
+| Test account | `s10-3-web-170323@example.test` — trial, ends 22 Nov 2026, 2 bots / 2 computers |
+| Model | Base URL `http://localhost:20128/v1`, model name `claude-fable-5.1`; the key was typed from `.env`, never printed, never written to a log or the database |
+| App data | `%APPDATA%\ai.h1bot.desktop.dev` removed before the run; `h1bot/secrets/*` entries deleted |
+
+One environment trap worth recording: a root `bun run build` rebuilds `apps/web`
+**without** `VITE_API_BASE_URL`, which silently switches the site to
+`createMockApi()` and makes every real account look invalid. The web bundle was
+rebuilt with `VITE_API_BASE_URL=/api` before the journey and every page below was
+captured from that build.
+
+### Item results
+
+| # | S10 item | Result | Evidence |
+|---|---|---|---|
+| 1 | Settings endpoint + model name in runtime SQLite, API key in the OS credential store, test connection, survives relaunch | **PASS** | `15-settings-empty.png`, `16-settings-saved.png`, `17-settings-test-connection.png` ("Connected. The endpoint answered for this model."), `18-app-model-ready.png`, `20-settings-persisted.png` after a full relaunch (`http://localhost:20128/v1`, `claude-fable-5.1`, "A key is saved") |
+| 2 | One generic OpenAI-compatible provider from saved settings; no model yet = "Set up a model", task does not start, no fatal error | **PASS** | `12-app-bot-dialog-empty.png` (Model row reads "Set up a model"), `13-app-bot-dialog-filled.png`, `14-app-bot-no-model.png` (thread: "Set up a model" + "Open settings"; Send and composer disabled), `18-app-model-ready.png` (same bot runs once Settings is saved) |
+| 3 | Relaunch opens the workspace when a valid credential exists; pairing screen only without one | **PASS** | `19-relaunch-workspace.png` (workspace directly after relaunch, no intake), `24-app-unpaired-relaunch.png` (after deleting only `h1bot/secrets/device.token`: intake + "Enter a code"), `30-relaunch-offline-cached.png` (control plane stopped: workspace still opens from the cached entitlement, banner "You're offline. H1bot works until 13 Nov, 23:16, then needs to reconnect.") |
+| 4 | Typed code is redeemed by the app; clear messages for wrong/expired/reused codes | **PASS** | `04-app-code-entry.png`, `05-app-code-typed.png`, `10-web-pairing-code.png` (site mints, never redeems), `11-app-paired.png` (app redeemed it and linked the computer), `09-app-code-invalid.png` (wrong code: "This pairing code is not valid. Start pairing again."), `25-app-code-used.png` (replayed used code: same sentence), `27-app-code-expired.png` (code minted with `H1BOT_PAIRING_CODE_TTL_SECONDS=3` and typed 6 s later: same sentence) |
+| 5 | Re-pairing the same installation replaces the old device record and rotates the credential instead of `409 device_exists`; Remove button and per-plan limit kept | **PASS** | `10-web-pairing-code.png` + `11-app-paired.png` (first re-pair on this installation), `23-web-account-computers.png` (exactly one `LAPTOP-BPHDFPIV`, `windows`, with the **Remove** button), `29-app-paired-final.png` (second re-pair after the credential was deleted: workspace opens, no 409) |
+| 6 | New app icon, regenerated `.ico`/`.icns`/tray icons, before and after shown | **PASS** | `icon-before.png` (1254x1254 source), `icon-after.png` (1024x1024 RGBA, no crop), `icon-before-after.png`; `apps/desktop/resources/{icon.png,icon.ico,icon.icns,taskbar.png,tray.png,tray@2x.png}` regenerated by `bun run icons`; the new icon is visible in `00-app-launch.png`, `08-intake.png` and every app screenshot |
+| 7 | Tests for each item; lint, typecheck, test, build; installer, install, verify items 1-5 on the real app; screenshots; PASS/FAIL; PR without merge | **PASS except the real-task step, blocked by L10** | `bun run lint`, `bun run typecheck`, `bun run test` (1600 pass / 0 fail across 12 packages; desktop 33 files / 262 tests) and `bun run build` all exit 0. `21-task-draft.png` shows the unlocked composer with the Settings model; `22-task-attempt.png` shows the task accepted and then failed `sandbox_unavailable` — the L10 bug on `main`, not a settings failure. `smoke:real` and the approval/kill/resume steps are blocked for the same reason and could not be completed in this run. |
+
+### Failure that is *not* fixed here (L10)
+
+`GET /api/tasks` on the installed app's local server returns:
+
+```json
+{"state":"failed","model":{"provider":"openai-compatible","model":"claude-fable-5.1"},
+ "lastError":{"kind":"fatal","code":"sandbox_unavailable","message":"The sandbox folder could not be created."}}
+```
+
+This is the pre-existing `main` defect described in the L10 note: the sandbox
+root folder is never created, so a real task fails before approval. Per the task
+split it must not be fixed in this branch. Verification steps that therefore
+**could not be completed** and must be re-run after L10 merges:
+
+1. the installed app running a task to completion (approval -> kill -> resume),
+2. `bun run smoke:real` against the installed build.
+
+Everything else in items 1-5 is proven with the screenshots above.
+
+### Gate
+
+| Gate | State | Why |
+|---|---|---|
+| Q8 packaged six-step journey against a live control plane | **still not ticked** | the journey reaches the task step, but the run stops at `sandbox_unavailable` (L10); items 1-6 are proven, the end-to-end task is not |
+| D11 sign-in and device authorization screens | **PASS** | installed app pairs from a typed code, re-pairs on the same installation, relaunches straight into the workspace, and shows a clear refusal for wrong/used/expired codes |
+

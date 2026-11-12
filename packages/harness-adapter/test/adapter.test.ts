@@ -24,6 +24,7 @@ import type {
   ToolExecutor,
   VendorEvent,
 } from '../src/types.js'
+import { TEST_MODEL_ID, TEST_PROVIDER_ID, TEST_SECRET_KEY, testProviders } from './fixtures.js'
 
 const API_KEY = 'sk-adapter-test-key-123456'
 
@@ -32,7 +33,7 @@ const baseStart: HarnessStartOptions = {
   botId: 'bot_1',
   goal: 'Read the notes',
   workspaceDir: 'D:/work/ws',
-  model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+  model: { provider: TEST_PROVIDER_ID, model: TEST_MODEL_ID },
   permissionLevel: 'workspace_write',
 }
 
@@ -100,11 +101,12 @@ async function harness(
   } = {},
 ): Promise<Harness> {
   const secrets = new InMemorySecrets()
-  await secrets.set(SECRET_KEYS.modelApiKey('deepseek'), options.key ?? API_KEY)
+  await secrets.set(TEST_SECRET_KEY, options.key ?? API_KEY)
   const core = options.core ?? fakeCore()
   const adapter = createHarnessAdapter({
     secrets,
     permission: options.permission ?? new InMemoryPermission(),
+    providers: testProviders(),
     core: core.factory,
     ...(options.toolExecutor === undefined ? {} : { toolExecutor: options.toolExecutor }),
     ...(options.providerOverrides === undefined ? {} : { providerOverrides: options.providerOverrides }),
@@ -173,6 +175,7 @@ describe('adapter lifecycle (H1)', () => {
     const adapter = createHarnessAdapter({
       secrets: new InMemorySecrets(),
       permission: new InMemoryPermission(),
+      providers: testProviders(),
       core: core.factory,
     })
 
@@ -195,7 +198,7 @@ describe('adapter lifecycle (H1)', () => {
 
   test('hands the core a resolved config, prompt and session identity', async () => {
     const { adapter, core } = await harness({
-      providerOverrides: { deepseek: { baseUrl: 'http://127.0.0.1:9999/v1', reasoningEffort: 'high' } },
+      providerOverrides: { [TEST_PROVIDER_ID]: { baseUrl: 'http://127.0.0.1:9999/v1', reasoningEffort: 'high' } },
     })
     const { runId } = await adapter.start({ ...baseStart, goal: 'Read the notes\nsecond line', instructions: 'Be careful' })
     expect(runId).toMatch(/^run_/)
@@ -203,8 +206,8 @@ describe('adapter lifecycle (H1)', () => {
     const host = core.hosts[0]
     expect(host).toBeDefined()
     expect(host?.started?.model).toEqual({
-      provider: 'deepseek',
-      model: 'deepseek-v4.1-flash',
+      provider: TEST_PROVIDER_ID,
+      model: TEST_MODEL_ID,
       baseUrl: 'http://127.0.0.1:9999/v1',
     })
     expect(host?.started?.title).toBe('Read the notes')
@@ -215,9 +218,12 @@ describe('adapter lifecycle (H1)', () => {
       model: string
       providers: Record<string, { settings: Record<string, unknown>; models: Record<string, { settings?: Record<string, unknown> }> }>
     }
-    expect(config.model).toBe('deepseek/deepseek-v4.1-flash')
-    expect(config.providers.deepseek?.settings).toEqual({ apiKey: API_KEY, baseURL: 'http://127.0.0.1:9999/v1' })
-    expect(config.providers.deepseek?.models['deepseek-v4.1-flash']?.settings).toEqual({
+    expect(config.model).toBe(`${TEST_PROVIDER_ID}/${TEST_MODEL_ID}`)
+    expect(config.providers[TEST_PROVIDER_ID]?.settings).toEqual({
+      apiKey: API_KEY,
+      baseURL: 'http://127.0.0.1:9999/v1',
+    })
+    expect(config.providers[TEST_PROVIDER_ID]?.models[TEST_MODEL_ID]?.settings).toEqual({
       reasoningEffort: 'high',
       parallelToolCalls: false,
     })
@@ -229,10 +235,11 @@ describe('adapter lifecycle (H1)', () => {
   test('a core start failure becomes a fatal error and releases the host', async () => {
     const core = fakeCore()
     const secrets = new InMemorySecrets()
-    await secrets.set(SECRET_KEYS.modelApiKey('deepseek'), API_KEY)
+    await secrets.set(TEST_SECRET_KEY, API_KEY)
     const adapter = createHarnessAdapter({
       secrets,
       permission: new InMemoryPermission(),
+      providers: testProviders(),
       core: async (input) => {
         const host = await core.factory(input)
         ;(host as FakeHost).startError = new Error('vendor refused the session')

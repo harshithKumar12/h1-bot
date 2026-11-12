@@ -297,16 +297,16 @@ export function createMockApi(options: MockApiOptions = {}): WebApi {
         )
       }
       pairingCodes.delete(code)
-      const list = devices.get(accountId) ?? []
-      if (list.length >= 3) {
+      const current = devices.get(accountId) ?? []
+      // Re-pairing the same computer replaces its row instead of failing, and a
+      // replacement does not use a second slot.
+      const replaced = current.filter((device) => device.name !== body.deviceName)
+      if (replaced.length >= 3) {
         throw new ApiError(
           'device_limit',
           'This account already has the maximum number of computers.',
           409,
         )
-      }
-      if (list.some((device) => device.name === body.deviceName)) {
-        throw new ApiError('device_exists', 'This computer is already paired.', 409)
       }
       const device: Device = {
         id: `dev_mock_${nextId++}`,
@@ -315,7 +315,7 @@ export function createMockApi(options: MockApiOptions = {}): WebApi {
         createdAt: now(),
         lastSeenAt: now(),
       }
-      devices.set(accountId, [...list, device])
+      devices.set(accountId, [...replaced, device])
       return device
     },
 

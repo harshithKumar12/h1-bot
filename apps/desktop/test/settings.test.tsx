@@ -10,6 +10,13 @@ function openSettings(): HTMLElement {
   return screen.getByRole('dialog', { name: 'Settings' })
 }
 
+/** The dialog reads the runtime asynchronously; wait until the fields are live. */
+async function loaded(dialog: HTMLElement): Promise<void> {
+  await waitFor(() => {
+    expect(within(dialog).getByRole('button', { name: 'Save endpoint' })).toBeEnabled()
+  })
+}
+
 describe('settings (D12)', () => {
   it('writes the model key through SecretsPort and never echoes it', async () => {
     const deps = await makeDeps()
@@ -44,40 +51,90 @@ describe('settings (D12)', () => {
     expect(await within(dialog).findByRole('button', { name: 'Replace key' })).toBeInTheDocument()
   })
 
-  it('saves an OpenAI-compatible endpoint without naming a vendor or a model', async () => {
+  it('loads and saves the endpoint through the runtime, not browser storage', async () => {
     const deps = await makeDeps()
+    const save = vi.spyOn(deps.settings, 'save')
     renderWorkspace(deps)
 
     const dialog = openSettings()
+    const baseUrl = within(dialog).getByLabelText('Base URL')
+    const modelName = within(dialog).getByLabelText('Model name')
 
+    // What the runtime stored comes back into the fields, so a relaunch shows it.
+    await waitFor(() => expect(baseUrl).toHaveValue('https://model.example.test/v1'))
+    expect(modelName).toHaveValue('example-model')
     expect(within(dialog).getByRole('heading', { name: 'OpenAI-compatible endpoint' })).toBeInTheDocument()
-    expect(within(dialog).getByLabelText('Model name')).toHaveAttribute(
-      'placeholder',
-      'The model this endpoint serves',
-    )
+    expect(modelName).toHaveAttribute('placeholder', 'The model this endpoint serves')
 
-    fireEvent.change(within(dialog).getByLabelText('Base URL'), {
-      target: { value: 'https://your-endpoint.example/v1' },
-    })
-    fireEvent.change(within(dialog).getByLabelText('Model name'), {
-      target: { value: 'example-model' },
-    })
+    fireEvent.change(baseUrl, { target: { value: 'https://your-endpoint.example/v1' } })
+    fireEvent.change(modelName, { target: { value: 'their-model' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save endpoint' }))
 
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        modelEndpoint: 'https://your-endpoint.example/v1',
+        model: { provider: 'openai-compatible', model: 'their-model' },
+      }),
+    )
     expect(await screen.findByText('Endpoint saved')).toBeInTheDocument()
-    expect(within(dialog).getByLabelText('Base URL')).toHaveValue('https://your-endpoint.example/v1')
-    expect(within(dialog).getByLabelText('Model name')).toHaveValue('example-model')
+    expect(baseUrl).toHaveValue('https://your-endpoint.example/v1')
+    expect(modelName).toHaveValue('their-model')
+
+    // Nothing about the model is kept in the browser any more (F4).
+    expect(window.localStorage.getItem('h1bot.model.endpoint')).toBeNull()
+    expect(await deps.settings.read()).toMatchObject({
+      modelEndpoint: 'https://your-endpoint.example/v1',
+      model: { provider: 'openai-compatible', model: 'their-model' },
+    })
+  })
+
+  it('tests the connection through the runtime and shows its answer', async () => {
+    const deps = await makeDeps()
+    const test = vi.spyOn(deps.settings, 'test')
+    renderWorkspace(deps)
+
+    const dialog = openSettings()
+    await loaded(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Test connection' }))
+
+    await waitFor(() =>
+      expect(test).toHaveBeenCalledWith({
+        modelEndpoint: 'https://model.example.test/v1',
+        model: { provider: 'openai-compatible', model: 'example-model' },
+      }),
+    )
+    expect(
+      await within(dialog).findByText('Connected. The endpoint answered for this model.'),
+    ).toBeInTheDocument()
   })
 
   it('validates the endpoint before claiming a connection works', async () => {
     const deps = await makeDeps()
+    const test = vi.spyOn(deps.settings, 'test')
     renderWorkspace(deps)
 
     const dialog = openSettings()
+    await loaded(dialog)
     fireEvent.change(within(dialog).getByLabelText('Base URL'), { target: { value: '' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Test connection' }))
 
     expect(within(dialog).getByText('Add the endpoint base URL first.')).toBeInTheDocument()
+    expect(test).not.toHaveBeenCalled()
+  })
+
+  it('asks for a key before testing and never shows the stored key', async () => {
+    const deps = await makeDeps()
+    await deps.secrets.delete(KEY_NAME)
+    renderWorkspace(deps)
+
+    const dialog = openSettings()
+    expect(
+      await within(dialog).findByText('No key is saved yet. Add one to run tasks.'),
+    ).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Test connection' }))
+
+    expect(within(dialog).getByText('Add an API key first.')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('credential-stored-in-os-store')
   })
 
   it('shows account, plan and bot allowance', async () => {

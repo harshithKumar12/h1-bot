@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   makeEvent,
+  SECRET_KEYS,
   type EventEnvelope,
   type HarnessPort,
   type HarnessRun,
@@ -15,7 +16,9 @@ import {
   type ApprovalResult,
   type Entitlement,
   type RuntimePort,
+  type SecretsPort,
 } from '@h1bot/contracts'
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from '@h1bot/harness-adapter'
 import { DurableRuntime } from '@h1bot/runtime'
 import { InMemorySecretStore } from '@h1bot/safety'
 import { loadServerConfig, startLocalServer, type LocalServerHandle } from '../src/index.js'
@@ -126,7 +129,21 @@ export interface TestServerOptions {
   readonly fetchImpl?: typeof fetch
   /** Extra environment for `loadServerConfig` (e.g. a control-plane URL). */
   readonly env?: Record<string, string>
+  /** Share a credential store across two servers, as a relaunch would. */
+  readonly secrets?: SecretsPort
+  /**
+   * Save an endpoint, model name and API key before the test runs, so the
+   * server behaves like an install the user has configured. Pass `false` to
+   * exercise the "no model yet" path.
+   */
+  readonly configureModel?: boolean
 }
+
+/** The endpoint and model name a configured test install uses. */
+export const TEST_MODEL = {
+  endpoint: 'https://model.example.test/v1',
+  model: 'test-model',
+} as const
 
 export function testEntitlement(overrides: Partial<Entitlement> = {}, now = Date.now()): Entitlement {
   return {
@@ -183,7 +200,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
   const entitlement = options.entitlement === null ? null : testEntitlement(options.entitlement ?? {}, now)
   if (entitlement !== null) writeEntitlementCache(config.entitlementCachePath, entitlement, now)
 
-  const secrets = new InMemorySecretStore()
+  const secrets = options.secrets ?? new InMemorySecretStore()
   const harness = new FakeHarness()
   const permission = new AllowPermission()
   const runtime = await DurableRuntime.open({
@@ -222,6 +239,16 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
         ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+    })
+  }
+
+  // Most tests want an install whose model is configured: without one the
+  // server refuses to start a task (S10 run 2, F4).
+  if (options.configureModel !== false) {
+    await secrets.set(SECRET_KEYS.modelApiKey(OPENAI_COMPATIBLE_PROVIDER_ID), 'test-key')
+    await request('PATCH', '/api/settings', {
+      modelEndpoint: TEST_MODEL.endpoint,
+      model: { provider: OPENAI_COMPATIBLE_PROVIDER_ID, model: TEST_MODEL.model },
     })
   }
 

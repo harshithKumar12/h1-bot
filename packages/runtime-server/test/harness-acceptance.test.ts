@@ -282,7 +282,7 @@ class TestWorld {
       const bot = await runtime.createBot({
         name: 'Long runner',
         permissionLevel: 'workspace_write',
-        model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+        model: { provider: 'openai-compatible', model: 'test-model' },
       })
       this.botId = bot.id
     }
@@ -319,7 +319,7 @@ class TestWorld {
         goal,
         workspaceDir: this.workspaceDir,
         permissionLevel: 'workspace_write',
-        model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+        model: { provider: 'openai-compatible', model: 'test-model' },
       },
       { todos },
     )

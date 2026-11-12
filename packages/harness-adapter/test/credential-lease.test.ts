@@ -3,22 +3,22 @@ import {
   InMemoryCredentialBroker,
   InMemoryPermission,
   InMemorySecrets,
-  SECRET_KEYS,
   type EventEnvelope,
   type HarnessStartOptions,
 } from '@h1bot/contracts'
 import { createHarnessAdapter } from '../src/adapter.js'
 import type { CoreHost, CoreHostFactoryInput, VendorEvent } from '../src/types.js'
+import { TEST_MODEL_ID, TEST_PROVIDER_ID, TEST_SECRET_KEY, testProviders } from './fixtures.js'
 
 const API_KEY = 'sk-lease-test-key-abcdef123456'
-const SECRET_KEY = SECRET_KEYS.modelApiKey('deepseek')
+const SECRET_KEY = TEST_SECRET_KEY
 
 const start: HarnessStartOptions = {
   taskId: 'task_lease',
   botId: 'bot_lease',
   goal: 'Draft the reply',
   workspaceDir: 'D:/work/ws',
-  model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+  model: { provider: TEST_PROVIDER_ID, model: TEST_MODEL_ID },
   permissionLevel: 'workspace_write',
 }
 
@@ -71,6 +71,7 @@ describe('per-run credential lease (HX16)', () => {
       secrets,
       credentials: broker,
       permission: new InMemoryPermission(),
+      providers: testProviders(),
       core: controlled.factory,
     })
 
@@ -107,6 +108,7 @@ describe('per-run credential lease (HX16)', () => {
       secrets: new InMemorySecrets(),
       credentials: broker,
       permission: new InMemoryPermission(),
+      providers: testProviders(),
       core: core('stay'),
     })
 
@@ -125,6 +127,7 @@ describe('per-run credential lease (HX16)', () => {
       secrets,
       credentials: broker,
       permission: new InMemoryPermission(),
+      providers: testProviders(),
       core: core(finishEvents),
     })
 
@@ -134,7 +137,7 @@ describe('per-run credential lease (HX16)', () => {
     const events: EventEnvelope[] = []
     await adapter.stream(run.runId, (event) => events.push(event))
     const diagnostic = events.find((event) => event.type === 'diagnostic')
-    expect(diagnostic?.payload).toMatchObject({ reason: 'credential.lease_failed', provider: 'deepseek' })
+    expect(diagnostic?.payload).toMatchObject({ reason: 'credential.lease_failed', provider: TEST_PROVIDER_ID })
     expect(JSON.stringify(events)).not.toContain(API_KEY)
   })
 })

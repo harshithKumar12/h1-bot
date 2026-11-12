@@ -14,6 +14,8 @@ export interface Props {
   readonly bot: BotRecord
   readonly locked: boolean
   readonly lockedReason: string | null
+  /** "Set up a model" when no endpoint/model/key is saved yet (F4). */
+  readonly modelProblem?: string | null
   readonly onSend: (input: SendInput) => Promise<boolean>
   readonly onOpenSettings: () => void
 }
@@ -22,7 +24,7 @@ export interface Props {
  * Glass pill composer (design-desktop §5): "+" attach, the message field, and
  * send. No model, folder or permission chips live here — those are bot settings.
  */
-export function Composer({ bot, locked, lockedReason, onSend }: Props) {
+export function Composer({ bot, locked, lockedReason, modelProblem = null, onSend, onOpenSettings }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<AttachmentRecord[]>([])
   const [sending, setSending] = useState(false)
@@ -34,7 +36,8 @@ export function Composer({ bot, locked, lockedReason, onSend }: Props) {
     setAttachments([])
   }, [bot.id])
 
-  const canSend = !locked && !sending && text.trim().length > 0
+  const blocked = locked || modelProblem !== null
+  const canSend = !blocked && !sending && text.trim().length > 0
 
   const submit = async (): Promise<void> => {
     if (!canSend) return
@@ -112,7 +115,7 @@ export function Composer({ bot, locked, lockedReason, onSend }: Props) {
           aria-label="Attach files"
           title="Attach files"
           onClick={() => fileRef.current?.click()}
-          disabled={locked}
+          disabled={blocked}
         >
           <Icon name="plus" size={18} />
         </button>
@@ -125,7 +128,7 @@ export function Composer({ bot, locked, lockedReason, onSend }: Props) {
           onChange={(event) => setText(event.target.value)}
           placeholder={`Message ${bot.name}`}
           aria-label={`Message ${bot.name}`}
-          disabled={locked}
+          disabled={blocked}
           aria-describedby={`${fileId}-hint`}
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -140,14 +143,22 @@ export function Composer({ bot, locked, lockedReason, onSend }: Props) {
           className="composer__send"
           aria-label="Send"
           disabled={!canSend}
-          title={locked ? (lockedReason ?? undefined) : 'Send (Ctrl+Enter)'}
+          title={locked ? (lockedReason ?? undefined) : modelProblem ?? 'Send (Ctrl+Enter)'}
         >
           <Icon name="send" size={16} />
         </button>
       </div>
 
-      <p id={`${fileId}-hint`} className={`composer__hint${locked ? ' composer__hint--locked' : ''}`}>
-        {locked ? (
+      <p id={`${fileId}-hint`} className={`composer__hint${blocked ? ' composer__hint--locked' : ''}`}>
+        {modelProblem !== null ? (
+          <>
+            <Icon name="alert" size={13} />
+            {modelProblem}
+            <button type="button" className="link-btn" onClick={onOpenSettings}>
+              Open settings
+            </button>
+          </>
+        ) : locked ? (
           <>
             <Icon name="lock" size={13} />
             {lockedReason}

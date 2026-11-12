@@ -27,7 +27,7 @@ describe('run event mapper (H4)', () => {
         {
           assistantMessageID: 'msg_1',
           agent: 'build',
-          model: { providerID: 'deepseek', id: 'deepseek-v4.1-flash' },
+          model: { providerID: 'openai-compatible', id: 'test-model' },
           started: 1_700_000_000_000,
         },
         1_700_000_000_001,
@@ -40,7 +40,7 @@ describe('run event mapper (H4)', () => {
     expect(payloadOf(started.draft)).toEqual({
       stepId: 'msg_1',
       agent: 'build',
-      model: { providerID: 'deepseek', id: 'deepseek-v4.1-flash' },
+      model: { providerID: 'openai-compatible', id: 'test-model' },
       startedAt: 1_700_000_000_000,
     })
 

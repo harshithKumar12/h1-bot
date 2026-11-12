@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Entitlement } from '@h1bot/contracts'
-import type { DeviceResponse } from '../src/services/device.js'
+import type { DeviceResponse, PairedDeviceResponse } from '../src/services/device.js'
 import {
   bodyOf,
   call,
@@ -163,35 +163,57 @@ describe('device pairing', () => {
     expect(errorCode(overLimit)).toBe('device_limit_reached')
   })
 
-  test('duplicate names are a conflict, case-insensitively', async () => {
+  test('pairing the same installation again replaces the device and rotates the credential', async () => {
     const harness = createHarness()
     const session = await signup(harness)
 
     const first = await mintPairingCode(harness, session.accessToken)
-    expect((await pairDevice(harness, session.accessToken, first.code, 'Office')).status).toBe(200)
+    const firstPaired = bodyOf<PairedDeviceResponse>(
+      await pairDevice(harness, session.accessToken, first.code, 'Studio PC'),
+    )
+    expect(typeof firstPaired.id).toBe('string')
+    expect(typeof firstPaired.credential).toBe('string')
 
+    // Same account, same computer, same name (case-insensitive): a valid
+    // one-time code replaces the old record instead of returning device_exists.
     const second = await mintPairingCode(harness, session.accessToken)
-    const duplicate = await pairDevice(harness, session.accessToken, second.code, 'office')
-    expect(duplicate.status).toBe(409)
-    expect(errorCode(duplicate)).toBe('device_exists')
+    const secondPaired = bodyOf<PairedDeviceResponse>(
+      await pairDevice(harness, session.accessToken, second.code, 'studio pc'),
+    )
+    expect(secondPaired.id).not.toBe(firstPaired.id)
+    expect(secondPaired.credential).not.toBe(firstPaired.credential)
+
+    // One device, not two.
+    const listed = bodyOf<DeviceResponse[]>(
+      await call(harness, 'GET', '/device', { token: session.accessToken }),
+    )
+    expect(listed.map((device) => device.id)).toEqual([secondPaired.id])
+
+    // The rotated credential works and the retired one no longer does.
+    expect((await call(harness, 'GET', '/entitlement', { token: secondPaired.credential })).status).toBe(200)
+    expect((await call(harness, 'GET', '/entitlement', { token: firstPaired.credential })).status).toBe(401)
   })
 
-  test('a duplicate-name conflict does not burn the code', async () => {
+  test('re-pairing the same installation does not need a free device slot', async () => {
     const harness = createHarness()
     const session = await signup(harness)
+    const entitlement = bodyOf<Entitlement>(
+      await call(harness, 'GET', '/entitlement', { token: session.accessToken }),
+    )
 
-    const first = await mintPairingCode(harness, session.accessToken)
-    expect((await pairDevice(harness, session.accessToken, first.code, 'Office')).status).toBe(200)
+    for (let index = 0; index < entitlement.deviceLimit; index += 1) {
+      const { code } = await mintPairingCode(harness, session.accessToken)
+      expect((await pairDevice(harness, session.accessToken, code, `Computer ${index + 1}`)).status).toBe(200)
+    }
 
-    const second = await mintPairingCode(harness, session.accessToken)
-    const duplicate = await pairDevice(harness, session.accessToken, second.code, 'office')
-    expect(duplicate.status).toBe(409)
-
-    // The consumption rolled back with the failed insert, so the same code still
-    // works once the name changes.
-    const retried = await pairDevice(harness, session.accessToken, second.code, 'Office 2')
-    expect(retried.status).toBe(200)
-    expect(bodyOf<DeviceResponse[]>(await call(harness, 'GET', '/device', { token: session.accessToken }))).toHaveLength(2)
+    // The account is full, but replacing a computer it already has is not a
+    // new computer, so the per-plan limit still holds.
+    const { code } = await mintPairingCode(harness, session.accessToken)
+    const replaced = await pairDevice(harness, session.accessToken, code, 'computer 1')
+    expect(replaced.status).toBe(200)
+    expect(
+      bodyOf<DeviceResponse[]>(await call(harness, 'GET', '/device', { token: session.accessToken })),
+    ).toHaveLength(entitlement.deviceLimit)
   })
 
   test('a device-limit conflict does not burn the code', async () => {

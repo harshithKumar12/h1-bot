@@ -1,12 +1,35 @@
 import { describe, expect, test } from 'bun:test'
-import { InMemoryPermission, InMemorySecrets, SECRET_KEYS } from '@h1bot/contracts'
+import { InMemoryPermission, InMemorySecrets, SECRET_KEYS, type ModelRef } from '@h1bot/contracts'
 import { createHarnessAdapter } from '../../harness-adapter/src/adapter.js'
+import {
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+  ProviderRegistry,
+  defineOpenAICompatibleProvider,
+} from '../../harness-adapter/src/provider/registry.js'
 import type { CoreHost, CoreHostFactoryInput, VendorEvent } from '../../harness-adapter/src/types.js'
 import { SqliteAuditLog } from '../src/index.js'
 import { fixture } from './helpers.js'
 
 const API_KEY = 'sk-audit-test-key-abcdef123456'
-const MODEL = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
+const MODEL_ID = 'test-model'
+const MODEL: ModelRef = { provider: OPENAI_COMPATIBLE_PROVIDER_ID, model: MODEL_ID }
+
+/**
+ * The adapter ships no provider of its own; a configured install registers the
+ * single generic OpenAI-compatible endpoint the user saved in Settings (S10 run
+ * 2, F4). These tests therefore register it explicitly.
+ */
+function providers(): ProviderRegistry {
+  return new ProviderRegistry([
+    defineOpenAICompatibleProvider({
+      id: OPENAI_COMPATIBLE_PROVIDER_ID,
+      label: 'OpenAI-compatible',
+      baseUrl: 'https://model.example.test/v1',
+      defaultModel: MODEL_ID,
+      models: [{ id: MODEL_ID, name: MODEL_ID, contextLimit: 128_000, outputLimit: 8_192 }],
+    }),
+  ])
+}
 
 /**
  * HX11 on the real path: the harness adapter accumulates the run's text and
@@ -15,7 +38,7 @@ const MODEL = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
  */
 async function harnessWith(events: readonly VendorEvent[]) {
   const secrets = new InMemorySecrets()
-  await secrets.set(SECRET_KEYS.modelApiKey('deepseek'), API_KEY)
+  await secrets.set(SECRET_KEYS.modelApiKey(OPENAI_COMPATIBLE_PROVIDER_ID), API_KEY)
   const core = async (_input: CoreHostFactoryInput): Promise<CoreHost> => ({
     async start() {
       // Emit after start resolves, the way a real session streams.
@@ -27,7 +50,7 @@ async function harnessWith(events: readonly VendorEvent[]) {
     async interrupt() {},
     async close() {},
   })
-  return createHarnessAdapter({ secrets, permission: new InMemoryPermission(), core })
+  return createHarnessAdapter({ secrets, permission: new InMemoryPermission(), core, providers: providers() })
 }
 
 const runEvents: readonly VendorEvent[] = [
@@ -67,7 +90,7 @@ describe('model_call audit rows (HX11)', () => {
       const row = rows[0]!
       expect(row.type).toBe('model_call')
       if (row.type !== 'model_call') throw new Error('unreachable')
-      expect(row.payload.model).toBe('deepseek-v4.1-flash')
+      expect(row.payload.model).toBe(MODEL_ID)
       expect(row.payload.tokensIn).toBe(120)
       expect(row.payload.tokensOut).toBe(30)
       expect(row.payload.response).toContain('Here is the plan')

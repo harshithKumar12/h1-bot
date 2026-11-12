@@ -81,9 +81,14 @@ export class DevicePairingService {
   async load(): Promise<PairingStatus> {
     const credential = await this.secrets.get(SECRET_KEYS.deviceToken)
     if (credential === null) {
+      this.credentialExpiresAt = null
+      this.settings.writeCredentialExpiresAt(null)
       this.entitlement.setClient(null)
       return this.status()
     }
+    // The token itself lives in the credential store; its lifetime is
+    // non-secret, so it is remembered here and survives a relaunch (F2/F3).
+    this.credentialExpiresAt = this.settings.readCredentialExpiresAt()
     this.attach(credential)
     return this.status()
   }
@@ -166,6 +171,7 @@ export class DevicePairingService {
   async forget(): Promise<void> {
     this.revoked = true
     this.credentialExpiresAt = null
+    this.settings.writeCredentialExpiresAt(null)
     await this.secrets.delete(SECRET_KEYS.deviceToken).catch((error: unknown) => {
       this.logger(`could not remove the device credential: ${safeCode(error)}`)
     })
@@ -181,6 +187,7 @@ export class DevicePairingService {
   private async storeCredential(paired: ControlPlanePairedDevice): Promise<void> {
     await this.secrets.set(SECRET_KEYS.deviceToken, paired.credential)
     this.credentialExpiresAt = paired.credentialExpiresAt
+    this.settings.writeCredentialExpiresAt(paired.credentialExpiresAt)
     this.revoked = false
     this.attach(paired.credential)
   }

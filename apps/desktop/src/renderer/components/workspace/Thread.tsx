@@ -23,6 +23,8 @@ export interface Props {
   readonly banners: readonly BannerModel[]
   readonly locked: boolean
   readonly lockedReason: string | null
+  /** Set when nothing is configured to run a model; blocks the composer (F4). */
+  readonly modelProblem?: string | null
   readonly readOnly: boolean
   readonly decidingId: string | null
   readonly panelOpen: boolean
@@ -101,6 +103,7 @@ export function Thread({
   banners,
   locked,
   lockedReason,
+  modelProblem = null,
   readOnly,
   decidingId,
   panelOpen,
@@ -291,6 +294,7 @@ export function Thread({
             bot={bot}
             locked={locked}
             lockedReason={lockedReason}
+            modelProblem={modelProblem}
             onSend={onSend}
             onOpenSettings={onOpenSettings}
           />

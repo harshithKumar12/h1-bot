@@ -191,7 +191,7 @@ describe('server lifecycle (R11-R13, V1-V3)', () => {
 
     const bot = await runtime.createBot({
       name: 'Interrupted',
-      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      model: { provider: 'openai-compatible', model: 'test-model' },
     })
     const task = await runtime.createTask({
       botId: bot.id,
@@ -228,7 +228,7 @@ describe('server lifecycle (R11-R13, V1-V3)', () => {
 
     const bot = await runtime.createBot({
       name: 'Waiting',
-      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      model: { provider: 'openai-compatible', model: 'test-model' },
     })
     const task = await runtime.createTask({
       botId: bot.id,
@@ -301,7 +301,7 @@ describe('server lifecycle (R11-R13, V1-V3)', () => {
 
     const bot = await handle.runtime.createBot({
       name: 'Owned',
-      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      model: { provider: 'openai-compatible', model: 'test-model' },
     })
     expect(bot.name).toBe('Owned')
 
@@ -310,7 +310,7 @@ describe('server lifecycle (R11-R13, V1-V3)', () => {
     await expect(
       handle.runtime.createBot({
         name: 'After close',
-        model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+        model: { provider: 'openai-compatible', model: 'test-model' },
       }),
     ).rejects.toThrow()
   })

@@ -2,6 +2,7 @@ import { FatalError, type ModelRef, type SecretsPort } from '@h1bot/contracts'
 import { safeMessage } from '../redact.js'
 import type { ProviderRuntimeOverrides } from '../types.js'
 import {
+  OPENAI_COMPATIBLE_PROVIDER_ID,
   defineOpenAICompatibleProvider,
   type ProviderSpec,
   type ResolvedProvider,
@@ -134,8 +135,8 @@ const DEFAULT_OUTPUT_LIMIT = 8_192
 
 /**
  * Map `.env` model/endpoint values onto the harness OpenAI-compatible provider
- * config (H6). The provider id is the part before `/` in `MODEL_NAME`, so
- * `deepseek/zro-free` becomes provider `deepseek` + model `zro-free`.
+ * config (H6). The provider id is the part before `/` in `MODEL_NAME` when one
+ * is given; a bare model id uses the generic `openai-compatible` id.
  *
  * Errors name the variable and never echo its value: the base URL may contain
  * credentials and the caller redacts before showing anything.
@@ -148,7 +149,7 @@ export function openAICompatibleProviderFromEnv(input: EnvProviderInput): EnvPro
     })
   }
   const slash = rawModel.indexOf('/')
-  const providerId = slash > 0 ? rawModel.slice(0, slash).trim() : 'openai'
+  const providerId = slash > 0 ? rawModel.slice(0, slash).trim() : OPENAI_COMPATIBLE_PROVIDER_ID
   const modelId = slash > 0 ? rawModel.slice(slash + 1).trim() : rawModel
   if (providerId === '' || modelId === '') {
     throw new FatalError('MODEL_NAME must be "<provider>/<model>" or a bare model id', {

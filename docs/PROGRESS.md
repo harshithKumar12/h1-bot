@@ -18,6 +18,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
+| L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
 
 ## Notes per session
 ### S0
@@ -1713,4 +1714,56 @@ Two one-line edits in `packages/runtime-server` follow the key the runtime now o
 - Not run on this branch, because the L10 sandbox-root bug makes them fail before any approval:
   `smoke:real`, a packaged installer run, and a real task through the local server. They are the
   first thing to rerun after L10 merges and this branch is rebased.
+
+### L9 (2026-11-12)
+
+**S10 run-3 fixes, branch `l9-model-settings-pairing` from `origin/main` `52976b5`.** The seven
+failures recorded for run 2 in `docs/release/ACCEPTANCE.md`, fixed and re-run on the installed
+Windows app. Nothing in `packages/contracts`, root config, safety or runtime internals changed.
+
+- **Settings.** `packages/runtime-server/src/settings.ts` keeps the endpoint and model name in the
+  runtime SQLite and the API key only in the OS credential store (`SecretsPort`, key
+  `model.openai-compatible.apiKey`); `GET /api/settings` returns `hasKey`, never the key. New
+  `POST /api/settings/test` makes one minimal `chat/completions` call and answers with distinct
+  messages for unreachable, rejected key, unknown model and HTTP failure. `SettingsDialog` is
+  runtime-backed and `lib/model-config.ts` (browser-storage settings) is deleted.
+- **One generic provider.** `DEFAULT_PROVIDER_SPECS` is empty; `defineOpenAICompatibleProvider`
+  builds the provider from Settings at run time and `ProviderRegistry` gained an optional
+  `resolveMissing`. A bot with no model stores the neutral `unconfigured` placeholder;
+  `checkModelReady` returns `model_missing`/`model_key_missing`, `POST /api/tasks` answers 409, and
+  the workspace shows "Set up a model" (or "Add your model API key") with the composer closed.
+  `modelForBot` falls back to the Settings model, so saving Settings makes existing bots runnable.
+  The dev `.env` path (`providerFromDevEnv`) stays dev-only.
+- **Relaunch.** `App` boots through `pairing.check()` + `POST /api/pairing/retry`; `status.paired`
+  is true even when the probe reports `offline`, so a valid credential opens the workspace and the
+  pairing screen only appears without one. The credential expiry is persisted
+  (`credentialExpiresAt`) so the offline grace window is real.
+- **Typed code.** The "Enter a code" screen (`CodeEntryPage`) calls `POST /api/pairing/redeem`.
+  `control-plane.ts` now preserves the control plane's own error sentence (flat or nested,
+  <= 300 chars) instead of "The account service refused that request", so wrong, reused and
+  expired codes read "This pairing code is not valid. Start pairing again."
+- **Re-pairing.** `pairDevice` revokes the same-name active device for the same account on the same
+  installation, then inserts a fresh row with a rotated credential; the per-plan device limit is
+  still enforced and the web account page keeps its Remove button.
+- **Icon.** `assets/brand/app-icon.png` replaced with the supplied artwork (1254 -> 1024 LANCZOS,
+  RGBA, no crop); `bun run icons` regenerated `icon.ico`, `icon.icns`, `icon.png`, `taskbar.png`,
+  `tray.png`, `tray@2x.png`. Before/after in `docs/qa/screens/installed-3/`.
+
+Gates on this branch: `bun run lint` exit 0; `bun run typecheck` exit 0 (12 packages); `bun run
+test` exit 0, 1600 pass / 0 fail (design-tokens 4, contracts 58, notifier 44, harness-adapter 85,
+automation 291, safety 367, sandbox 27, api 122, web 98, runtime 121, runtime-server 121, desktop
+262 in 33 files); `bun run build` exit 0.
+
+Installed run 3 (full report: `docs/release/ACCEPTANCE.md`, last section; screenshots
+`docs/qa/screens/installed-3/`): installer `h1bot-0.0.0-windows-x64.exe`, 170,578,083 bytes,
+SHA-256 `64B58C51...2B6C25A`, `NotSigned`, silent `/S` exit 0. Items 1-6 PASS with screenshots;
+D11 ticked.
+
+**Not verified, and deliberately not fixed here:** `main` has the known L10 defect where the
+sandbox root folder is never created, so a real task fails `sandbox_unavailable` before approval.
+On this installed build the task starts with the Settings model
+(`{"provider":"openai-compatible","model":"claude-fable-5.1"}`) and then fails
+`{"code":"sandbox_unavailable","message":"The sandbox folder could not be created."}`. The
+installed app running a task to completion (approval -> kill -> resume) and `bun run smoke:real`
+are therefore not proven and must be re-run after L10 merges. **Q8 stays unticked.**
 

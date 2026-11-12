@@ -1,55 +1,63 @@
 import { describe, expect, test } from 'bun:test'
 import { FatalError, SECRET_KEYS, isH1BotError, type ModelRef } from '@h1bot/contracts'
 import {
-  DEEPSEEK_PROVIDER,
-  DEEPSEEK_V41_FLASH,
+  DEFAULT_PROVIDER_SPECS,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
   ProviderRegistry,
   defineOpenAICompatibleProvider,
   type ProviderSpec,
 } from '../src/provider/registry.js'
 
-const deepseekRef: ModelRef = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
+const userSpec = defineOpenAICompatibleProvider({
+  id: OPENAI_COMPATIBLE_PROVIDER_ID,
+  label: 'OpenAI-compatible',
+  baseUrl: 'http://127.0.0.1:20128/v1',
+  defaultModel: 'user-model',
+  models: [{ id: 'user-model', name: 'user-model', contextLimit: 128_000, outputLimit: 8_192 }],
+  parallelToolCalls: false,
+})
+
+const userRef: ModelRef = { provider: OPENAI_COMPATIBLE_PROVIDER_ID, model: 'user-model' }
+
+/** A registry in the state a configured install produces: one built provider. */
+function configured(): ProviderRegistry {
+  return new ProviderRegistry([userSpec])
+}
 
 describe('provider registry (H2/H3/H6)', () => {
-  test('ships DeepSeek V4.1 Flash as the default provider path', () => {
+  test('ships no provider at all', () => {
     const registry = new ProviderRegistry()
-    expect(registry.list().map((spec) => spec.id)).toEqual(['deepseek'])
-
-    const spec = registry.require('deepseek')
-    expect(spec).toBe(DEEPSEEK_PROVIDER)
-    expect(spec.package).toBe('@h1bot/ai/providers/deepseek')
-    expect(spec.defaultBaseUrl).toBe('https://api.deepseek.com/v1')
-    expect(spec.defaultModel).toBe('deepseek-v4.1-flash')
-    expect(spec.parallelToolCalls).toBe(false)
-    expect(spec.models[0]).toBe(DEEPSEEK_V41_FLASH)
-    expect(DEEPSEEK_V41_FLASH.reasoning?.efforts).toEqual(['low', 'medium', 'high'])
+    expect(DEFAULT_PROVIDER_SPECS).toEqual([])
+    expect(registry.list()).toEqual([])
+    // Nothing is baked in, so an unconfigured app cannot reach a vendor.
+    expect(() => registry.resolve(userRef)).toThrow(/Unknown model provider/)
   })
 
   test('resolves a ModelRef to provider, model and canonical secret name', () => {
-    const registry = new ProviderRegistry()
-    const resolved = registry.resolve(deepseekRef)
-    expect(resolved.spec.id).toBe('deepseek')
-    expect(resolved.model.id).toBe('deepseek-v4.1-flash')
-    expect(resolved.secretKey).toBe(SECRET_KEYS.modelApiKey('deepseek'))
-    expect(resolved.secretKey).toBe('model.deepseek.apiKey')
-    expect(resolved.baseUrl).toBe('https://api.deepseek.com/v1')
+    const registry = configured()
+    const resolved = registry.resolve(userRef)
+    expect(resolved.spec.id).toBe(OPENAI_COMPATIBLE_PROVIDER_ID)
+    expect(resolved.model.id).toBe('user-model')
+    expect(resolved.secretKey).toBe(SECRET_KEYS.modelApiKey(OPENAI_COMPATIBLE_PROVIDER_ID))
+    expect(resolved.secretKey).toBe('model.openai-compatible.apiKey')
+    expect(resolved.baseUrl).toBe('http://127.0.0.1:20128/v1')
   })
 
-  test('a model base URL overrides the registry default', () => {
-    const registry = new ProviderRegistry()
-    const resolved = registry.resolve({ ...deepseekRef, baseUrl: 'http://127.0.0.1:8080/v1' })
+  test('a model base URL overrides the provider default', () => {
+    const registry = configured()
+    const resolved = registry.resolve({ ...userRef, baseUrl: 'http://127.0.0.1:8080/v1' })
     expect(resolved.baseUrl).toBe('http://127.0.0.1:8080/v1')
     expect(resolved.modelRef.baseUrl).toBe('http://127.0.0.1:8080/v1')
   })
 
   test('an empty model id falls back to the provider default', () => {
-    const registry = new ProviderRegistry()
-    const resolved = registry.resolve({ provider: 'deepseek', model: '' })
-    expect(resolved.model.id).toBe('deepseek-v4.1-flash')
+    const registry = configured()
+    const resolved = registry.resolve({ provider: OPENAI_COMPATIBLE_PROVIDER_ID, model: '' })
+    expect(resolved.model.id).toBe('user-model')
   })
 
   test('unknown providers fail closed with a key-free error', () => {
-    const registry = new ProviderRegistry()
+    const registry = configured()
     try {
       registry.resolve({ provider: 'mystery', model: 'x' })
       throw new Error('expected resolve to throw')
@@ -62,16 +70,42 @@ describe('provider registry (H2/H3/H6)', () => {
   })
 
   test('unknown models fail closed instead of guessing', () => {
-    const registry = new ProviderRegistry()
-    expect(() => registry.resolve({ provider: 'deepseek', model: 'gpt-9' })).toThrow(
-      /Unknown model gpt-9 for provider deepseek/,
+    const registry = configured()
+    expect(() => registry.resolve({ provider: OPENAI_COMPATIBLE_PROVIDER_ID, model: 'gpt-9' })).toThrow(
+      /Unknown model gpt-9 for provider openai-compatible/,
     )
   })
 
   test('rejects a non-http base URL', () => {
-    const registry = new ProviderRegistry()
-    expect(() => registry.resolve({ provider: 'deepseek', model: 'deepseek-v4.1-flash', baseUrl: 'file:///etc/passwd' })).toThrow(
-      /invalid base URL/,
+    const registry = configured()
+    expect(() =>
+      registry.resolve({
+        provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+        model: 'user-model',
+        baseUrl: 'file:///etc/passwd',
+      }),
+    ).toThrow(/invalid base URL/)
+  })
+
+  /**
+   * F4: the runtime has no built-in provider. It passes a resolver that builds
+   * one from the settings the user saved, so a model typed into Settings works
+   * without the registry shipping anything.
+   */
+  test('builds a provider on demand from a resolver instead of a shipped list', () => {
+    const registry = new ProviderRegistry([], { resolveMissing: (ref) => (ref.provider === userSpec.id ? userSpec : null) })
+    expect(registry.list()).toEqual([])
+    const resolved = registry.resolve(userRef)
+    expect(resolved.spec.id).toBe(OPENAI_COMPATIBLE_PROVIDER_ID)
+    expect(resolved.baseUrl).toBe('http://127.0.0.1:20128/v1')
+    // Deliberately not cached: a settings change must take effect immediately.
+    expect(registry.has(OPENAI_COMPATIBLE_PROVIDER_ID)).toBe(false)
+  })
+
+  test('the resolver cannot answer for a different provider id', () => {
+    const registry = new ProviderRegistry([], { resolveMissing: () => userSpec })
+    expect(() => registry.resolve({ provider: 'other-provider', model: 'x' })).toThrow(
+      /resolved to openai-compatible/,
     )
   })
 
@@ -96,14 +130,7 @@ describe('provider registry (H2/H3/H6)', () => {
 
   test('refuses malformed provider specs', () => {
     const registry = new ProviderRegistry()
-    const base: ProviderSpec = {
-      id: 'bad',
-      label: 'Bad',
-      package: '@h1bot/ai/providers/deepseek',
-      defaultBaseUrl: 'https://example.com',
-      defaultModel: 'm',
-      models: [],
-    }
+    const base: ProviderSpec = userSpec
     expect(() => registry.register({ ...base, models: [] })).toThrow(/no models/)
     expect(() => registry.register({ ...base, id: '', models: base.models })).toThrow(/id is required/)
   })

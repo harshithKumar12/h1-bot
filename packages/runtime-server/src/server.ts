@@ -14,6 +14,7 @@ import {
   type PolicyPlanStep,
   type TaskState,
 } from '@h1bot/contracts'
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from '@h1bot/harness-adapter'
 import {
   isInternalSecretName,
   type DurableRuntime,
@@ -31,6 +32,7 @@ import {
   type LocalApiGuard,
 } from '@h1bot/safety'
 import type { SecretsPort } from '@h1bot/contracts'
+import { SECRET_KEYS } from '@h1bot/contracts'
 import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
@@ -42,6 +44,7 @@ import { EntitlementService } from './entitlement.js'
 import { badRequest, conflict, LocalServerError, notFound, planBlocked } from './errors.js'
 import type { DevicePairingService, PairDeviceInput } from './pairing-service.js'
 import type { SettingsStore } from './settings.js'
+import { UNCONFIGURED_MODEL, checkModelReady, testModelConnection } from './settings.js'
 import { RuntimeEventHub } from './event-hub.js'
 import { inspectLock } from './instance-lock.js'
 import {
@@ -87,9 +90,16 @@ export interface LocalServerOptions {
   readonly harness?: HarnessBridge
   readonly now?: () => number
   readonly logger?: (line: string) => void
+  /** Injected `fetch` for the Test connection call (tests); defaults to global. */
+  readonly fetchImpl?: typeof fetch
 }
 
-const DEFAULT_MODEL: ModelRef = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
+/**
+ * Bot and task models come from Settings, never from a built-in vendor default
+ * (F4). A bot created before any model is configured stores the placeholder
+ * `UNCONFIGURED_MODEL`; task start is then refused with a clear state instead of
+ * a fatal run failure.
+ */
 const MAX_EVENT_HISTORY = 200
 
 interface JsonObject {
@@ -172,7 +182,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
-function parseRunner(value: unknown): RunnerSpec {
+function parseRunner(value: unknown, fallbackModel: ModelRef): RunnerSpec {
   if (!isObject(value)) {
     throw badRequest('invalid_runner', 'A workflow needs a runner.')
   }
@@ -185,7 +195,7 @@ function parseRunner(value: unknown): RunnerSpec {
   if (permissionLevel === null) {
     throw badRequest('invalid_permission_level', 'That permission level is not recognised.')
   }
-  return { botId, workspaceDir, permissionLevel, model: parseModel(value.model) ?? DEFAULT_MODEL }
+  return { botId, workspaceDir, permissionLevel, model: parseModel(value.model) ?? fallbackModel }
 }
 
 function automationEventRoute(
@@ -413,6 +423,31 @@ export function createRequestHandler(
 
   const workspaceDirFor = (botId: string): string =>
     options.workspaceStore.get(botId) ?? options.workspaceStore.resolveFor(botId, null)
+
+  /**
+   * The model a new bot inherits: the one saved in Settings, or a neutral empty
+   * reference when nothing is configured. The empty reference is only stored as
+   * a placeholder — `checkModelReady` refuses to start a task until the user
+   * configures a model (S10 run 2, F4).
+   */
+  const effectiveModel = (): ModelRef => options.settings.readAll().model ?? UNCONFIGURED_MODEL
+
+  /**
+   * `GET /api/settings`. The endpoint and model name are not secrets and come
+   * back as stored; the API key never does — only whether one is saved, which is
+   * all the UI needs to label the field (F4).
+   */
+  const settingsView = async (): Promise<Record<string, unknown>> => {
+    const current = options.settings.readAll()
+    const provider = current.model?.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID
+    return {
+      endpoint: current.endpoint,
+      modelEndpoint: current.modelEndpoint,
+      model: current.model,
+      permissionLevel: current.permissionLevel,
+      hasKey: await options.secrets.has(SECRET_KEYS.modelApiKey(provider)),
+    }
+  }
 
   /** Automation is paid and account-scoped: an unpaired computer fails closed. */
   const automationAccount = (): string => {
@@ -647,7 +682,7 @@ export function createRequestHandler(
           name,
           ...(optionalStr(body.instructions) === undefined ? {} : { instructions: body.instructions as string }),
           ...(permissionLevel === null ? {} : { permissionLevel }),
-          model: parseModel(body.model) ?? DEFAULT_MODEL,
+          model: parseModel(body.model) ?? effectiveModel(),
         },
         check.entitlement === null ? {} : { maxBots: check.entitlement.botLimit },
       )
@@ -674,7 +709,7 @@ export function createRequestHandler(
           ? {}
           : { instructions: body.instructions === null ? null : String(body.instructions) }),
         ...(permission === null || permission === undefined ? {} : { permissionLevel: permission }),
-        ...(body.model === undefined ? {} : { model: parseModel(body.model) ?? DEFAULT_MODEL }),
+        ...(body.model === undefined ? {} : { model: parseModel(body.model) ?? effectiveModel() }),
       })
       if (body.workspaceDir !== undefined) {
         options.workspaceStore.set(botId, str(body.workspaceDir))
@@ -730,13 +765,21 @@ export function createRequestHandler(
       }
       const workspaceDir = str(body.workspaceDir) ?? workspaceDirFor(bot.id)
       const todos = parseTodos(body.todos)
+      // F4: a task that cannot reach a model never enters the queue. The user
+      // sees "Set up a model" in the UI instead of a fatal run failure.
+      const readiness = await checkModelReady(
+        options.settings,
+        options.secrets,
+        parseModel(body.model) ?? bot.model,
+      )
+      if (!readiness.ready) throw conflict(readiness.code, readiness.message)
       const task = await options.runtime.createTask(
         {
           botId,
           goal,
           workspaceDir,
           permissionLevel: permissionLevel ?? bot.permissionLevel,
-          model: parseModel(body.model) ?? bot.model,
+          model: readiness.model,
           ...(str(body.instructions) === null
             ? bot.instructions === undefined
               ? {}
@@ -1071,11 +1114,31 @@ export function createRequestHandler(
 
     // ---------------------------------------------------------------- settings
     if (route.length === 1 && route[0] === 'settings' && method === 'GET') {
-      sendJson(res, 200, options.settings.readAll())
+      sendJson(res, 200, await settingsView())
       return
     }
     if (route.length === 1 && route[0] === 'settings' && method === 'PATCH') {
-      sendJson(res, 200, options.settings.patch(await readJson(req)))
+      await options.settings.patch(await readJson(req))
+      // The patch answer carries `hasKey` too, so the dialog can update its
+      // "a key is saved" state without a second round trip.
+      sendJson(res, 200, await settingsView())
+      return
+    }
+    if (route.length === 2 && route[0] === 'settings' && route[1] === 'test' && method === 'POST') {
+      // A real check, not a form validation: one minimal request to the
+      // endpoint with the stored key (F4).
+      const body = await readJson(req)
+      sendJson(
+        res,
+        200,
+        await testModelConnection({
+          settings: options.settings,
+          secrets: options.secrets,
+          ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+          endpoint: body.modelEndpoint,
+          model: body.model,
+        }),
+      )
       return
     }
 
@@ -1093,7 +1156,7 @@ export function createRequestHandler(
       const body = await readJson(req)
       const name = str(body.name)
       if (name === null) throw badRequest('invalid_workflow', 'A workflow needs a name.')
-      const runner = parseRunner(body.runner)
+      const runner = parseRunner(body.runner, effectiveModel())
       if (!Array.isArray(body.steps) || body.steps.length === 0) {
         throw badRequest('invalid_workflow', 'A workflow needs at least one step.')
       }

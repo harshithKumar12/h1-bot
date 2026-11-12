@@ -4,21 +4,24 @@ import {
   SECRET_KEYS,
   type ApprovalRequestRecord,
   type Entitlement,
+  type ModelRef,
   type NotificationMessage,
   type PolicyDecisionRecord,
+  type SecretsPort,
   type StandingApprovalRef,
   type Task,
 } from '@h1bot/contracts'
 import {
-  DEFAULT_MODEL,
   type AccountRecord,
   type BotRecord,
   type Connectivity,
   type DesktopBackend,
   type DesktopDeps,
   type LiveStep,
+  type ModelSettingsView,
   type PluginRecord,
   type RoutineRecord,
+  type SettingsClient,
   type ThreadItem,
 } from './types'
 import { createMockPairingClient, type PairingClient } from './pairing-client'
@@ -54,6 +57,8 @@ export interface DesktopDepsOptions {
   readonly plugins?: readonly PluginRecord[]
   readonly openExternal?: (url: string) => void
   readonly pairing?: PairingClient
+  /** Replace the in-memory settings client (tests for the unconfigured state). */
+  readonly settings?: SettingsClient
   /**
    * Dev-only: attach a fixture `DesktopBackend` that answers the work-panel
    * routes, so `?preview=panel` screenshots show the wired views with rows.
@@ -72,6 +77,14 @@ const ACCOUNT: AccountRecord = {
   initials: 'PU',
   computers: 2,
 }
+
+/** The preview behaves like a configured install so screenshots show real rows. */
+const PREVIEW_MODEL: ModelRef = {
+  provider: 'openai-compatible',
+  model: 'example-model',
+}
+
+const PREVIEW_MODEL_ENDPOINT = 'https://model.example.test/v1'
 
 const BUILD_DIR = 'C:\\Users\\preview\\Projects\\build'
 const RESEARCH_DIR = 'C:\\Users\\preview\\Projects\\research'
@@ -92,7 +105,7 @@ function seedBots(now: number): BotRecord[] {
       unread: 1,
       workspaceDir: BUILD_DIR,
       permissionLevel: 'workspace_write',
-      model: DEFAULT_MODEL,
+      model: PREVIEW_MODEL,
       standingInstructions: 'Keep the dependency tree inside package.json. Never edit lockfiles by hand.',
     },
     {
@@ -107,7 +120,7 @@ function seedBots(now: number): BotRecord[] {
       unread: 0,
       workspaceDir: RESEARCH_DIR,
       permissionLevel: 'read_only',
-      model: DEFAULT_MODEL,
+      model: PREVIEW_MODEL,
       standingInstructions: 'Report only real changes. Never guess a value you did not read.',
     },
     {
@@ -122,7 +135,7 @@ function seedBots(now: number): BotRecord[] {
       unread: 0,
       workspaceDir: REPORT_DIR,
       permissionLevel: 'workspace_write',
-      model: DEFAULT_MODEL,
+      model: PREVIEW_MODEL,
       standingInstructions: 'Keep the report under one page and cite the run ids.',
     },
     {
@@ -137,7 +150,7 @@ function seedBots(now: number): BotRecord[] {
       unread: 0,
       workspaceDir: NOTES_DIR,
       permissionLevel: 'read_only',
-      model: DEFAULT_MODEL,
+      model: PREVIEW_MODEL,
       standingInstructions: '',
     },
   ]
@@ -154,7 +167,7 @@ async function seedTasks(runtime: InMemoryRuntime): Promise<SeededTasks> {
   const base = {
     workspaceDir: BUILD_DIR,
     permissionLevel: 'workspace_write' as const,
-    model: DEFAULT_MODEL,
+    model: PREVIEW_MODEL,
   }
 
   const build = await runtime.createTask({
@@ -678,13 +691,58 @@ function defaultEntitlement(now: number): Entitlement {
   }
 }
 
+/**
+ * MOCK settings store: the same view the local server returns, kept in memory.
+ * `hasKey` is derived from SecretsPort on every read, so saving or deleting a key
+ * through the dialog behaves like the real runtime. Nothing here touches browser
+ * storage.
+ */
+function mockSettingsClient(secrets: SecretsPort): SettingsClient {
+  let modelEndpoint: string | null = PREVIEW_MODEL_ENDPOINT
+  let model: ModelRef | null = PREVIEW_MODEL
+
+  const view = async (): Promise<ModelSettingsView> => ({
+    modelEndpoint,
+    model,
+    hasKey: await secrets.has(SECRET_KEYS.modelApiKey(PREVIEW_MODEL.provider)),
+  })
+
+  return {
+    read: view,
+    save: async (patch) => {
+      if (patch.modelEndpoint !== undefined) {
+        const trimmed = patch.modelEndpoint === null ? '' : patch.modelEndpoint.trim().replace(/\/+$/, '')
+        modelEndpoint = trimmed === '' ? null : trimmed
+      }
+      if (patch.model !== undefined) {
+        model = patch.model === null || patch.model.model.trim() === '' ? null : patch.model
+      }
+      return view()
+    },
+    test: async (values) => {
+      const endpoint = values?.modelEndpoint ?? modelEndpoint
+      const tested = values?.model ?? model
+      if (endpoint === null || endpoint.trim() === '') {
+        return { ok: false, message: 'Add the endpoint base URL first.' }
+      }
+      if (tested === null || tested.model.trim() === '') {
+        return { ok: false, message: 'Add the model name first.' }
+      }
+      if (!(await secrets.has(SECRET_KEYS.modelApiKey(tested.provider)))) {
+        return { ok: false, message: 'Add an API key first.' }
+      }
+      return { ok: true, message: 'Connected. The endpoint answered for this model.' }
+    },
+  }
+}
+
 export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promise<DesktopDeps> {
   const now = options.now ?? Date.now()
   const includeBots = options.includeBots !== false
   const runtime = new InMemoryRuntime()
   const secrets = new InMemorySecrets()
   // A saved key is represented by presence only; the UI never receives its value.
-  await secrets.set(SECRET_KEYS.modelApiKey(DEFAULT_MODEL.provider), 'credential-stored-in-os-store')
+  await secrets.set(SECRET_KEYS.modelApiKey(PREVIEW_MODEL.provider), 'credential-stored-in-os-store')
 
   const tasks = await seedTasks(runtime)
   const bots = includeBots
@@ -719,6 +777,7 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
     liveSteps: includeBots ? seedLiveSteps() : {},
     plugins: [...(options.plugins ?? [])],
     pairing: options.pairing ?? createMockPairingClient(),
+    settings: options.settings ?? mockSettingsClient(secrets),
     now: options.now === undefined ? () => Date.now() : () => now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
     ...(options.harnessPreview === undefined

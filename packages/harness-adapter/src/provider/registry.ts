@@ -42,30 +42,19 @@ export interface ResolvedProvider {
 }
 
 /**
- * DeepSeek V4.1 Flash — the first supported path (H3). It speaks the
- * OpenAI-compatible chat protocol. Parallel tool calls are forced off: the
- * host then has to issue one call per turn, which is the sequential case the
- * integration test covers.
+ * The one provider id the desktop speaks: a generic OpenAI-compatible endpoint
+ * the user points at their own key. The model name comes from settings, never
+ * from a built-in list, so no vendor is baked into the app (H3/H6).
  */
-export const DEEPSEEK_V41_FLASH: ModelSpec = Object.freeze({
-  id: 'deepseek-v4.1-flash',
-  name: 'DeepSeek V4.1 Flash',
-  contextLimit: 128_000,
-  outputLimit: 8_192,
-  reasoning: Object.freeze({ efforts: Object.freeze(['low', 'medium', 'high']), defaultEffort: 'medium' }),
-})
+export const OPENAI_COMPATIBLE_PROVIDER_ID = 'openai-compatible'
 
-export const DEEPSEEK_PROVIDER: ProviderSpec = Object.freeze({
-  id: 'deepseek',
-  label: 'DeepSeek',
-  package: '@h1bot/ai/providers/deepseek',
-  defaultBaseUrl: 'https://api.deepseek.com/v1',
-  defaultModel: DEEPSEEK_V41_FLASH.id,
-  models: Object.freeze([DEEPSEEK_V41_FLASH]),
-  parallelToolCalls: false,
-})
-
-export const DEFAULT_PROVIDER_SPECS: readonly ProviderSpec[] = Object.freeze([DEEPSEEK_PROVIDER])
+/**
+ * No provider ships built in. A packaged registry with a vendor default would
+ * route a fresh install at that vendor's endpoint and key name; instead the
+ * caller (the runtime, from saved settings) registers one generic
+ * OpenAI-compatible provider at boot and again whenever settings change.
+ */
+export const DEFAULT_PROVIDER_SPECS: readonly ProviderSpec[] = Object.freeze([])
 
 /** Make a generic OpenAI-compatible provider without touching adapter code. */
 export function defineOpenAICompatibleProvider(input: {
@@ -87,15 +76,26 @@ export function defineOpenAICompatibleProvider(input: {
   }
 }
 
+export interface ProviderRegistryOptions {
+  /**
+   * Builds a provider for a `ModelRef` the registry does not hold. The runtime
+   * uses this to turn the endpoint and model names saved in Settings into a
+   * provider at run time, so a change takes effect without a restart.
+   */
+  readonly resolveMissing?: (ref: ModelRef) => ProviderSpec | null
+}
+
 /**
  * Provider switch point (H6). Unknown providers fail closed with a clear,
  * key-free error instead of silently falling back to another vendor.
  */
 export class ProviderRegistry {
   private readonly specs = new Map<string, ProviderSpec>()
+  private readonly resolveMissing: ProviderRegistryOptions['resolveMissing']
 
-  constructor(specs: readonly ProviderSpec[] = DEFAULT_PROVIDER_SPECS) {
+  constructor(specs: readonly ProviderSpec[] = DEFAULT_PROVIDER_SPECS, options: ProviderRegistryOptions = {}) {
     for (const spec of specs) this.register(spec)
+    this.resolveMissing = options.resolveMissing
   }
 
   register(spec: ProviderSpec): this {
@@ -131,7 +131,7 @@ export class ProviderRegistry {
 
   /** Resolve a ModelRef to a provider + model + effective endpoint. */
   resolve(ref: ModelRef, overrides?: { readonly baseUrl?: string }): ResolvedProvider {
-    const spec = this.require(ref.provider)
+    const spec = this.specFor(ref)
     const modelID = ref.model && ref.model.length > 0 ? ref.model : spec.defaultModel
     const model = spec.models.find((entry) => entry.id === modelID)
     if (!model) {
@@ -154,5 +154,24 @@ export class ProviderRegistry {
       baseUrl,
       secretKey: SECRET_KEYS.modelApiKey(spec.id),
     }
+  }
+
+  /**
+   * A registered provider, or one built on demand from the saved settings. The
+   * built provider is returned per call and never cached: the user may change
+   * the endpoint or model name in Settings while the runtime is running.
+   */
+  private specFor(ref: ModelRef): ProviderSpec {
+    const known = this.specs.get(ref.provider)
+    if (known !== undefined) return known
+    const built = this.resolveMissing?.(ref) ?? null
+    if (built === null) return this.require(ref.provider)
+    if (built.id !== ref.provider) {
+      throw new FatalError(`Provider ${ref.provider} resolved to ${built.id}`, {
+        code: 'invalid_provider',
+        details: { provider: ref.provider },
+      })
+    }
+    return built
   }
 }

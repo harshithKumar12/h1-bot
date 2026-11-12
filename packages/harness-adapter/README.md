@@ -4,7 +4,7 @@
 - **Checklist items:** H1–H6
 
 ## Purpose
-Thin HarnessPort adapter over the vendored OpenCode core (packages/opencode-core). The ONLY code that imports vendored internals. First provider: DeepSeek V4.1 Flash via OpenAI-compatible endpoint, key from SecretsPort.
+Thin HarnessPort adapter over the vendored OpenCode core (packages/opencode-core). The ONLY code that imports vendored internals. Ships no provider of its own: the runtime registers the user's OpenAI-compatible endpoint and model name, and the key comes from SecretsPort.
 
 ## Status
 Stub created by **S0** in Wave 0. No feature code yet: this package exists so the
