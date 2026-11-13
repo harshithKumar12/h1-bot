@@ -858,3 +858,114 @@ Everything else in items 1-5 is proven with the screenshots above.
 | Q8 packaged six-step journey against a live control plane | **still not ticked** | the journey reaches the task step, but the run stops at `sandbox_unavailable` (L10); items 1-6 are proven, the end-to-end task is not |
 | D11 sign-in and device authorization screens | **PASS** | installed app pairs from a typed code, re-pairs on the same installation, relaunches straight into the workspace, and shows a clear refusal for wrong/used/expired codes |
 
+## Run 4 — 2026-11-13 (installed build, full journey plus the extra checks)
+
+Status: **the six-step journey passes end to end on the installed build**, including a
+task that asks for approval, is killed mid-step, is relaunched and finishes with a
+single execution. **Two defects remain** and keep the gate closed: stopping the local
+runtime leaves the window on stale data with no blocking error (D1), and an approval
+that was pending when the app was killed stays "Approval needed" after the relaunch,
+resume and approval (D2). The remaining extra checks pass.
+
+Everything below was run against a **packaged, installed** build (never `bun run dev`).
+Screenshots are in `docs/qa/screens/installed-3/`.
+
+### Artifacts
+
+| Field | CI artifact | Installed for the journey |
+|---|---|---|
+| Commit | `d09982a2e3f67a929a934dbbc98dab0bc2730ea4` (`origin/main` at run start) | same `d09982a` |
+| CI run | `release-desktop.yml` run `43469531135`, `channel=dev` (`windows`, `macos`, `publish` all success) | - |
+| File | `h1bot-windows` artifact → `h1bot-0.0.0-windows-x64.exe` | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Size | `169,081,756` bytes | `170,495,731` bytes |
+| SHA-256 | `1CCF1EF6BD22676A400EEF45AD3ECE909C3BC1FFC340E4BC6213037C6D056760` — recomputed and equal to the published `SHA256SUMS` / `manifest.json` | `1805D16B5FC5B4CCD0EAC97F89D32705DA3B5BE2F6FC732671EBC34848AEFD6E` |
+| Signature | `NotSigned` (no signer certificate on this host) | `NotSigned` |
+| Baked URLs | **production** — `https://api.h1bot.app`, `https://h1bot.app` (`apps/desktop/dist/shell/build-config.json` inside the asar) | `http://127.0.0.1:8787`, `http://127.0.0.1:5174` (`H1BOT_CHANNEL=dev`) |
+| Install | silent `/S`, exit 0; launched once (`00-ci-installer-launch.png`) | silent `/S`, exit 0 (over the CI install) |
+
+**Why two artifacts.** The CI installer is the release artifact and its hash verifies,
+but it is wired to the production control plane, so it cannot exercise a localhost
+`apps/api`/`apps/web` pair. It was installed once to confirm install and launch; the
+journey itself used the local-URL build produced from the same commit with
+`H1BOT_CONTROL_PLANE_URL=http://127.0.0.1:8787`,
+`H1BOT_WEBSITE_URL=http://127.0.0.1:5174`, `H1BOT_CHANNEL=dev`. The installed app's
+`GET /api/bootstrap` links (`website`, `account`, `pairing`) point at
+`http://127.0.0.1:5174`, which confirms which build is running.
+
+The local build needed `-c.electronDist=D:\Temp\opencode\electron-dist` because
+`electron-builder`'s Electron download fails with `read ECONNRESET` on this host; the
+app it packages is the same commit's build.
+
+### Environment (exactly as run)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11 Home Single Language 10.0.26300, x64 |
+| Control plane | `apps/api` on `http://127.0.0.1:8787`, `H1BOT_PAYMENT_PROVIDER=fake`, migrations 001–003 applied |
+| Database | PGlite over TCP `127.0.0.1:5433`, data dir `D:/Temp/opencode/pgdata-s10-3` |
+| Website | `apps/web` production build served at `http://127.0.0.1:5174`, `/api/*` proxied to `:8787`, built with `VITE_API_BASE_URL=/api` |
+| Test account | `s10-3-web-230719@example.test` — trial, ends 23 Nov 2026, 2 bots / 2 computers |
+| Model | Base URL `http://localhost:20128/v1`, model `claude-fable-5.1`; the key was typed from `.env`, never printed and never written to a log, the database or the diagnostics export |
+| App data | `%APPDATA%\ai.h1bot.desktop.dev` removed before the journey; `h1bot/secrets/*` entries deleted; a leftover OS credential from an earlier run would otherwise start the app paired |
+
+### Step results
+
+| # | Step | Result | Evidence |
+|---|---|---|---|
+| 1 | Recompute the CI artifact hash before installing | **PASS** | `1CCF…6760` equals the published `SHA256SUMS` / `manifest.json`; `NotSigned`; production URLs |
+| 2 | Install and launch | **PASS** | silent `/S` exit 0; `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe`; `00-ci-installer-launch.png`, `01-app-first-launch.png` |
+| 3 | Web sign-up, then sign-in | **PASS** | `01-web-signup.png`, `02-web-account.png` |
+| 4 | Web mints a pairing code on `#/device` | **PASS** | 10-character code, page never redeems it; `03-web-pairing-code.png` |
+| 5 | `h1bot://pair?code=…` pairs the app and loads the entitlement | **PASS** | `04-app-paired.png` (runtime `paired`), `04b-app-after-pair-wait.png`, `05-app-workspace-paired.png` (account, trial, one computer). Observed: the window stays on "Waiting for approval" until "I approved it" is clicked even though the runtime has already redeemed the code |
+| 6 | Create a bot | **PASS** | `07-app-bot-dialog.png`, `07b-app-bot-dialog-filled.png` |
+| 7 | Bot with no model shows "Set up a model" | **PASS** | `08-app-bot-no-model.png` (thread "Set up a model" + "Open settings", composer blocked) |
+| 8 | Settings endpoint + model + key; test connection | **PASS** | `09-settings-empty.png`, `10-settings-saved.png`, `11-settings-test-connection.png` ("Connected. The endpoint answered for this model."), key typed and never printed |
+| 9 | Settings reach the runtime; the bot runs | **PASS** | `12-app-model-ready.png` |
+| 10 | Settings survive a relaunch; relaunch opens the workspace; `GET /api/settings` has no key | **PASS** | `13-relaunch-workspace.png` (no intake, no pairing screen), `14-settings-persisted.png`; `GET /api/settings` → `{"endpoint":null,"modelEndpoint":"http://localhost:20128/v1","model":{"provider":"openai-compatible","model":"claude-fable-5.1"},"permissionLevel":null,"hasKey":true}` — no key value in the response |
+| 11 | Task asks for approval → approve → kill mid-task → relaunch → resume → finish | **PASS** | `15-task-draft.png`, `17-relaunch-midtask.png`, `18-task-approved-resumed.png`, `19-task-done.png`; after relaunch `/api/bootstrap` recovery = `reclaimed:[task_a84…], resumable:[task_a84…]`, the task re-asked approval and completed both steps; `slow-once.txt` 1 byte, `report.md` 18 bytes |
+| 12 | Tier-2 approval answered after relaunch; the task continues with no double execution | **PASS on the function, FAIL on the UI state (D2)** | `20-tier2-after-relaunch.png` (waiting approval), `21-tier2-ask.png`, `21-tier2-approved-after-relaunch.png`, `21-tier2-done-after-reload.png`; `/api/tasks/task_b1cb…` `state:"done"`, approval `approved`; `tier2-relaunch.txt` exactly 1 byte; the stale pre-kill approval card never settles and the bot keeps "Needs approval / 1 approval needed" (D2) |
+| 13 | Revoked device loses access | **PASS** | `34-web-computers-before-revoke.png` (1 of 2 authorized), `35-web-computers-after-revoke.png` (0 of 2), `36-app-revoked.png` (intake, workspace gone); `GET /api/pairing/status` → `{"state":"revoked","paired":false,"error":{"code":"device_revoked","message":"This computer is no longer authorized. Pair it again."}}`; `h1bot/secrets/device.token` gone from the OS credential store |
+| 14 | Typed "Enter a code" pairs the app | **PASS** | `30-app-code-entry.png` (input + "Pair this computer"), `31-app-code-typed.png`, `32-app-paired-typed.png` (workspace, account, trial, history); repeated after the revocation in `38-app-code-typed-final.png`, `39-app-paired-final.png` |
+| 15 | Re-pairing the same installation replaces the device record instead of `409 device_exists` | **PASS** | delete only `h1bot/secrets/device.token`, relaunch, pair from a typed code: `33-web-computers-after-repair.png` shows `1 of 2 authorized`, one `LAPTOP-BPHDFPIV` row, no duplicate and no 409 |
+| 16 | Unreachable control plane shows an offline state, not "Plan ended" | **PASS** | control plane stopped, app relaunched: `24-control-plane-down.png` — banner "You're offline. H1bot works until 14 Nov, 23:35, then needs to reconnect.", plan line still "Trial ends 23 Nov, 23:07", no "Plan ended" anywhere. The build says "You're offline." rather than "Not connected" |
+| 17 | Expired plan shows read-only bots | **PASS** | fixture: plan set to `monthly` and 4 bots created, then `status='expired'`; after reload the plan line reads "Plan ended · Free allowance", the banner "Your plan ended. H1Bot falls back to Free and keeps every history readable. Only the earliest 2 bots can start new tasks; later bots are read-only…", the sidebar marks "Read-only" and the bot thread shows "This bot is read-only on your current plan" + "Upgrade": `25-expired-plan-readonly.png`, `26-expired-plan-readonly-bot.png`, `27-expired-plan-readonly-bot.png` |
+| 18 | Stopping the local runtime shows a blocking error, not mock data | **FAIL (D1)** | `22-runtime-stopped.png`, `23-runtime-stopped-30s.png` — the shell restarts the runtime (new pid, new loopback port) but the window keeps the last snapshot; no error, no banner, and the renderer's loopback calls fail (`fetch failed`) until the app is restarted |
+| 19 | Approval signing key not recoverable from app data, exports or logs | **PASS** | the key exists only as the OS credential `h1bot/secrets/approval.signingKey` (182 chars). Scanned every readable file under `%APPDATA%\ai.h1bot.desktop.dev` (including `h1bot.db`, `entitlement-cache.json`, `local-server.json`, `bot-workspaces.json`), the `GET /api/diagnostics/export` bundle, `api-3.log` and the site log: 107 files, 0 matches for the key (raw and base64url-normalised). The export lists only `secretNames:["device.token","model.openai-compatible.apiKey"]` — not the signing key, and no values |
+
+Tier-2 here is the `executes_code` approval (`node -e "…appendFileSync…"`), not a
+messaging tool: the trial entitlement carries `integrations:false`, so the Gmail
+`send_message` path is unavailable. It is the same "step needs your decision before it
+runs" gate and the same `Approval` record handled after the relaunch.
+
+### Failures and reproduction
+
+**D1 — stopping the runtime leaves the workspace on stale data, with no blocking error.**
+1. Pair the installed app, run tasks until the workspace has history.
+2. Kill only the runtime child (`h1bot-runtime.exe`, parent `H1bot.exe`); leave the window open.
+3. The shell restarts the runtime within seconds (a new `h1bot-runtime.exe` and a new loopback port), but the window still shows the previous task and bot state — `22-runtime-stopped.png`, `23-runtime-stopped-30s.png`.
+4. `globalThis.__H1BOT_LOCAL_SERVER__` in the renderer still points at the dead port, so every local call fails (`fetch failed`) and nothing refreshes. There is no error screen and no "runtime stopped" banner; per `apps/desktop/src/shell/preload.cjs` the target is read once with `sendSync`, and the `IPC.localServer` message the shell sends after a restart (`onRestart`) has no renderer listener.
+5. A full app restart is the only recovery. If the injected target were missing entirely, `readInjectedServer` falls back to the mock workspace, which is the failure mode this check exists to catch.
+
+**D2 — an approval that was pending when the app was killed never settles in the UI.**
+1. Start a task whose first step needs approval and wait for the "Approval needed" card (do not answer it).
+2. Kill the app (`taskkill /T /F`), relaunch it. Recovery parks the task as `waiting_approval`.
+3. Resume the task (`POST /api/tasks/:id/resume`); a fresh approval request is created and `GET /api/tasks/:id` reports it, then approve it in the UI.
+4. The task runs once and reaches `state:"done"` (`tier2-relaunch.txt` exactly 1 byte), and the new approval card shows "Approved at 23:31".
+5. The **old** card from step 1 stays as "Approval needed" (23:30) and the bot chip stays "Needs approval / 1 approval needed" even though the task is Done — before and after `location.reload()`, and after a full relaunch. The pre-kill card is persisted as an unresolved thread item and nothing settles it when the approval is answered or the step completes.
+
+Observed but not counted as failures:
+
+- The deep link pairs the runtime immediately, but the window keeps "Waiting for approval" until "I approved it" is clicked (`04-app-paired.png` vs `05-app-workspace-paired.png`).
+- The revoked app drops to the plain intake screen (`36-app-revoked.png`); the reason ("This computer is no longer authorized. Pair it again.") is only in `GET /api/pairing/status`, not on the screen.
+
+### Gate
+
+| Gate | State | Why |
+|---|---|---|
+| Q8 packaged six-step journey against a live control plane | **still not ticked** | the journey itself now passes (sign-up → code → deep-link pairing → bot → settings → approve → kill → relaunch → resume → done), but the run has failing rows: D1 (runtime stop has no blocking error) and D2 (stale approval stays pending) |
+| D11 sign-in and device authorization screens | **not ticked in this run** | its own rows pass (typed-code pairing, relaunch to workspace, re-pair without 409, revocation drops access), but the gate is held closed for the whole run by the failing rows above, per the run instruction to tick only when every row passes |
+
+`CHECKLIST.md` is unchanged: Q7 was already ticked in an earlier round and this run did
+not add a feature.
+
+

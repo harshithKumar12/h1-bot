@@ -1856,3 +1856,49 @@ screens/scripts (including the new `packages/runtime/test/approval-key.test.ts`)
 `.sqlite`, `.db` or `.pem` file is tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and acceptance was not started in this round.
+
+**S10 run 4 (installed build, `d09982a`, CI run `43469531135`)**
+
+Full report in `docs/release/ACCEPTANCE.md` "Run 4". The journey passes end to end on
+the installed build — web sign-up, pairing code, deep link, entitlement, bot, model
+settings, a task that asks approval, is killed mid-step, relaunched and finishes with
+one execution (`slow-once.txt` 1 byte). Two UI defects were found and are recorded
+here with their reproduction; no code was changed in this run.
+
+**D1 — killing the local runtime leaves stale data and no blocking error**
+
+1. With the workspace open and history loaded, kill only the runtime child
+   (`h1bot-runtime.exe`; its parent `H1bot.exe` stays alive).
+2. The shell restarts the runtime with a new pid and a new loopback port within
+   seconds, but the window does not refresh: it keeps the last bot/task snapshot and
+   the renderer's local calls fail (`fetch failed`), with no error screen or banner.
+3. `apps/desktop/src/shell/preload.cjs` reads `h1bot:local-server:target` once with
+   `sendSync`; the `IPC.localServer` message `onRestart` sends has no renderer
+   listener, so the dead URL is never replaced. A full app restart is the only
+   recovery. If the target were absent, `readInjectedServer` falls back to the mock
+   workspace, which is the mode this check is meant to exclude.
+4. Evidence: `22-runtime-stopped.png`, `23-runtime-stopped-30s.png`.
+
+**D2 — an approval pending at kill time never settles in the UI**
+
+1. Start a task whose first step needs approval and leave the "Approval needed" card
+   unanswered; kill the app (`taskkill /T /F`).
+2. Relaunch: recovery parks the task as `waiting_approval`. Resume it
+   (`POST /api/tasks/:id/resume`), approve the fresh request in the UI.
+3. The task runs once and reaches `done` (`tier2-relaunch.txt` exactly 1 byte,
+   `21-tier2-approved-after-relaunch.png`), and the fresh card reads "Approved at 23:31".
+4. The pre-kill card stays "Approval needed" (23:30) and the bot chip stays
+   "Needs approval / 1 approval needed" while the task is Done — through
+   `location.reload()` and a full relaunch (`20-tier2-after-relaunch.png`,
+   `21-tier2-done-after-reload.png`). The unresolved thread item is persisted and
+   nothing settles it when the approval is answered or the step completes.
+
+Observed, not counted as failures: the deep link pairs the runtime but the window
+waits on "Waiting for approval" until "I approved it" is clicked; the revoked app
+shows the plain intake screen and the reason (`device_revoked`, "This computer is no
+longer authorized. Pair it again.") is only in `GET /api/pairing/status`.
+
+The Tier-2 approval was exercised through `executes_code` (`node -e …appendFileSync…`)
+because the trial entitlement is `integrations:false` — the Gmail `send_message` tool is
+not available on this plan.
+
