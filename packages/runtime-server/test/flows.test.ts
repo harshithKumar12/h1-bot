@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { isAbsolute } from 'node:path'
+import { SECRET_KEYS } from '@h1bot/contracts'
 import type { BotView, TaskDetail, TaskSummary } from '../src/index.js'
-import { createTestServer, waitFor, type TestServer, type TestServerOptions } from './helpers.js'
+import { TEST_MODEL, createTestServer, waitFor, type TestServer, type TestServerOptions } from './helpers.js'
 
 async function withServer<T>(
   options: TestServerOptions,
@@ -29,7 +30,7 @@ describe('bots (G1/G2)', () => {
       expect(bot.standingInstructions).toBe('')
       expect(isAbsolute(bot.workspaceDir)).toBe(true)
       expect(bot.workspaceDir).toContain(bot.id)
-      expect(bot.model).toEqual({ provider: 'deepseek', model: 'deepseek-v4.1-flash' })
+      expect(bot.model).toEqual({ provider: 'openai-compatible', model: TEST_MODEL.model })
 
       const listed = await server.json<BotView[]>('GET', '/api/bots')
       expect(listed.map((entry) => entry.id)).toEqual([bot.id])
@@ -108,6 +109,43 @@ describe('bots (G1/G2)', () => {
         expect(await server.json<BotView[]>('GET', '/api/bots')).toEqual([])
       },
     )
+  })
+})
+
+describe('model setup (F4)', () => {
+  test('a fresh install refuses to start a task until a model is set up', async () => {
+    await withServer({ configureModel: false }, async (server) => {
+      const bot = await createBot(server)
+      // The bot row keeps a placeholder so the durable runtime accepts it; the
+      // UI renders it as "no model configured".
+      expect(bot.model).toEqual({ provider: 'openai-compatible', model: 'unconfigured' })
+
+      const response = await server.request('POST', '/api/tasks', { botId: bot.id, goal: 'Do it' })
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as { error: { code: string; message: string } }
+      expect(body.error.code).toBe('model_missing')
+      expect(body.error.message).toBe('Set up a model in Settings before starting a task.')
+      // Nothing reached the queue.
+      expect(await server.json<unknown[]>('GET', '/api/tasks')).toEqual([])
+    })
+  })
+
+  test('a saved model without a key is refused before the task exists', async () => {
+    await withServer({ configureModel: false }, async (server) => {
+      await server.json('PATCH', '/api/settings', {
+        modelEndpoint: TEST_MODEL.endpoint,
+        model: { model: TEST_MODEL.model },
+      })
+      const bot = await createBot(server)
+      expect(bot.model).toEqual({ provider: 'openai-compatible', model: TEST_MODEL.model })
+
+      const response = await server.request('POST', '/api/tasks', { botId: bot.id, goal: 'Do it' })
+      expect(response.status).toBe(409)
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+        'model_key_missing',
+      )
+      expect(await server.json<unknown[]>('GET', '/api/tasks')).toEqual([])
+    })
   })
 })
 
@@ -276,7 +314,7 @@ describe('tasks (H7)', () => {
       async (server) => {
         const bot = await server.runtime.createBot({
           name: 'Existing',
-          model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+          model: { provider: 'openai-compatible', model: TEST_MODEL.model },
         })
         const task = await server.runtime.createTask({
           botId: bot.id,
@@ -418,13 +456,14 @@ describe('secrets and diagnostics (V4, P14/P15)', () => {
     await withServer({}, async (server) => {
       const value = 'sk-super-secret-value'
       const saved = await server.json<{ saved: boolean; key: string }>('POST', '/api/secrets', {
-        key: 'DEEPSEEK_API_KEY',
+        key: 'TEST_SECRET_NAME',
         value,
       })
-      expect(saved).toEqual({ saved: true, key: 'DEEPSEEK_API_KEY' })
+      expect(saved).toEqual({ saved: true, key: 'TEST_SECRET_NAME' })
 
       const names = await server.json<string[]>('GET', '/api/secrets')
-      expect(names).toEqual(['DEEPSEEK_API_KEY'])
+      expect(names).toContain('TEST_SECRET_NAME')
+      expect(names).toContain(SECRET_KEYS.modelApiKey('openai-compatible'))
       expect(JSON.stringify(names)).not.toContain(value)
 
       const invalid = await server.request('POST', '/api/secrets', {
@@ -435,17 +474,19 @@ describe('secrets and diagnostics (V4, P14/P15)', () => {
       expect(((await invalid.json()) as { error: { code: string } }).error.code).toBe('invalid_secret')
 
       const deleted = await server.json<{ deleted: boolean }>('POST', '/api/secrets/delete', {
-        key: 'DEEPSEEK_API_KEY',
+        key: 'TEST_SECRET_NAME',
       })
       expect(deleted.deleted).toBe(true)
-      expect(await server.json<string[]>('GET', '/api/secrets')).toEqual([])
+      expect(await server.json<string[]>('GET', '/api/secrets')).toEqual([
+        SECRET_KEYS.modelApiKey('openai-compatible'),
+      ])
     })
   })
 
   test('diagnostics never contain the launch token or a secret value', async () => {
     await withServer({}, async (server) => {
       const value = 'sk-diagnostics-must-not-see-this'
-      await server.json('POST', '/api/secrets', { key: 'DEEPSEEK_API_KEY', value })
+      await server.json('POST', '/api/secrets', { key: 'TEST_SECRET_NAME', value })
       const bot = await createBot(server)
       const task = await server.json<TaskDetail>('POST', '/api/tasks', {
         botId: bot.id,
@@ -482,7 +523,7 @@ describe('secrets and diagnostics (V4, P14/P15)', () => {
         bots: BotView[]
         events: Record<string, unknown[]>
       }>('GET', '/api/diagnostics/export')
-      expect(exported.secretNames).toEqual(['DEEPSEEK_API_KEY'])
+      expect(exported.secretNames).toContain('TEST_SECRET_NAME')
       expect(exported.bots.map((entry) => entry.id)).toEqual([bot.id])
       expect(exported.events[task.id]?.length).toBeGreaterThan(0)
       const exportText = JSON.stringify(exported)

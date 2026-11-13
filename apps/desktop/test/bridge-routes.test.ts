@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LocalApiClient } from '../src/bridge/http'
 import { HttpDesktopBackend } from '../src/bridge/live'
-import { HttpPairingClient } from '../src/bridge/pairing'
+import { HttpPairingClient, HttpSettingsClient } from '../src/bridge/pairing'
 
 const TARGET = { url: 'http://127.0.0.1:49152', token: 'launch-token-0123456789' }
 const LINKS = {
@@ -115,19 +115,62 @@ describe('desktop bridge routes', () => {
     expect(calls[7]?.body).toBe(JSON.stringify({ input: { input: true }, idempotencyKey: 'idem-2' }))
   })
 
-  it('reads pairing status from the local server', async () => {
+  it('reads the pairing summary and the live status from the local server', async () => {
     const { client, calls } = makeClient({
+      state: 'paired',
       paired: true,
       accountId: 'acct_1',
-      controlPlaneConfigured: true,
+      credentialExpiresAt: 99,
+      error: null,
     })
     const pairing = new HttpPairingClient(client)
 
-    await expect(pairing.status()).resolves.toEqual({
+    await expect(pairing.summary()).resolves.toEqual({
+      state: 'paired',
       paired: true,
       accountId: 'acct_1',
-      controlPlaneConfigured: true,
+      credentialExpiresAt: 99,
+      error: null,
     })
-    expect(calls.map(request)).toEqual(['GET /api/pairing'])
+    await expect(pairing.status()).resolves.toEqual({
+      state: 'paired',
+      paired: true,
+      accountId: 'acct_1',
+      credentialExpiresAt: 99,
+      error: null,
+    })
+    expect(calls.map(request)).toEqual(['GET /api/pairing', 'GET /api/pairing/status'])
+  })
+
+  it('redeems a typed code, retries a stored credential and reads settings', async () => {
+    const { client, calls } = makeClient({ paired: true })
+    const pairing = new HttpPairingClient(client)
+    const settings = new HttpSettingsClient(client)
+
+    await pairing.redeem('abcd-2345')
+    await pairing.check()
+    await settings.read()
+    await settings.save({
+      modelEndpoint: 'https://endpoint.example/v1',
+      model: { provider: 'openai-compatible', model: 'their-model' },
+    })
+    await settings.test({ modelEndpoint: 'https://endpoint.example/v1' })
+
+    expect(calls.map(request)).toEqual([
+      'POST /api/pairing/redeem',
+      'POST /api/pairing/retry',
+      'GET /api/settings',
+      'PATCH /api/settings',
+      'POST /api/settings/test',
+    ])
+    // The app redeems the website's code; it never mints one with the device.
+    expect(calls[0]?.body).toBe(JSON.stringify({ code: 'abcd-2345' }))
+    expect(calls[3]?.body).toBe(
+      JSON.stringify({
+        modelEndpoint: 'https://endpoint.example/v1',
+        model: { provider: 'openai-compatible', model: 'their-model' },
+      }),
+    )
+    expect(calls[4]?.body).toBe(JSON.stringify({ modelEndpoint: 'https://endpoint.example/v1' }))
   })
 })

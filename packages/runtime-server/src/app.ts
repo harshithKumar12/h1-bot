@@ -30,7 +30,7 @@ import { AutomationService } from './automation.js'
 import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { DevicePairingService } from './pairing-service.js'
-import { SettingsStore } from './settings.js'
+import { SettingsStore, providerFromSettings } from './settings.js'
 import {
   DevEnvSecrets,
   createDevEnvSecrets,
@@ -234,6 +234,10 @@ export async function startLocalServer(
       now,
       redactor,
     })
+    // Settings must exist before the harness: the saved endpoint and model name
+    // become the provider the harness drives (F4).
+    const settingsStore = new SettingsStore(config.dbPath)
+    settings = settingsStore
     const harness =
       options.harness ??
       createHarnessAdapter({
@@ -241,9 +245,12 @@ export async function startLocalServer(
         permission,
         credentials,
         redact: (text: string) => redactor.redactText(text),
-        ...(options.providers === undefined
-          ? {}
-          : { providers: new ProviderRegistry(options.providers) }),
+        providers: new ProviderRegistry(options.providers ?? [], {
+          resolveMissing: (ref) => {
+            const built = providerFromSettings(settingsStore)
+            return built !== null && built.id === ref.provider ? built : null
+          },
+        }),
       })
 
     if (runtime === undefined) {
@@ -302,8 +309,6 @@ export async function startLocalServer(
     // holds a promise, socket or thread open.
     const harnessBridge = wireHarness({ runtime: activeRuntime, sandbox, policy, now })
 
-    const settingsStore = new SettingsStore(config.dbPath)
-    settings = settingsStore
     const entitlement = new EntitlementService({
       accountId: config.accountId,
       client: null,
@@ -379,6 +384,7 @@ export async function startLocalServer(
       now,
       logger,
       redactor,
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     }
     handler = createRequestHandler(serverOptions)
 

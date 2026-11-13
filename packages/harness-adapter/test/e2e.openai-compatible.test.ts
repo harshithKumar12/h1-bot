@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import { mkdir, rm } from 'node:fs/promises'
 import {
   InMemorySecrets,
-  SECRET_KEYS,
   type ApprovalResult,
   type EventEnvelope,
   type PermissionContext,
@@ -11,15 +10,16 @@ import {
   type ToolCall,
 } from '@h1bot/contracts'
 import { createHarnessAdapter } from '../src/adapter.js'
+import { TEST_MODEL_ID, TEST_PROVIDER_ID, TEST_SECRET_KEY, testProviders } from './fixtures.js'
 
 /**
  * Real-core end-to-end test. It boots the vendored OpenCode core, points the
- * DeepSeek provider at a local OpenAI-compatible SSE server, and proves the
+ * generic OpenAI-compatible provider at a local SSE server, and proves the
  * whole path: reasoning settings, host-forced sequential tool calls, tool
  * results fed back into the loop, permission enforcement and streaming.
  *
  * Gated because it needs the vendored tree installed:
- *   H1BOT_HARNESS_E2E=1 bun test test/e2e.deepseek.test.ts
+ *   H1BOT_HARNESS_E2E=1 bun test test/e2e.openai-compatible.test.ts
  */
 const ENABLED = process.env.H1BOT_HARNESS_E2E === '1'
 const e2e = ENABLED ? test : test.skip
@@ -45,7 +45,7 @@ function chunk(delta: Record<string, unknown>, finish: string | null = null, ext
     id: 'chatcmpl-e2e',
     object: 'chat.completion.chunk',
     created: Math.floor(Date.now() / 1000),
-    model: 'deepseek-v4.1-flash',
+    model: TEST_MODEL_ID,
     choices: [{ index: 0, delta, finish_reason: finish }],
     ...extra,
   }
@@ -131,11 +131,14 @@ async function runScenario(options: {
   permission: PermissionPort
 }): Promise<{ events: EventEnvelope[]; runId: string; adapter: ReturnType<typeof createHarnessAdapter> }> {
   const secrets = new InMemorySecrets()
-  await secrets.set(SECRET_KEYS.modelApiKey('deepseek'), 'test-key-not-a-real-secret')
+  await secrets.set(TEST_SECRET_KEY, 'test-key-not-a-real-secret')
   const adapter = createHarnessAdapter({
     secrets,
     permission: options.permission,
-    providerOverrides: { deepseek: { baseUrl: options.baseUrl, reasoningEffort: 'medium', parallelToolCalls: false } },
+    providers: testProviders(),
+    providerOverrides: {
+      [TEST_PROVIDER_ID]: { baseUrl: options.baseUrl, reasoningEffort: 'medium', parallelToolCalls: false },
+    },
   })
 
   const { runId } = await adapter.start({
@@ -143,7 +146,7 @@ async function runScenario(options: {
     botId: 'bot_e2e',
     goal: 'Read notes.txt and second.txt, then summarise both.',
     workspaceDir: WORKSPACE,
-    model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+    model: { provider: TEST_PROVIDER_ID, model: TEST_MODEL_ID },
     permissionLevel: 'workspace_write',
   })
 
@@ -156,7 +159,7 @@ async function runScenario(options: {
   return { events, runId, adapter }
 }
 
-describe('DeepSeek V4.1 Flash over the real vendored core (H3/H4/H5)', () => {
+describe('an OpenAI-compatible endpoint over the real vendored core (H3/H4/H5)', () => {
   e2e(
     'streams reasoning, forces sequential tool calls and feeds results back',
     async () => {
@@ -169,7 +172,7 @@ describe('DeepSeek V4.1 Flash over the real vendored core (H3/H4/H5)', () => {
         // Nothing went wrong on the way to the provider.
         expect(server.requests).toHaveLength(3)
         for (const request of server.requests) {
-          expect(request.model).toBe('deepseek-v4.1-flash')
+          expect(request.model).toBe(TEST_MODEL_ID)
           expect(request.stream).toBe(true)
           expect(request.reasoning_effort).toBe('medium')
           expect(request.parallel_tool_calls).toBe(false)

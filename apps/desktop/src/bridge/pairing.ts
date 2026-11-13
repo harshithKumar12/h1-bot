@@ -1,20 +1,40 @@
-import type { PairingCode } from '@h1bot/contracts'
-import type { PairingClient } from '../renderer/data/pairing-client.js'
+import type { ModelRef, PairingCode } from '@h1bot/contracts'
+import type {
+  ConnectionTestResult,
+  ModelSettingsView,
+  SettingsPatch,
+} from '../renderer/data/types.js'
+import type {
+  PairingClient,
+  PairingStatus,
+} from '../renderer/data/pairing-client.js'
 import type { LocalApiClient } from './http.js'
 
-/** Whether this computer is paired and whether a control plane is configured. */
-export interface PairingStatusView {
+/** `GET /api/pairing`: whether this computer has an account at all. */
+export interface PairingSummaryView {
   readonly paired: boolean
   readonly accountId: string | null
   readonly controlPlaneConfigured: boolean
 }
 
+/** Re-exported for the bridge barrel; the shape is the runtime's own status. */
+export type PairingStatusView = PairingStatus
+
+export interface PairingHandoff {
+  readonly code: string
+  readonly deviceName?: string
+  readonly platform?: 'windows' | 'macos' | 'linux'
+}
+
 /**
- * The website mints the code; the app redeems it. The desktop therefore has no
- * route that mints a code with a device credential (`/api/pairing-code`
- * answers 409 and points at h1bot.app/device). `createCode` is kept only because
- * the renderer's pre-pairing screen still asks for one; it is wired to the same
- * route and shows the server's message.
+ * Pairing over the local server. The website mints the code; the app redeems it
+ * (`POST /api/pairing/redeem`) and re-validates a stored credential at launch
+ * (`POST /api/pairing/retry`). Neither the renderer nor this client ever sees the
+ * device credential: it stays in the OS credential store behind the runtime.
+ *
+ * `createCode` is kept for the screen that displays a code, but the runtime
+ * answers 409 for a device (the website owns minting); the message it returns is
+ * what the UI shows.
  */
 export class HttpPairingClient implements PairingClient {
   private readonly client: LocalApiClient
@@ -27,33 +47,28 @@ export class HttpPairingClient implements PairingClient {
     return this.client.post<PairingCode>('/api/pairing-code')
   }
 
-  status(): Promise<PairingStatusView> {
-    return this.client.get<PairingStatusView>('/api/pairing')
+  summary(): Promise<PairingSummaryView> {
+    return this.client.get<PairingSummaryView>('/api/pairing')
+  }
+
+  status(): Promise<PairingStatus> {
+    return this.client.get<PairingStatus>('/api/pairing/status')
+  }
+
+  redeem(code: string): Promise<PairingStatus> {
+    return this.client.post<PairingStatus>('/api/pairing/redeem', { code })
+  }
+
+  retry(): Promise<PairingStatus> {
+    return this.client.post<PairingStatus>('/api/pairing/retry')
+  }
+
+  check(): Promise<PairingStatus> {
+    return this.retry()
   }
 }
 
-/** Real pairing state, as the runtime sees it. Never a timer. */
-export type PairingState = 'unpaired' | 'paired' | 'offline' | 'revoked'
-
-export interface PairingStatusView {
-  readonly state: PairingState
-  readonly paired: boolean
-  readonly accountId: string | null
-  readonly credentialExpiresAt: number | null
-  readonly error: { readonly code: string; readonly message: string } | null
-}
-
-export interface PairingHandoff {
-  readonly code: string
-  readonly deviceName?: string
-  readonly platform?: 'windows' | 'macos' | 'linux'
-}
-
-/**
- * Pairing over the local server. The shell redeems a `h1bot://pair` code through
- * `redeem`; the renderer polls `status`. Neither ever sees the device
- * credential: it stays in the OS credential store behind the runtime.
- */
+/** Standalone status client for callers that only poll or redeem a handoff. */
 export class HttpPairingStatusClient {
   private readonly client: LocalApiClient
 
@@ -61,30 +76,33 @@ export class HttpPairingStatusClient {
     this.client = client
   }
 
-  status(): Promise<PairingStatusView> {
-    return this.client.get<PairingStatusView>('/api/pairing/status')
+  status(): Promise<PairingStatus> {
+    return this.client.get<PairingStatus>('/api/pairing/status')
   }
 
-  redeem(handoff: PairingHandoff): Promise<PairingStatusView> {
-    return this.client.post<PairingStatusView>('/api/pairing/redeem', {
+  redeem(handoff: PairingHandoff): Promise<PairingStatus> {
+    return this.client.post<PairingStatus>('/api/pairing/redeem', {
       code: handoff.code,
       ...(handoff.deviceName === undefined ? {} : { deviceName: handoff.deviceName }),
       ...(handoff.platform === undefined ? {} : { platform: handoff.platform }),
     })
   }
 
-  retry(): Promise<PairingStatusView> {
-    return this.client.post<PairingStatusView>('/api/pairing/retry')
+  retry(): Promise<PairingStatus> {
+    return this.client.post<PairingStatus>('/api/pairing/retry')
   }
 }
 
-/** Non-secret desktop settings, persisted by the runtime in its SQLite database. */
-export interface RuntimeSettingsView {
+/** `GET /api/settings`: non-secret settings plus "is a model key saved". */
+export interface RuntimeSettingsView extends ModelSettingsView {
   readonly endpoint: string | null
-  readonly model: { readonly provider: string; readonly model: string } | null
   readonly permissionLevel: string | null
 }
 
+/**
+ * Settings round-trip. The endpoint and model name are stored by the runtime in
+ * its SQLite database, so they survive a relaunch; the key never travels back.
+ */
 export class HttpSettingsClient {
   private readonly client: LocalApiClient
 
@@ -96,7 +114,18 @@ export class HttpSettingsClient {
     return this.client.get<RuntimeSettingsView>('/api/settings')
   }
 
-  patch(patch: Record<string, unknown>): Promise<RuntimeSettingsView> {
-    return this.client.patch<RuntimeSettingsView>('/api/settings', patch)
+  save(patch: SettingsPatch): Promise<RuntimeSettingsView> {
+    // Built field by field: only what the caller set is sent, so an unset
+    // `modelEndpoint` is not mistakenly cleared on the runtime side.
+    const body: Record<string, unknown> = {}
+    if (patch.modelEndpoint !== undefined) body.modelEndpoint = patch.modelEndpoint
+    if (patch.model !== undefined) body.model = patch.model
+    if (patch.permissionLevel !== undefined) body.permissionLevel = patch.permissionLevel
+    return this.client.patch<RuntimeSettingsView>('/api/settings', body)
+  }
+
+  /** Unsaved values may be tested by passing them; nothing is written. */
+  test(values: { readonly modelEndpoint?: string; readonly model?: ModelRef } = {}): Promise<ConnectionTestResult> {
+    return this.client.post<ConnectionTestResult>('/api/settings/test', values)
   }
 }

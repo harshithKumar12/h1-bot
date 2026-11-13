@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SECRET_KEYS, type Entitlement } from '@h1bot/contracts'
-import { createTestServer, testEntitlement, type TestServer } from './helpers.js'
+import { InMemorySecretStore } from '@h1bot/safety'
+import { TEST_MODEL, createTestServer, testEntitlement, type TestServer } from './helpers.js'
 
 /**
  * Pairing (K3/D11) through the loopback runtime.
@@ -185,17 +186,64 @@ describe('device pairing (K3/D11)', () => {
     })
   })
 
-  test('an expired or unknown code pairs nothing and keeps the computer unpaired', async () => {
-    const control = fakeControlPlane({ code: 'ZZZZ999999' })
+  test('remembers the credential lifetime across a relaunch', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'h1bot-pair-relaunch-'))
+    const dbPath = join(dir, 'h1bot.db')
+    const secrets = new InMemorySecretStore()
+    const control = fakeControlPlane()
+    const options = {
+      entitlement: null,
+      dbPath,
+      dataDir: dir,
+      keepDataDir: true,
+      secrets,
+      fetchImpl: control.fetchImpl,
+    } as const
+    try {
+      const first = await createTestServer(options)
+      try {
+        const paired = await first.json<PairingStatusBody>('POST', '/api/pairing/redeem', {
+          code: 'ABCD2345EF',
+        })
+        expect(paired.paired).toBe(true)
+        expect(paired.credentialExpiresAt).toBeGreaterThan(Date.now())
+        expect(await first.json<PairingStatusBody>('GET', '/api/pairing/status')).toMatchObject({
+          state: 'paired',
+          paired: true,
+        })
+      } finally {
+        await first.close()
+      }
+
+      // Relaunch: same database, same credential store, no re-pairing.
+      const second = await createTestServer(options)
+      try {
+        const status = await second.json<PairingStatusBody>('GET', '/api/pairing/status')
+        expect(status.state).toBe('paired')
+        expect(status.paired).toBe(true)
+        // F2: the lifetime survived the restart instead of coming back null.
+        expect(status.credentialExpiresAt).toBeGreaterThan(Date.now())
+      } finally {
+        await second.close()
+      }
+    } finally {
+      removeTemp(dir)
+    }
+  })
+
+  test('an expired or unknown code pairs nothing and keeps the computer unpaired', async () => {    const control = fakeControlPlane({ code: 'ZZZZ999999' })
     await withServer({ fetchImpl: control.fetchImpl, entitlement: null }, async (server) => {
       const response = await server.request('POST', '/api/pairing/redeem', {
         code: 'EXPIRED123',
         deviceName: 'Studio PC',
       })
       expect(response.status).toBe(400)
-      expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
-        'pairing_code_invalid',
-      )
+      const error = ((await response.json()) as { error: { code: string; message: string } }).error
+      expect(error.code).toBe('pairing_code_invalid')
+      // The control plane's own sentence reaches the user, so the app can say
+      // why the code was refused (wrong, expired or already used) instead of a
+      // generic "refused that request".
+      expect(error.message).toBe('This pairing code is not valid.')
 
       expect(await server.secrets.get(SECRET_KEYS.deviceToken)).toBeNull()
       expect((await server.json<PairingStatusBody>('GET', '/api/pairing/status')).state).toBe(
@@ -335,24 +383,34 @@ describe('runtime settings (SQLite)', () => {
     const dbPath = join(dir, 'h1bot.db')
     const expected = {
       endpoint: 'https://api.example.test',
-      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      modelEndpoint: 'https://model.example.test/v1',
+      model: { provider: 'openai-compatible', model: 'test-model' },
       permissionLevel: 'workspace_write',
+      hasKey: false,
     }
     try {
-      await withServer({ entitlement: null, dbPath }, async (server) => {
+      await withServer({ entitlement: null, dbPath, configureModel: false }, async (server) => {
         const empty = await server.json<Record<string, unknown>>('GET', '/api/settings')
-        expect(empty).toEqual({ endpoint: null, model: null, permissionLevel: null })
+        expect(empty).toEqual({
+          endpoint: null,
+          modelEndpoint: null,
+          model: null,
+          permissionLevel: null,
+          hasKey: false,
+        })
 
         const saved = await server.json<Record<string, unknown>>('PATCH', '/api/settings', {
           endpoint: 'https://api.example.test/',
-          model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+          modelEndpoint: 'https://model.example.test/v1/',
+          // A model with no provider defaults to the one generic provider.
+          model: { model: 'test-model' },
           permissionLevel: 'workspace_write',
         })
         expect(saved).toEqual(expected)
       })
 
       // Relaunch: a brand-new server over the same database file.
-      await withServer({ entitlement: null, dbPath }, async (server) => {
+      await withServer({ entitlement: null, dbPath, configureModel: false }, async (server) => {
         expect(await server.json<Record<string, unknown>>('GET', '/api/settings')).toEqual(expected)
       })
     } finally {
@@ -360,11 +418,26 @@ describe('runtime settings (SQLite)', () => {
     }
   })
 
+  test('reports whether a model key is saved without ever returning it', async () => {
+    await withServer({ entitlement: null, configureModel: false }, async (server) => {
+      expect((await server.json<{ hasKey: boolean }>('GET', '/api/settings')).hasKey).toBe(false)
+      const value = 'sk-settings-must-never-return-me'
+      await server.json('POST', '/api/secrets', {
+        key: SECRET_KEYS.modelApiKey('openai-compatible'),
+        value,
+      })
+      const saved = await server.json<Record<string, unknown>>('GET', '/api/settings')
+      expect(saved.hasKey).toBe(true)
+      expect(JSON.stringify(saved)).not.toContain(value)
+    })
+  })
+
   test('rejects invalid settings instead of storing them', async () => {
-    await withServer({ entitlement: null }, async (server) => {
+    await withServer({ entitlement: null, configureModel: false }, async (server) => {
       const cases: [Record<string, unknown>, string][] = [
         [{ endpoint: 'https://user:pass@api.example.test' }, 'invalid_endpoint'],
         [{ endpoint: 'not a url' }, 'invalid_endpoint'],
+        [{ modelEndpoint: 'not a url' }, 'invalid_endpoint'],
         [{ model: { provider: '' } }, 'invalid_model'],
         [{ permissionLevel: 'anything' }, 'invalid_permission_level'],
       ]
@@ -375,8 +448,10 @@ describe('runtime settings (SQLite)', () => {
       }
       expect(await server.json<Record<string, unknown>>('GET', '/api/settings')).toEqual({
         endpoint: null,
+        modelEndpoint: null,
         model: null,
         permissionLevel: null,
+        hasKey: false,
       })
     })
   })
@@ -386,11 +461,15 @@ describe('runtime settings (SQLite)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'h1bot-settings-key-'))
     const dbPath = join(dir, 'h1bot.db')
     try {
-      const server = await createTestServer({ entitlement: null, dbPath })
+      const server = await createTestServer({
+        entitlement: null,
+        dbPath,
+        configureModel: false,
+      })
       try {
-        await server.secrets.set(SECRET_KEYS.modelApiKey('deepseek'), secret)
+        await server.secrets.set(SECRET_KEYS.modelApiKey('openai-compatible'), secret)
         await server.json('PATCH', '/api/settings', {
-          model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+          model: { provider: 'openai-compatible', model: 'test-model' },
           permissionLevel: 'workspace_write',
         })
         const settings = await server.json<unknown>('GET', '/api/settings')
@@ -406,5 +485,83 @@ describe('runtime settings (SQLite)', () => {
     } finally {
       removeTemp(dir)
     }
+  })
+})
+
+describe('connection test (F4)', () => {
+  test('asks the endpoint for one token with the saved key and reports success', async () => {
+    const calls: { url: string; authorization: string | null; model: unknown }[] = []
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: unknown }
+      calls.push({
+        url: String(input),
+        authorization: new Headers(init?.headers).get('authorization'),
+        model: body.model,
+      })
+      return jsonResponse({ choices: [{ message: { content: '' } }] })
+    }) as typeof fetch
+
+    await withServer({ entitlement: null, fetchImpl }, async (server) => {
+      const result = await server.json<{ ok: boolean; message: string }>('POST', '/api/settings/test')
+      expect(result.ok).toBe(true)
+      expect(result.message).toBe('Connected. The endpoint answered for this model.')
+      expect(calls).toHaveLength(1)
+      expect(calls[0]?.url).toBe(`${TEST_MODEL.endpoint}/chat/completions`)
+      expect(calls[0]?.authorization).toBe('Bearer test-key')
+      expect(calls[0]?.model).toBe(TEST_MODEL.model)
+    })
+  })
+
+  test('can test values the user has typed but not saved yet', async () => {
+    const calls: string[] = []
+    const fetchImpl = (async (input: string | URL | Request) => {
+      calls.push(String(input))
+      return jsonResponse({})
+    }) as typeof fetch
+
+    await withServer({ entitlement: null, fetchImpl }, async (server) => {
+      const result = await server.json<{ ok: boolean }>('POST', '/api/settings/test', {
+        modelEndpoint: 'http://127.0.0.1:20128/v1/',
+        model: { model: 'another-model' },
+      })
+      expect(result.ok).toBe(true)
+      expect(calls[0]).toBe('http://127.0.0.1:20128/v1/chat/completions')
+    })
+  })
+
+  test('says what is missing instead of claiming a connection works', async () => {
+    await withServer({ entitlement: null, configureModel: false }, async (server) => {
+      const noEndpoint = await server.json<{ ok: boolean; message: string }>('POST', '/api/settings/test')
+      expect(noEndpoint).toEqual({ ok: false, message: 'Add the endpoint base URL first.' })
+
+      await server.json('PATCH', '/api/settings', { modelEndpoint: 'https://model.example.test/v1' })
+      const noModel = await server.json<{ ok: boolean; message: string }>('POST', '/api/settings/test')
+      expect(noModel).toEqual({ ok: false, message: 'Add the model name first.' })
+
+      await server.json('PATCH', '/api/settings', { model: { model: 'test-model' } })
+      const noKey = await server.json<{ ok: boolean; message: string }>('POST', '/api/settings/test')
+      expect(noKey).toEqual({ ok: false, message: 'Add an API key first.' })
+    })
+  })
+
+  test('reports a rejected key and an unreachable endpoint without leaking the key', async () => {
+    const secret = 'sk-should-never-appear-in-a-message'
+    const rejecting = (async () => new Response('{"error":"nope"}', { status: 401 })) as typeof fetch
+    await withServer({ entitlement: null, fetchImpl: rejecting }, async (server) => {
+      await server.secrets.set(SECRET_KEYS.modelApiKey('openai-compatible'), secret)
+      const rejected = await server.json<{ ok: boolean; message: string }>('POST', '/api/settings/test')
+      expect(rejected.ok).toBe(false)
+      expect(rejected.message).toBe('The endpoint rejected the API key. Check the key and try again.')
+      expect(JSON.stringify(rejected)).not.toContain(secret)
+    })
+
+    const offline = (async () => {
+      throw new TypeError('fetch failed')
+    }) as typeof fetch
+    await withServer({ entitlement: null, fetchImpl: offline }, async (server) => {
+      const unreachable = await server.json<{ ok: boolean; message: string }>('POST', '/api/settings/test')
+      expect(unreachable.ok).toBe(false)
+      expect(unreachable.message).toContain('Could not reach the endpoint')
+    })
   })
 })

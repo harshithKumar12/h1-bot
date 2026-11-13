@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react'
 import { SECRET_KEYS, type Entitlement, type PermissionLevel, type SecretsPort } from '@h1bot/contracts'
-import type { AccountRecord } from '../../data/types'
+import type { AccountRecord, SettingsClient } from '../../data/types'
 import { PERMISSION_LABELS } from '../../data/types'
 import { effectiveBotLimit, planLine } from '../../lib/plan'
-import { readModelConfig, writeModelConfig } from '../../lib/model-config'
 import { readAppInfo, type AppInfo } from '../../shell/native-window'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 
 export interface Props {
+  readonly settings: SettingsClient
   readonly secrets: SecretsPort
   readonly account: AccountRecord
   readonly entitlement: Entitlement
   readonly botsUsed: number
   readonly now: number
-  readonly hasKey: boolean | null
   readonly defaultPermission: PermissionLevel
   readonly onDefaultPermissionChange: (level: PermissionLevel) => void
-  readonly onKeySaved: () => void
+  /** Called after the endpoint, model or key changed, so the workspace re-reads. */
+  readonly onSaved: () => void
   readonly onSignOut: () => void
   readonly onManagePlan: () => void
   readonly onManageComputers: () => void
@@ -29,16 +29,22 @@ export interface Props {
 /** The one endpoint shape the renderer knows: OpenAI-compatible, user supplied. */
 const PROVIDER = 'openai-compatible'
 
+/** A failed local-server call still has to say something useful. */
+function messageOf(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim() !== '') return error.message
+  return fallback
+}
+
 export function SettingsDialog({
+  settings,
   secrets,
   account,
   entitlement,
   botsUsed,
   now,
-  hasKey,
   defaultPermission,
   onDefaultPermissionChange,
-  onKeySaved,
+  onSaved,
   onSignOut,
   onManagePlan,
   onManageComputers,
@@ -46,12 +52,38 @@ export function SettingsDialog({
   onToast,
   onClose,
 }: Props) {
-  const [config, setConfig] = useState(readModelConfig)
+  const [endpoint, setEndpoint] = useState('')
+  const [modelName, setModelName] = useState('')
+  const [hasKey, setHasKey] = useState<boolean | null>(null)
+  const [loading, setLoading] = useState(true)
   const [keyValue, setKeyValue] = useState('')
+  const [savingEndpoint, setSavingEndpoint] = useState(false)
   const [savingKey, setSavingKey] = useState(false)
+  const [testing, setTesting] = useState(false)
   const [testMessage, setTestMessage] = useState<string | null>(null)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+
+  // The endpoint, model name and "is a key saved" come from the runtime, which
+  // stores them in its own database. Browser storage is never used (F4).
+  useEffect(() => {
+    let active = true
+    void settings
+      .read()
+      .then((view) => {
+        if (!active) return
+        setEndpoint(view.modelEndpoint ?? '')
+        setModelName(view.model?.model ?? '')
+        setHasKey(view.hasKey)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [settings])
 
   useEffect(() => {
     let active = true
@@ -63,10 +95,30 @@ export function SettingsDialog({
     }
   }, [])
 
-  const saveEndpoint = (): void => {
-    writeModelConfig({ baseUrl: config.baseUrl.trim(), model: config.model.trim() })
+  const applyView = (view: { modelEndpoint: string | null; model: { model: string } | null; hasKey: boolean }): void => {
+    setEndpoint(view.modelEndpoint ?? '')
+    setModelName(view.model?.model ?? '')
+    setHasKey(view.hasKey)
+  }
+
+  const saveEndpoint = async (): Promise<void> => {
+    const typedEndpoint = endpoint.trim()
+    const typedModel = modelName.trim()
+    setSavingEndpoint(true)
     setTestMessage(null)
-    onToast('Endpoint saved')
+    try {
+      const view = await settings.save({
+        modelEndpoint: typedEndpoint === '' ? null : typedEndpoint,
+        model: typedModel === '' ? null : { provider: PROVIDER, model: typedModel },
+      })
+      applyView(view)
+      onSaved()
+      onToast('Endpoint saved')
+    } catch (error) {
+      onToast(messageOf(error, 'Could not save the endpoint. Check the URL and try again.'), 'error')
+    } finally {
+      setSavingEndpoint(false)
+    }
   }
 
   const saveKey = async (): Promise<void> => {
@@ -77,7 +129,10 @@ export function SettingsDialog({
       await secrets.set(SECRET_KEYS.modelApiKey(PROVIDER), value)
       setKeyValue('')
       setTestMessage(null)
-      onKeySaved()
+      // Re-read so the "a key is saved" line comes from the runtime, not a guess.
+      const view = await settings.read()
+      applyView(view)
+      onSaved()
       onToast('Key saved')
     } catch {
       onToast('Could not save the key. Try again.', 'error')
@@ -86,20 +141,40 @@ export function SettingsDialog({
     }
   }
 
-  const testConnection = (): void => {
-    if (config.baseUrl.trim() === '') {
+  const testConnection = async (): Promise<void> => {
+    const typedEndpoint = endpoint.trim()
+    const typedModel = modelName.trim()
+    if (typedEndpoint === '') {
       setTestMessage('Add the endpoint base URL first.')
       return
     }
-    if (config.model.trim() === '') {
+    if (typedModel === '') {
       setTestMessage('Add the model name first.')
       return
     }
-    if (hasKey !== true && keyValue.trim() === '') {
-      setTestMessage('Add a key first.')
+    if (keyValue.trim() !== '') {
+      setTestMessage('Save the key, then test the connection.')
       return
     }
-    setTestMessage('Configuration is complete. The key is tested when a task runs; it cannot be read back here.')
+    if (hasKey !== true) {
+      setTestMessage('Add an API key first.')
+      return
+    }
+    setTesting(true)
+    setTestMessage(null)
+    try {
+      // The runtime makes one real request with the saved key. Passing the typed
+      // values tests what the fields show without writing them.
+      const result = await settings.test({
+        modelEndpoint: typedEndpoint,
+        model: { provider: PROVIDER, model: typedModel },
+      })
+      setTestMessage(result.message)
+    } catch (error) {
+      setTestMessage(messageOf(error, 'Could not test the connection. Try again.'))
+    } finally {
+      setTesting(false)
+    }
   }
 
   return (
@@ -129,11 +204,13 @@ export function SettingsDialog({
               <span className="field__label">Base URL</span>
               <input
                 type="text"
-                value={config.baseUrl}
-                onChange={(event) => setConfig((current) => ({ ...current, baseUrl: event.target.value }))}
+                value={endpoint}
+                onChange={(event) => setEndpoint(event.target.value)}
                 placeholder="https://your-endpoint.example/v1"
                 spellCheck={false}
                 autoComplete="off"
+                aria-label="Base URL"
+                disabled={loading}
               />
             </label>
             <div className="field-row">
@@ -141,15 +218,22 @@ export function SettingsDialog({
                 <span className="field__label">Model name</span>
                 <input
                   type="text"
-                  value={config.model}
-                  onChange={(event) => setConfig((current) => ({ ...current, model: event.target.value }))}
+                  value={modelName}
+                  onChange={(event) => setModelName(event.target.value)}
                   placeholder="The model this endpoint serves"
                   spellCheck={false}
                   autoComplete="off"
+                  aria-label="Model name"
+                  disabled={loading}
                 />
               </label>
-              <button type="button" className="btn btn--ghost" onClick={saveEndpoint}>
-                Save endpoint
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => void saveEndpoint()}
+                disabled={loading || savingEndpoint}
+              >
+                {savingEndpoint ? 'Saving...' : 'Save endpoint'}
               </button>
             </div>
           </div>
@@ -166,28 +250,36 @@ export function SettingsDialog({
                 spellCheck={false}
                 aria-describedby="key-state"
                 aria-label="Model API key"
+                disabled={loading}
               />
             </label>
             <button
               type="button"
               className="btn btn--primary settings__inline-btn"
               onClick={() => void saveKey()}
-              disabled={savingKey || keyValue.trim() === ''}
+              disabled={loading || savingKey || keyValue.trim() === ''}
             >
               {savingKey ? 'Saving...' : hasKey === true ? 'Replace key' : 'Save key'}
             </button>
           </div>
 
           <p id="key-state" className="settings__status" role="status">
-            {hasKey === true
-              ? 'A key is saved. It is not shown, and this app cannot read it back.'
-              : 'No key is saved yet. Add one to run tasks.'}
+            {hasKey === null
+              ? 'Reading the saved settings…'
+              : hasKey
+                ? 'A key is saved. It is not shown, and this app cannot read it back.'
+                : 'No key is saved yet. Add one to run tasks.'}
           </p>
 
           <div className="settings__row">
-            <button type="button" className="btn btn--ghost btn--sm" onClick={testConnection}>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => void testConnection()}
+              disabled={loading || testing}
+            >
               <Icon name="refresh" size={14} />
-              Test connection
+              {testing ? 'Testing...' : 'Test connection'}
             </button>
             {testMessage === null ? null : <span className="settings__status">{testMessage}</span>}
           </div>

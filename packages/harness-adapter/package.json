@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Thin HarnessPort adapter over the vendored OpenCode core (packages/opencode-core). The ONLY code that imports vendored internals. First provider: DeepSeek V4.1 Flash via OpenAI-compatible endpoint, key from SecretsPort.",
+  "description": "Thin HarnessPort adapter over the vendored OpenCode core (packages/opencode-core). The ONLY code that imports vendored internals. Ships no provider: the runtime registers the user's OpenAI-compatible endpoint and model name, key from SecretsPort.",
   "license": "MIT",
   "main": "src/index.ts",
   "module": "src/index.ts",

@@ -10,7 +10,7 @@ import { redact } from '../redact.js'
  * kept as-is; they are what makes a trajectory useful.
  */
 export interface ModelExchangeInput {
-  /** Model id, e.g. `deepseek-chat`. */
+  /** Model id, e.g. `test-model`. */
   readonly model: string
   readonly prompt: string
   readonly response: string

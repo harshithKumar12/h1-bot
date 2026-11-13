@@ -6,7 +6,7 @@ export { LocalApiClient, LocalApiError, parseSseJson, type FetchLike, type Local
 export { SseParser, type SseMessage } from './sse.js'
 export { HttpRuntimePort } from './runtime-port.js'
 export { HttpSecretsPort } from './secrets-port.js'
-export { HttpPairingClient, type PairingStatusView } from './pairing.js'
+export { HttpPairingClient, HttpPairingStatusClient, HttpSettingsClient, type PairingStatusView, type RuntimeSettingsView } from './pairing.js'
 export { HttpEntitlementPort, type PlanSnapshotView } from './entitlement.js'
 export { eventsToThread, eventToThreadItem, summariseToolCall, type TaskHints } from './threads.js'
 export {

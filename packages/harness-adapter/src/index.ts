@@ -42,8 +42,7 @@ export {
 } from './provider/config.js'
 export {
   DEFAULT_PROVIDER_SPECS,
-  DEEPSEEK_PROVIDER,
-  DEEPSEEK_V41_FLASH,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
   ProviderRegistry,
   defineOpenAICompatibleProvider,
   type ModelReasoningSpec,

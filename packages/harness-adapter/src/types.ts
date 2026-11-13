@@ -85,7 +85,7 @@ export interface HarnessAdapterOptions {
    * lease that cannot be issued falls back to `secrets`.
    */
   readonly credentials?: CredentialBroker
-  /** Defaults to the built-in registry (DeepSeek V4.1 Flash). */
+  /** Defaults to an empty registry; the runtime registers the user's provider. */
   readonly providers?: ProviderRegistry
   readonly providerOverrides?: Readonly<Record<string, ProviderRuntimeOverrides>>
   /** Defaults to the vendored OpenCode core. Inject a fake for tests. */

@@ -117,6 +117,41 @@ export interface PluginRecord {
   readonly enabled: boolean
 }
 
+/**
+ * Non-secret settings the runtime owns in its own database. The model API key is
+ * never part of this view: `hasKey` only says whether one is saved.
+ */
+export interface ModelSettingsView {
+  readonly modelEndpoint: string | null
+  readonly model: ModelRef | null
+  readonly hasKey: boolean
+}
+
+/** Patch accepted by `PATCH /api/settings`; `null` clears a value. */
+export interface SettingsPatch {
+  readonly modelEndpoint?: string | null
+  readonly model?: ModelRef | null
+  readonly permissionLevel?: PermissionLevel | null
+}
+
+/** The answer to `POST /api/settings/test`; never contains the key. */
+export interface ConnectionTestResult {
+  readonly ok: boolean
+  readonly message: string
+}
+
+/**
+ * Model settings live in the local server, not in browser storage: the endpoint
+ * and model name persist across relaunches and the key is only ever held by the
+ * OS credential store behind `SecretsPort`.
+ */
+export interface SettingsClient {
+  read(): Promise<ModelSettingsView>
+  save(patch: SettingsPatch): Promise<ModelSettingsView>
+  /** One real request to the endpoint, so a broken setup is caught before a task. */
+  test(values?: { readonly modelEndpoint?: string; readonly model?: ModelRef }): Promise<ConnectionTestResult>
+}
+
 /** Connectivity mirrors the signed-lease terms the UI must be honest about (B8). */
 export interface Connectivity {
   readonly online: boolean
@@ -267,6 +302,8 @@ export interface DesktopDeps {
   plugins: PluginRecord[]
   /** Device pairing codes, from `POST /devices/pairing-codes`. */
   pairing: PairingClient
+  /** Endpoint, model name and "is a key saved" — owned by the local server. */
+  settings: SettingsClient
   /** Harness routes (approvals, budget, take-over); absent in the mock preview. */
   harness?: HarnessClientPort
   /**
@@ -290,6 +327,16 @@ export const DEFAULT_MODEL: ModelRef = {
   model: '',
 }
 
+/** The runtime's placeholder for "no model configured" on a bot row. */
+export const UNCONFIGURED_MODEL_ID = 'unconfigured'
+
+/** True when a model reference names a real model the user configured. */
+export function isModelConfigured(model: ModelRef | null | undefined): boolean {
+  if (model === null || model === undefined) return false
+  const name = model.model.trim()
+  return name !== '' && name !== UNCONFIGURED_MODEL_ID
+}
+
 export const PERMISSION_LABELS: Readonly<Record<PermissionLevel, string>> = {
   read_only: 'Read only',
   workspace_write: 'Workspace write',
@@ -298,6 +345,5 @@ export const PERMISSION_LABELS: Readonly<Record<PermissionLevel, string>> = {
 
 /** Display label for a model reference. Never invents a model name. */
 export function modelLabel(model: ModelRef): string {
-  const name = model.model.trim()
-  return name === '' ? 'No model configured' : name
+  return isModelConfigured(model) ? model.model.trim() : 'Set up a model'
 }

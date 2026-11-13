@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createTestServer, waitFor, type TestServer } from './helpers.js'
+import { TEST_MODEL, createTestServer, waitFor, type TestServer } from './helpers.js'
 
 /**
  * S7b: the loopback server's automation surface.
@@ -43,7 +43,7 @@ async function createWorkflow(target: TestServer, botId: string): Promise<{ id: 
       botId,
       workspaceDir: target.config.workspaceRoot,
       permissionLevel: 'workspace_write',
-      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      model: { provider: 'openai-compatible', model: TEST_MODEL.model },
     },
     steps: [
       { kind: 'action', action: { type: 'set_variable', name: 'ran', value: true } },
@@ -338,7 +338,7 @@ describe('read-only bots beyond the plan limit', () => {
     server = target
 
     // Seed three bots directly: the HTTP route would (correctly) refuse the third.
-    const model = { provider: 'deepseek', model: 'deepseek-v4.1-flash' } as const
+    const model = { provider: 'openai-compatible', model: TEST_MODEL.model } as const
     for (const name of ['First bot', 'Second bot', 'Third bot']) {
       await target.runtime.createBot({ name, model })
     }

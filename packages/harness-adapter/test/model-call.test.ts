@@ -2,12 +2,12 @@ import { describe, expect, test } from 'bun:test'
 import {
   InMemoryPermission,
   InMemorySecrets,
-  SECRET_KEYS,
   type EventEnvelope,
   type HarnessStartOptions,
 } from '@h1bot/contracts'
 import { createHarnessAdapter } from '../src/adapter.js'
 import type { CoreHost, CoreHostFactoryInput, VendorEvent } from '../src/types.js'
+import { TEST_MODEL_ID, TEST_PROVIDER_ID, TEST_SECRET_KEY, testProviders } from './fixtures.js'
 
 const API_KEY = 'sk-model-call-test-1234567890'
 
@@ -17,13 +17,13 @@ const start: HarnessStartOptions = {
   goal: 'Draft the reply',
   instructions: 'Be kind.',
   workspaceDir: 'D:/work/ws',
-  model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+  model: { provider: TEST_PROVIDER_ID, model: TEST_MODEL_ID },
   permissionLevel: 'workspace_write',
 }
 
 async function adapterWith(events: readonly VendorEvent[]) {
   const secrets = new InMemorySecrets()
-  await secrets.set(SECRET_KEYS.modelApiKey('deepseek'), API_KEY)
+  await secrets.set(TEST_SECRET_KEY, API_KEY)
   let received: CoreHostFactoryInput | undefined
   const core = async (input: CoreHostFactoryInput): Promise<CoreHost> => {
     received = input
@@ -41,6 +41,7 @@ async function adapterWith(events: readonly VendorEvent[]) {
   const adapter = createHarnessAdapter({
     secrets,
     permission: new InMemoryPermission(),
+    providers: testProviders(),
     core,
   })
   return { adapter, input: () => received! }
@@ -75,7 +76,7 @@ describe('model_call event (HX11)', () => {
     const calls = events.filter((event) => event.type === 'model_call')
     expect(calls).toHaveLength(1)
     const payload = calls[0]!.payload as Record<string, unknown>
-    expect(payload.model).toBe('deepseek-v4.1-flash')
+    expect(payload.model).toBe(TEST_MODEL_ID)
     expect(payload.tokensIn).toBe(45)
     expect(payload.tokensOut).toBe(15)
     expect(payload.response).toBe('first part [redacted]\n\nsecond part')

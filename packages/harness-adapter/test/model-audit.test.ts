@@ -10,7 +10,7 @@ describe('redactModelExchange (HX11)', () => {
       'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'
 
     const audit = redactModelExchange({
-      model: 'deepseek-chat',
+      model: 'test-model',
       prompt: `Call the API with ${apiKey} and ${registered}.`,
       response: `Authorization: Bearer ${jwt}\nUse password=hunter2hunter2.\nAlso ${github}`,
       tokensIn: 120,
@@ -25,7 +25,7 @@ describe('redactModelExchange (HX11)', () => {
     expect(audit.payload.response).toContain('[redacted]')
     expect(audit.payload.tokensIn).toBe(120)
     expect(audit.payload.tokensOut).toBe(340)
-    expect(audit.payload.model).toBe('deepseek-chat')
+    expect(audit.payload.model).toBe('test-model')
     expect(audit.payload.durationMs).toBe(1500)
 
     const serialized = JSON.stringify(audit)
@@ -37,13 +37,13 @@ describe('redactModelExchange (HX11)', () => {
   })
 
   test('defaults missing counts and duration to zero instead of NaN', () => {
-    const audit = redactModelExchange({ model: 'deepseek-chat', prompt: 'hi', response: 'hello' })
+    const audit = redactModelExchange({ model: 'test-model', prompt: 'hi', response: 'hello' })
     expect(audit.payload).toEqual({
       prompt: 'hi',
       response: 'hello',
       tokensIn: 0,
       tokensOut: 0,
-      model: 'deepseek-chat',
+      model: 'test-model',
       durationMs: 0,
     })
   })

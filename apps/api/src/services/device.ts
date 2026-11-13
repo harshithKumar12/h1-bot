@@ -76,11 +76,18 @@ function readPairRequest(body: unknown): { code: string; deviceName: string; pla
  * single-use code is the proof. A signed-in browser may still call it (the old
  * flow), but then the code must belong to the same account.
  *
- * The plan/limit and duplicate-name checks and the insert happen inside the same
- * unit of work as the code consumption, so a conflict rolls the consumption back:
- * the user fixes the problem and retries with the same code. Parallel attempts
- * still produce exactly one device, because the code consumption is a single
- * conditional update.
+ * The plan/limit and same-installation checks and the insert happen inside the
+ * same unit of work as the code consumption, so a conflict rolls the consumption
+ * back: the user fixes the problem and retries with the same code. Parallel
+ * attempts still produce exactly one device, because the code consumption is a
+ * single conditional update.
+ *
+ * Re-pairing the same installation (a valid one-time code for the same account,
+ * same computer name) replaces the old device row instead of failing with
+ * `device_exists`: the fresh credential is issued against a new row and the old
+ * credential stops working because its row is revoked (S10 run 2, F5). The
+ * per-plan device limit still applies to a genuinely new computer, and a
+ * replacement does not consume a second slot.
  */
 export async function pairDevice(
   deps: DeviceDeps,
@@ -100,6 +107,14 @@ export async function pairDevice(
     }
     const limits = planLimits(entitlement.plan)
 
+    const now = deps.now()
+    const sameName = await tx.findActiveDeviceByName(accountId, input.deviceName)
+    if (sameName !== null) {
+      // Same installation pairing again: retire the old row first so it frees
+      // its slot and its credential can no longer be used.
+      await tx.revokeDevice(accountId, sameName.id, now)
+    }
+
     const activeDevices = await tx.countActiveDevices(accountId)
     if (activeDevices >= limits.deviceLimit) {
       throw conflict(
@@ -108,12 +123,6 @@ export async function pairDevice(
       )
     }
 
-    const sameName = await tx.findActiveDeviceByName(accountId, input.deviceName)
-    if (sameName !== null) {
-      throw conflict('device_exists', 'A computer with this name is already paired.')
-    }
-
-    const now = deps.now()
     const device: DeviceRecord = {
       id: deps.newId(),
       accountId,

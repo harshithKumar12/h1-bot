@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PermissionLevel } from '@h1bot/contracts'
+import type { ModelRef, PermissionLevel } from '@h1bot/contracts'
 import { PERMISSION_LABELS, DEFAULT_MODEL, modelLabel, type BotRecord } from '../../data/types'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
@@ -14,6 +14,8 @@ export interface BotDraft {
 export interface Props {
   readonly mode: 'create' | 'edit'
   readonly bot?: BotRecord
+  /** The model a new bot inherits from Settings; shown read-only. */
+  readonly model?: ModelRef | null
   readonly botsUsed: number
   readonly botLimit: number
   readonly defaultPermission: PermissionLevel
@@ -28,6 +30,7 @@ export interface Props {
 export function BotDialog({
   mode,
   bot,
+  model,
   botsUsed,
   botLimit,
   defaultPermission,
@@ -161,7 +164,7 @@ export function BotDialog({
           <span className="field__label">Model</span>
           <p className="field__readonly">
             <Icon name="key" size={14} />
-            {modelLabel(bot?.model ?? DEFAULT_MODEL)}
+            {modelLabel(model ?? bot?.model ?? DEFAULT_MODEL)}
             <span className="field__hint">Change the endpoint in Settings.</span>
           </p>
         </div>
