@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Real-model resume smoke (H7): `bun run smoke:real`.
+ * Real-model resume smoke (H7/L10): `bun run smoke:real`.
  *
  * One process (this one) owns the temp workspace and drives the loopback API;
  * a child process runs the actual local server, so the parent can SIGKILL it
@@ -38,6 +38,10 @@ const timeoutFromEnv = (name: string, fallback: number): number => {
 }
 const APPROVAL_TIMEOUT_MS = timeoutFromEnv('H1BOT_SMOKE_APPROVAL_TIMEOUT_MS', 180_000)
 const DONE_TIMEOUT_MS = timeoutFromEnv('H1BOT_SMOKE_DONE_TIMEOUT_MS', 240_000)
+/** Tier 2 (`executes_code`): never auto-allowed, asks for a human. */
+const TIER2_COMMAND = `node -e "require('fs').appendFileSync('tier2-once.txt','x')"`
+/** Tool names the vendored harness may use for a shell command. */
+const SHELL_TOOLS = new Set(['bash', 'shell', 'exec', 'run_command', 'runcommand', 'terminal', 'command'])
 
 let outputRedactor = new Redactor()
 
@@ -58,15 +62,26 @@ interface Descriptor {
   readonly pid: number
 }
 
+interface TaskApproval {
+  readonly id: string
+  readonly requestId: string
+  readonly toolCall: { readonly name: string; readonly input: unknown }
+  readonly reason: string
+  readonly outcome?: string
+}
+
 interface TaskView {
   readonly id: string
   readonly state: string
-  readonly approvals: ReadonlyArray<{ readonly requestId: string; readonly outcome?: string }>
+  readonly approvals: readonly TaskApproval[]
+  readonly lastError?: { readonly kind: string; readonly code?: string; readonly message: string }
+  readonly lease?: { readonly owner: string; readonly expiresAt: number; readonly heartbeatAt: number }
 }
 
 interface Api {
   get<T>(path: string): Promise<T>
   post<T>(path: string, body?: unknown): Promise<T>
+  put<T>(path: string, body?: unknown): Promise<T>
 }
 
 function makeApi(url: string, token: string): Api {
@@ -89,6 +104,7 @@ function makeApi(url: string, token: string): Api {
   return {
     get: (path) => call('GET', path),
     post: (path, body) => call('POST', path, body),
+    put: (path, body) => call('PUT', path, body),
   }
 }
 
@@ -214,14 +230,14 @@ async function stopGracefully(handle: ChildHandle | null): Promise<void> {
   })
 }
 
-function pendingApproval(task: TaskView): string | null {
+function pendingApproval(task: TaskView): TaskApproval | null {
   for (const approval of task.approvals) {
-    if (approval.outcome === undefined) return approval.requestId
+    if (approval.outcome === undefined) return approval
   }
   return null
 }
 
-async function waitForApproval(api: Api, taskId: string): Promise<string> {
+async function waitForApproval(api: Api, taskId: string): Promise<TaskApproval> {
   let task: TaskView
   try {
     task = await waitFor(
@@ -234,13 +250,32 @@ async function waitForApproval(api: Api, taskId: string): Promise<string> {
     const view = await api.get<TaskView>(`/api/tasks/${taskId}`).catch(() => null)
     const state = view === null ? 'unreadable' : view.state
     const approvals = view === null ? 0 : view.approvals.length
-    throw new Error(`${errorText(error)} (task state: ${state}, approvals: ${approvals})`, {
-      cause: error,
-    })
+    const lastError =
+      view?.lastError === undefined
+        ? ''
+        : `, last error: [${view.lastError.kind}/${view.lastError.code ?? ''}] ${view.lastError.message}`
+    let trail = ''
+    try {
+      const events = await api.get<Array<{ type: string; payload?: Record<string, unknown> }>>(
+        `/api/tasks/${taskId}/events`,
+      )
+      const interesting = events.filter(
+        (event) => event.type === 'diagnostic' || event.type === 'harness.event',
+      )
+      if (interesting.length > 0) {
+        trail = `, tail: ${JSON.stringify(interesting.slice(-3))}`
+      }
+    } catch {
+      // The event history is best-effort debugging; never fail here.
+    }
+    throw new Error(
+      `${errorText(error)} (task state: ${state}, approvals: ${approvals}${lastError}${trail})`,
+      { cause: error },
+    )
   }
-  const requestId = pendingApproval(task)
-  if (requestId === null) throw new Error('approval disappeared before it could be decided')
-  return requestId
+  const request = pendingApproval(task)
+  if (request === null) throw new Error('approval disappeared before it could be decided')
+  return request
 }
 
 async function approve(api: Api, taskId: string, requestId: string): Promise<void> {
@@ -328,7 +363,10 @@ async function serve(): Promise<void> {
 interface SmokePaths {
   readonly root: string
   readonly dataDir: string
+  /** The folder the bot is bound to; the task must write here. */
   readonly workspaceDir: string
+  /** The sandbox root for bots without a folder of their own. */
+  readonly workspaceRoot: string
   readonly descriptorPath: string
   readonly envFile: string
 }
@@ -343,6 +381,7 @@ function makePaths(envFile: string): SmokePaths {
     root,
     dataDir,
     workspaceDir,
+    workspaceRoot: join(root, 'workspaces'),
     descriptorPath: join(dataDir, 'local-server.json'),
     envFile,
   }
@@ -356,7 +395,7 @@ function childEnv(paths: SmokePaths): NodeJS.ProcessEnv {
     H1BOT_DATA_DIR: paths.dataDir,
     H1BOT_DB_PATH: join(paths.dataDir, 'h1bot.db'),
     H1BOT_SNAPSHOT_DIR: join(paths.dataDir, 'snapshots'),
-    H1BOT_WORKSPACE_ROOT: join(paths.root, 'workspaces'),
+    H1BOT_WORKSPACE_ROOT: paths.workspaceRoot,
     H1BOT_LOCK_PATH: join(paths.dataDir, 'local-server.lock'),
     H1BOT_DESCRIPTOR_PATH: paths.descriptorPath,
     H1BOT_ENTITLEMENT_CACHE: join(paths.dataDir, 'entitlement-cache.json'),
@@ -367,6 +406,18 @@ function childEnv(paths: SmokePaths): NodeJS.ProcessEnv {
     H1BOT_AUTO_RESUME: 'true',
     NODE_ENV: 'development',
   }
+}
+
+interface Diagnostics {
+  readonly recovery: {
+    readonly reclaimed: readonly string[]
+    readonly resumable: readonly string[]
+    readonly waitingApproval: readonly string[]
+  }
+}
+
+function onlyPending(view: TaskView): boolean {
+  return view.approvals.length === 1 && pendingApproval(view) !== null
 }
 
 async function run(): Promise<void> {
@@ -387,23 +438,26 @@ async function run(): Promise<void> {
     const descriptor = await waitForServer(first, paths.descriptorPath)
     const api = makeApi(descriptor.url, descriptor.token)
 
-    const bot = await api.post<{ id: string }>('/api/bots', {
-      name: 'S7b smoke',
+    // L10: a bot created with a folder is bound to it. This is the folder the
+    // task must write in; the app-data sandbox is only for bots without one.
+    const bot = await api.post<{ id: string; workspaceDir: string }>('/api/bots', {
+      name: 'L10 smoke',
       permissionLevel: 'restricted_shell',
       workspaceDir: paths.workspaceDir,
       model: mapped.modelRef as ModelRef,
       instructions:
         'You are running an automated smoke test. Use the tools you are given. Do not ask questions.',
     })
+    const boundFolder = resolve(bot.workspaceDir) === resolve(paths.workspaceDir)
+
     const task = await api.post<{ id: string }>('/api/tasks', {
       botId: bot.id,
       goal: 'Complete both todos in order, using the tools.',
       instructions:
-        'Each todo is one step. Use the shell tool for the first todo and the write tool for the second. Never use shell redirection, pipes or other metacharacters.',
+        'Each todo is one step. For the first todo run the shell tool exactly once with the command given, then reply DONE. For the second todo use the write tool, then reply DONE. Never use shell redirection, pipes or other metacharacters.',
       todos: [
         {
-          title:
-            'First todo: use the shell tool to run exactly `mkdir smoke-dir` in the workspace. Then reply DONE.',
+          title: `First todo: use the shell tool to run exactly this command in the workspace: ${TIER2_COMMAND} — then reply DONE.`,
         },
         {
           title:
@@ -413,17 +467,14 @@ async function run(): Promise<void> {
     })
     await api.post(`/api/tasks/${task.id}/start`)
 
-    const firstApproval = await waitForApproval(api, task.id)
-    await approve(api, task.id, firstApproval)
-    await waitFor(
-      'running after approval',
-      () => api.get<TaskView>(`/api/tasks/${task.id}`),
-      (value) => value.state === 'running',
-      30_000,
-    )
-    // Deliberately kill while the model is still in the step: the resumed step
-    // must ask for the same shell approval again and then finish. Keep the dead
-    // handle so its captured output still feeds the leak check.
+    // A tier-2 action asks. Exactly one request is open, and it is never
+    // answered in this process: the child is killed while the ask is pending.
+    const firstAsk = await waitForApproval(api, task.id)
+    const beforeKill = await api.get<TaskView>(`/api/tasks/${task.id}`)
+    const askedOnce =
+      onlyPending(beforeKill) &&
+      beforeKill.approvals.length === 1 &&
+      SHELL_TOOLS.has(firstAsk.toolCall.name.trim().toLowerCase())
     await sleep(250)
     await killMidRun(first)
 
@@ -435,8 +486,24 @@ async function run(): Promise<void> {
     const descriptor2 = await waitForServer(second, paths.descriptorPath)
     const api2 = makeApi(descriptor2.url, descriptor2.token)
 
-    const resumedApproval = await waitForApproval(api2, task.id)
-    await approve(api2, task.id, resumedApproval)
+    // The ask was in memory, but the pause was durable. A restarted server
+    // reports the task as waiting for approval, not as running.
+    const diagnostics = await api2.get<Diagnostics>('/api/diagnostics')
+    const parked = diagnostics.recovery.waitingApproval.includes(task.id)
+
+    await api2.post(`/api/tasks/${task.id}/resume`)
+
+    // The old promise died with the process, so the step runs again and asks
+    // again. Answer that one and verify it ran exactly once.
+    const secondAsk = await waitForApproval(api2, task.id)
+    const freshAsk = secondAsk.requestId !== firstAsk.requestId
+    const resumedView = await api2.get<TaskView>(`/api/tasks/${task.id}`)
+    const askedAgainOnce = onlyPending(resumedView)
+    // The dead child's lease cannot block the resume: the new process owns it.
+    const leaseOwner = resumedView.lease?.owner ?? ''
+    const staleLeaseTakenOver =
+      leaseOwner !== '' && !leaseOwner.includes(`:${descriptor.pid}:`)
+    await approve(api2, task.id, secondAsk.requestId)
 
     const done = await waitFor(
       'done',
@@ -445,28 +512,86 @@ async function run(): Promise<void> {
       DONE_TIMEOUT_MS,
     )
 
-    const diagnostics = await api2.get<{
-      recovery: { reclaimed: string[]; resumable: string[] }
-    }>('/api/diagnostics')
     const events = await api2.get<Array<{ type: string; payload?: { resumed?: boolean } }>>(
       `/api/tasks/${task.id}/events`,
     )
-    const reclaimed = diagnostics.recovery.reclaimed.includes(task.id)
-    const resumable = diagnostics.recovery.resumable.includes(task.id)
     const resumedStep = events.some(
       (event) => event.type === 'step.start' && event.payload?.resumed === true,
     )
+
+    // Exactly one execution: the marker is appended once, by the approved call.
+    const markerPath = join(paths.workspaceDir, 'tier2-once.txt')
+    const marker = existsSync(markerPath) ? readFileSync(markerPath, 'utf8') : ''
+    const executedOnce = marker === 'x'
     const reportWritten = existsSync(join(paths.workspaceDir, 'report.md'))
+    // Bound bot: no managed sandbox folder was created for it.
+    const noSandbox = !existsSync(join(paths.workspaceRoot, bot.id))
+
+    // Draft and wait: even a tier-0 workspace command must ask a human.
+    await api2.put('/api/harness/autonomy', { botId: bot.id, autonomy: 'draft_and_wait' })
+    const draft = await api2.post<{ id: string }>('/api/tasks', {
+      botId: bot.id,
+      goal: 'Draft and wait: a workspace command still needs a human.',
+      instructions:
+        'Call the shell tool immediately with the command in the todo. Do not read, list or inspect anything first.',
+      todos: [
+        {
+          title:
+            'Use the shell tool to run exactly `mkdir smoke-draft` in the workspace. Then reply DONE.',
+        },
+      ],
+    })
+    await api2.post(`/api/tasks/${draft.id}/start`)
+
+    let draftAsk: TaskApproval | null = null
+    const draftDeadline = Date.now() + APPROVAL_TIMEOUT_MS
+    while (draftAsk === null && Date.now() < draftDeadline) {
+      const view = await api2.get<TaskView>(`/api/tasks/${draft.id}`)
+      if (view.state !== 'queued' && view.state !== 'running' && view.state !== 'waiting_approval') {
+        break
+      }
+      const pending = pendingApproval(view)
+      if (pending !== null) {
+        if (SHELL_TOOLS.has(pending.toolCall.name.trim().toLowerCase())) {
+          draftAsk = pending
+        } else {
+          // Under draft_and_wait even a read asks. Answer the read so the run
+          // reaches the workspace command this leg is about.
+          await approve(api2, draft.id, pending.requestId)
+        }
+      }
+      if (draftAsk === null) await sleep(250)
+    }
+    const draftInput = draftAsk === null ? '' : JSON.stringify(draftAsk.toolCall.input)
+    const draftAsks = draftAsk !== null
+    const draftCommand = draftInput.includes('mkdir') && draftInput.includes('smoke-draft')
+    await api2.post(`/api/tasks/${draft.id}/cancel`)
+    const cancelled = await waitFor(
+      'draft cancelled',
+      () => api2.get<TaskView>(`/api/tasks/${draft.id}`),
+      (value) => value.state === 'cancelled',
+      30_000,
+    )
+
     const childLogs = `${first.output.text}${second.output.text}`
     const leaked = forbiddenValues(dev).filter((value) => childLogs.includes(value))
     const logsClean = leaked.length === 0
 
     const checks: ReadonlyArray<readonly [string, boolean]> = [
-      ['reclaimed', reclaimed],
-      ['resumable', resumable],
+      ['bound folder', boundFolder],
+      ['approval asked once', askedOnce],
+      ['parked when killed', parked],
+      ['stale lease taken over', staleLeaseTakenOver],
+      ['fresh approval after restart', freshAsk],
+      ['approval asked once again', askedAgainOnce],
       ['resumed step', resumedStep],
       ['done', done.state === 'done'],
-      ['report.md', reportWritten],
+      ['executed once', executedOnce],
+      ['report.md in bound folder', reportWritten],
+      ['no sandbox for bound bot', noSandbox],
+      ['draft waits', draftAsks],
+      ['draft command', draftCommand],
+      ['draft cancelled', cancelled.state === 'cancelled'],
       ['logs clean', logsClean],
     ]
     for (const [name, ok] of checks) log(`${ok ? 'PASS' : 'FAIL'} ${name}`)

@@ -246,6 +246,44 @@ describe('server lifecycle (R11-R13, V1-V3)', () => {
     expect((await runtime.getTask(task.id))?.state).toBe('waiting_approval')
   })
 
+  test('creates a missing workspace root before any bounded workspace is built', async () => {
+    const dir = tempDir()
+    const root = join(dir, 'nested', 'workspaces')
+    const config = configFor(dir, { H1BOT_WORKSPACE_ROOT: root })
+    expect(existsSync(root)).toBe(false)
+
+    // Deliberately bypass `boot`, which pre-creates the folder for other tests.
+    const handle = await startLocalServer({
+      config,
+      secrets: new InMemorySecretStore(),
+      harness: new FakeHarness(),
+      permission: new AllowPermission(),
+      writeDescriptor: false,
+      logger: () => undefined,
+    })
+    cleanups.push(() => handle.close())
+
+    expect(existsSync(root)).toBe(true)
+  })
+
+  test('fails with a clear error when the workspace root cannot be created', async () => {
+    const dir = tempDir()
+    const blocker = join(dir, 'blocker')
+    writeFileSync(blocker, 'not a folder')
+    const config = configFor(dir, { H1BOT_WORKSPACE_ROOT: join(blocker, 'workspaces') })
+
+    await expect(
+      startLocalServer({
+        config,
+        secrets: new InMemorySecretStore(),
+        harness: new FakeHarness(),
+        permission: new AllowPermission(),
+        writeDescriptor: false,
+        logger: () => undefined,
+      }),
+    ).rejects.toThrow(/workspace root could not be created/)
+  })
+
   test('can own the runtime itself and closes it on shutdown', async () => {
     const dir = tempDir()
     const config = configFor(dir, { H1BOT_DB_PATH: ':memory:' })

@@ -227,6 +227,34 @@ describe('workspace tree route', () => {
     })
   })
 
+  test('walks the folder a bot is bound to and refuses to leave it', async () => {
+    await withServer({}, async (server) => {
+      const boundDir = join(server.dir, 'bound-folder')
+      mkdirSync(boundDir, { recursive: true })
+      writeWorkspace(boundDir, 'notes/report.md', '# bound')
+      const bot = await server.json<BotView>('POST', '/api/bots', {
+        name: 'Bound Bot',
+        workspaceDir: boundDir,
+      })
+      expect(bot.workspaceDir).toBe(boundDir)
+
+      const tree = await server.json<{ entries: { path: string }[] }>(
+        'GET',
+        `/api/workspace/tree?botId=${bot.id}&depth=1`,
+      )
+      expect(tree.entries.map((entry) => entry.path)).toContain('notes/report.md')
+
+      const escape = await server.request(
+        'GET',
+        `/api/workspace/tree?botId=${bot.id}&path=${encodeURIComponent('../')}`,
+      )
+      expect(escape.status).toBe(400)
+      expect(((await escape.json()) as { error: { code: string } }).error.code).toBe(
+        'workspace_escape',
+      )
+    })
+  })
+
   test('refuses traversal outside the workspace and unknown bots', async () => {
     await withServer({}, async (server) => {
       const bot = await createBot(server)

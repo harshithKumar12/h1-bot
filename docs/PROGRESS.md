@@ -1559,3 +1559,61 @@ all `.env.example`, secrets modules or fixtures (`qa/q3-secret-leak.test.ts`,
   `--ignore-scripts`/`--only-binary=:all:` itself is still a follow-up, not part of #26.
 - `smoke:real` is red on `main` for the two reasons above (missing sandbox root; the approval
   behavior change under `act_within_limits`).
+
+**L10: workspace root, per-bot folder binding and a green `smoke:real`** (branch `l10-real-smoke`,
+based on `52976b5`)
+
+Both regressions above are fixed, and the smoke now proves what L10 asked for instead of the
+pre-#26 behavior.
+
+1. **The workspace root is created before it is used.** `startLocalServer` creates
+   `config.workspaceRoot` with `mkdirSync(root, { recursive: true, mode: 0o700 })` in a `try` whose
+   `catch` rethrows `The workspace root could not be created: <root>` with `{ cause }`. A missing
+   root is now normal startup work, not a task failure; only an impossible root (not a directory,
+   permission denied) fails, and it fails at boot with a clear message instead of surfacing later as
+   `sandbox_unavailable`. `bun test test/app.test.ts` covers both: the missing root is created
+   owner-only, and an unwritable path throws the named error.
+2. **A bot with a configured folder is bound to that folder.** `BotWorkspaceStore.set` now records
+   only explicitly configured folders (null/empty clears the mapping), and `resolveFor` still
+   lazily creates `<workspaceRoot>/<botId>` for bots that never named one. `DurableRuntime
+   .attachSandbox(sandbox, root?, hasConfiguredWorkspace?)` and `sandboxWorkspaceFor` return
+   `task.workspaceDir` without creating a sandbox when that predicate is true, so the app-data
+   sandbox is only for bots without a folder. The root tree route is bounded to the bound folder
+   too: `path=../` answers 400 `workspace_escape`. `bun test test/sandbox-workspace.test.ts` and
+   `bun test test/routes.test.ts` cover the folder binding, the absent sandbox and the escape.
+3. **The approval bridge keeps the tiered policy authoritative.** #26 replaced
+   `PermissionEngine` + `ApprovalBroker.gate` with `PolicyPermissionGate`, which turned every
+   `ask` into a refusal-or-allow and so produced `approvals: 0`. The new
+   `PolicyApprovalPermission` (runtime-server) maps allow/block/ask from the same tiered policy and
+   delegates an `ask` to `ApprovalBroker.gate.request(...)`, which publishes `approval.request` and
+   syncs `waiting_approval`. The policy package and the approval tiers are untouched.
+   `bun test test/policy-permission.test.ts` covers allow, block and ask.
+4. **Resume after a crash during an ask.** The gate's ask is in memory, but the pause is durable.
+   `executeTask` now treats `waiting_approval` + `resumePlan.kind === 'none'` as a lost in-memory
+   ask: it transitions to `running` and re-runs the step instead of parking forever. Only
+   `pending` still parks. The resumed step re-asks (new request id) and the approved call runs
+   once.
+
+**`bun run smoke:real` is green**, real model from `.env`, 31.2 s, `RESULT: PASS`, 15 of 15 checks:
+`bound folder`, `approval asked once`, `parked when killed`, `stale lease taken over`, `fresh
+approval after restart`, `approval asked once again`, `resumed step`, `done`, `executed once`,
+`report.md in bound folder`, `no sandbox for bound bot`, `draft waits`, `draft command`,
+`draft cancelled`, `logs clean`.
+
+The old `reclaimed` check was wrong, not the code: `reclaimStale()` only scans `state = 'running'`,
+and a task parked on an approval is `waiting_approval`, so it is reported under
+`recovery.waitingApproval` and never in `recovery.reclaimed`. It is replaced by `stale lease taken
+over`, which asserts the resumed run owns the task's lease and the dead child's pid is not the
+owner. `bound folder`, `executed once`, `report.md in bound folder`, `no sandbox for bound bot` and
+the `draft_and_wait` leg are new.
+
+The smoke also caught a setup problem that was not a code bug: the vendored SDK resolves its
+siblings from its own workspace, so `packages/opencode-core` needs its own `bun install`. Without
+it every run dies `[fatal/core_unavailable] The local harness could not be started`
+(`Cannot find package '@h1bot/client'`). `docs/SMOKE.md` already listed the requirement; it is now
+in the troubleshooting table too.
+
+Gates on `l10-real-smoke`: `bun run lint` exit 0; `bun run typecheck` exit 0 (10 packages);
+`bun run test` exit 0 (design-tokens 4, contracts 58, notifier 44, harness-adapter 81 + 2 skip,
+automation 291, safety 367, sandbox 27, api 121 + 1 skip, web 97, runtime 122, runtime-server 118,
+desktop 248); `bun run build` exit 0; `bun run smoke:real` exit 0.

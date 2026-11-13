@@ -333,6 +333,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly autonomy: AutonomyLevel
   private sandbox?: SandboxPort
   private sandboxRoot?: string
+  private configuredWorkspace?: (botId: string) => boolean
   private readonly delegation?: DelegationPolicySource
   readonly ownerId: string
 
@@ -447,10 +448,18 @@ export class DurableRuntime implements RuntimePort {
    * HX6: attach the per-bot sandbox after open. The durable sandbox store needs
    * the runtime's own database handle, so a boot sequence that opens the runtime
    * first (`startLocalServer`) attaches it here, before any work runs.
+   *
+   * `hasConfiguredWorkspace` answers whether a bot has a folder of its own. Such
+   * a bot keeps that folder; the managed sandbox is for bots without one.
    */
-  attachSandbox(sandbox: SandboxPort, root?: string): void {
+  attachSandbox(
+    sandbox: SandboxPort,
+    root?: string,
+    hasConfiguredWorkspace?: (botId: string) => boolean,
+  ): void {
     this.sandbox = sandbox
     if (root !== undefined) this.sandboxRoot = root
+    if (hasConfiguredWorkspace !== undefined) this.configuredWorkspace = hasConfiguredWorkspace
   }
 
   /**
@@ -2119,7 +2128,7 @@ export class DurableRuntime implements RuntimePort {
 
     if (task.state === 'waiting_approval') {
       const plan = await this.approvalService.resumePlan(taskId)
-      if (plan.kind === 'pending' || plan.kind === 'none') {
+      if (plan.kind === 'pending') {
         return this.resultOf(task, 'waiting_approval')
       }
       if (plan.kind === 'rejected') {
@@ -2137,6 +2146,8 @@ export class DurableRuntime implements RuntimePort {
         return this.resultOf(failed, 'failed')
       }
       // Approved: a fresh run continues the paused todo and claims the token.
+      // `none` is an ask the in-core gate held in memory: a crash lost the
+      // promise but not the pause, so the step runs again and asks again.
       task = await this.transition(taskId, 'running')
     }
 
@@ -2653,6 +2664,9 @@ export class DurableRuntime implements RuntimePort {
   private async sandboxWorkspaceFor(task: RuntimeTask): Promise<string | undefined> {
     const sandbox = this.sandbox
     if (sandbox === undefined) return undefined
+    // A bot bound to a folder the user chose keeps that folder; only a bot with
+    // no folder of its own gets the managed per-bot sandbox.
+    if (this.configuredWorkspace?.(task.botId) === true) return task.workspaceDir
     const root = this.sandboxRoot
     if (root === undefined || root.trim() === '') {
       throw new FatalError('A sandbox root is required to use a sandbox', { code: 'sandbox_root_missing' })

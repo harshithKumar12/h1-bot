@@ -81,6 +81,45 @@ describe('per-bot sandbox workspace (HX6)', () => {
     }
   })
 
+  test('a bot with a configured folder keeps it and creates no sandbox', async () => {
+    const { runner, seen } = recordingRunner()
+    const sandbox = new FileSandbox({ store: new InMemorySandboxStore() })
+    const root = sandboxRoot()
+    const bound = mkdtempSync(join(tmpdir(), 'h1bot-bound-'))
+    const f = await fixture({ stepRunner: runner, sandbox, sandboxRoot: root })
+    try {
+      const bot = await f.runtime.createBot({
+        name: 'Bound bot',
+        model: TEST_MODEL,
+        permissionLevel: 'workspace_write',
+      })
+      f.runtime.attachSandbox(sandbox, root, (botId) => botId === bot.id)
+      const task = await f.runtime.createTask(
+        {
+          botId: bot.id,
+          goal: 'Write in the folder the user chose',
+          workspaceDir: bound,
+          permissionLevel: 'workspace_write',
+          model: TEST_MODEL,
+        },
+        { todos: todos('one') },
+      )
+
+      const result = await f.runtime.runTask(task.id)
+
+      expect(result.status).toBe('done')
+      expect(seen).toHaveLength(1)
+      expect(seen[0]!.workspaceDir).toBe(bound)
+      expect(await sandbox.list(bot.id)).toHaveLength(0)
+      const types = (await f.runtime.history(task.id)).map((event) => event.type)
+      expect(types).not.toContain('sandbox.ready')
+    } finally {
+      await f.close()
+      cleanupDir(root)
+      cleanupDir(bound)
+    }
+  })
+
   test('leaves workspaceDir unset when no sandbox is configured', async () => {
     const { runner, seen } = recordingRunner()
     const f = await fixture({ stepRunner: runner })
