@@ -1767,3 +1767,92 @@ On this installed build the task starts with the Settings model
 installed app running a task to completion (approval -> kill -> resume) and `bun run smoke:real`
 are therefore not proven and must be re-run after L10 merges. **Q8 stays unticked.**
 
+
+### Merge round: #27 (L10), #28 (L11), #29 (L9) into `main` (2026-11-13)
+
+The three sprint PRs merged in the agreed order with merge commits only (`--no-ff`); `main` was never
+force-pushed. Each PR was rebased onto the current `main` first and its own gates ran on the rebased
+head before its merge. No PR touched `packages/contracts` and none added a migration, so the freeze
+held and no migration numbering clash was possible.
+
+| PR | Branch | Merge commit | Gates on the rebased head | `smoke:real` after merge | State |
+|---|---|---|---|---|---|
+| #27 (L10) | `l10-real-smoke` | `82a44db` | lint 0, typecheck 0, test 0, build 0 | PASS, 15/15, 47.3 s | MERGED |
+| #28 (L11) | `l11-hardening` | `2467617` | lint 0, typecheck 0, test 0, build 0 | PASS, 15/15, 45.7 s | MERGED |
+| #29 (L9) | `l9-model-settings-pairing` | `f41a1f4` | lint 0, typecheck 0, test 0, build 0 | PASS, 15/15, 27.4 s | MERGED |
+
+**Conflicts**
+
+- L10 rebased with no conflicts (it was already based on `52976b5`).
+- L11: one conflict in `docs/PROGRESS.md`, resolved keeping both sides - the #26 blocker bullets,
+  L11's superseded-status bullets, the L10 section and the L11 section are all present.
+- L9: conflicts in `docs/PROGRESS.md`, `packages/runtime-server/src/app.ts` and
+  `packages/runtime-server/src/server.ts`, all resolved keeping both sides. In `app.ts` each side had
+  moved a different store construction earlier in `start()`, so the conflict region held two
+  definitions that already existed above it; the duplicates were dropped and both moves kept. In
+  `server.ts` the imports were combined (`OPENAI_COMPATIBLE_PROVIDER_ID` plus the L11
+  `isInternalSecretName` type import). `bun.lock` was never conflicted and was not regenerated.
+
+**L11 test timeout (the only code-shaped fix in this round)**
+
+L11's new "a real npm install does not run the dependency script" test inherits Bun's 5 s default
+while the install it drives is allowed 120 s. Under the full parallel `bun run --filter '*' test` it
+took 5028 ms and failed, identically twice; teardown then hit `EBUSY` because the npm child still
+held the folder. The test now carries an explicit `}, 60_000)` budget (commit `e860a37` on the PR
+branch). No assertion changed; the full gate then passed (safety 387 pass, 0 fail).
+
+**L11 signing-key requirements on merged `main`**
+
+- The key lives only in the OS credential store: `resolveApprovalKey` writes solely through
+  `SecretsPort.set('approval.signingKey')` in `packages/runtime/src/runtime.ts`.
+- The settings-table copy is migrated once and deleted: `deleteLegacyApprovalKey` runs with
+  `PRAGMA secure_delete = ON`, `VACUUM` and `wal_checkpoint(TRUNCATE)` so the old bytes do not stay
+  readable in the file.
+- No test writes the key to disk, logs, events or exports: `packages/runtime/test/approval-key.test.ts`
+  (7 tests) reads every file under the data directory and the event/log stream, and
+  `isInternalSecretName` keeps the name out of the user-facing secret list and the diagnostics export.
+
+**Test surface**
+
+- L10: purely additive, 4 files, +186/-0.
+- L11: 2 new files (`approval-key.test.ts` 257 lines, `install-safety.test.ts` 367 lines), no deleted
+  or loosened test; one `test.skipIf(!npmAvailable)` on the real-install test, which ran here.
+- L9: no test file deleted and no `skip`/`only` added. Ten test declarations were renamed or rewritten
+  because the behaviour they pinned changed (vendor-specific DeepSeek provider -> one generic
+  OpenAI-compatible provider, duplicate-name conflict -> re-pairing rotates the credential, browser
+  storage settings -> runtime-backed settings); each has a successor asserting the new behaviour, and
+  35 declarations were added. Nothing was loosened to make a gate pass.
+
+**GitHub CI**
+
+- #27 and #28 change no path `desktop-checks.yml` watches, so no checks were created; the local gates
+  above are the evidence.
+- #29 touches `apps/desktop/**`, so Desktop checks ran on the rebased head `f402fa7` and passed
+  (2 min 41 s). The "QA release - macOS DMG" job is cancelled within 3 s on every run of this branch,
+  including the run from the day before, so it is a pre-existing no-op rather than a failure.
+
+**Final gates on `main` = `f41a1f4`**
+
+- `bun install` root: exit 0 (454 packages, no changes).
+- `bun run check` (lint + typecheck + test): exit 0, 219.9 s - 1630 pass, 0 fail, 3 skip
+  (design-tokens 4, contracts 58, notifier 44, harness-adapter 83 + 2 skip, automation 291, web 98,
+  api 121 + 1 skip, safety 387, sandbox 27, runtime 129, runtime-server 126, desktop 262 in 33 files).
+  Lint reports no warnings.
+- `bun run build`: exit 0, 47.8 s.
+- `bun install` in `packages/opencode-core`: exit 0 (1351 installs across 1552 packages); its
+  lockfile churn was reverted, nothing was blocked for a reason that affects the build.
+- `bun run smoke:real` with the repo-root `.env`: **PASS**, exit 0, 58.3 s, 15/15 checks (bound folder,
+  approval asked once, parked when killed, stale lease taken over, fresh approval after restart,
+  approval asked once again, resumed step, done, executed once, report.md in bound folder, no sandbox
+  for bound bot, draft waits, draft command, draft cancelled, logs clean).
+- The generated web files (`apps/web/src/api/generated/{operations,types}.ts`,
+  `apps/web/src/content/plans.generated.ts`) were reverted after every build; the tree is clean.
+
+**Secret scan**
+
+`git ls-files | grep -Ei '\.env|\.sqlite|\.db$|\.pem|secret|key'` returns 44 matches, all
+`.env.example` files, secrets source modules and tests, keyboard/keybind sources, icon assets and QA
+screens/scripts (including the new `packages/runtime/test/approval-key.test.ts`). No real `.env`,
+`.sqlite`, `.db` or `.pem` file is tracked and the local `.env` is ignored by `.gitignore`.
+
+No installer was built and acceptance was not started in this round.
