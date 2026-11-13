@@ -363,5 +363,6 @@ describe('safe executor: a real npm install does not run the dependency script',
     expect(readdirSync(root)).toContain('node_modules')
     // ...and the dependency's postinstall did not run.
     expect(existsSync(path.join(root, 'node_modules', 'dep', 'marker.txt'))).toBe(false)
-  })
+    // The real install owns the executor's 120 s budget; the test default is 5 s.
+  }, 60_000)
 })
