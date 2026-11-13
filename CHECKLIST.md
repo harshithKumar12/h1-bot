@@ -103,7 +103,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] P11 Protection against unauthorized browser access [S6]
 - [x] P12 Content Security Policy [S6]
 - [x] P13 Frame protection [S6]
-- [x] P14 Secret management in OS credential store (Windows Credential Manager; macOS Keychain) [S6]
+- [x] P14 Secret management in OS credential store (Windows Credential Manager; macOS Keychain) [S6] (L11: the approval signing key moved off disk into the store, `approval.signingKey`; see `docs/PROGRESS.md` L11)
 - [x] P15 No accidental API-key exposure in logs, events, UI, crash reports [S6]
 - [ ] P16 Delegation rules and safety reviews between bots [NEXT] [S8]
 

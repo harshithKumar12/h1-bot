@@ -33,11 +33,11 @@ import {
 } from '../../notifier/src/index.js'
 
 /**
- * The key the runtime generates once per install and keeps in `settings`. The
- * runtime does not export it; both stores must sign and verify with the same
- * bytes, so the name is mirrored here rather than a second key being minted.
+ * The runtime owns the signing key: one per install, kept in the OS credential
+ * store and exposed as `runtime.approvalSigningKey`. Both stores must sign and
+ * verify with the same bytes, so this follows the runtime rather than reading a
+ * second copy from the database (L11: the `settings` row is gone).
  */
-const SIGNING_KEY_SETTING = 'h1bot.approval.signing_key'
 const NOTIFIED_PREFIX = 'h1bot.notification.sent:'
 const DEFAULT_DECISION_BASE_URL = 'https://approval.invalid/decide'
 
@@ -131,12 +131,7 @@ export class HarnessApprovalService {
     this.autonomyFor = options.autonomyFor ?? (() => 'act_within_limits')
     this.db = approvalDatabase(options.runtime.database)
 
-    const key = options.signingKey ?? readSetting(this.db, SIGNING_KEY_SETTING)
-    if (key === null) {
-      throw new FatalError('The runtime has no approval signing key', {
-        code: 'approval_key_missing',
-      })
-    }
+    const key = options.signingKey ?? options.runtime.approvalSigningKey
     this.signingKey = key
     this.store = new DurableApprovalStore({ db: this.db, signingKey: key, now: this.now })
     this.lifecycle = new ApprovalLifecycle({ store: this.store, db: this.db, now: this.now })

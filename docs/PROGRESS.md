@@ -1559,6 +1559,19 @@ all `.env.example`, secrets modules or fixtures (`qa/q3-secret-leak.test.ts`,
   `--ignore-scripts`/`--only-binary=:all:` itself is still a follow-up, not part of #26.
 - `smoke:real` is red on `main` for the two reasons above (missing sandbox root; the approval
   behavior change under `act_within_limits`).
+- ~~The approval signing key lives in the runtime SQLite file~~ — closed by L11 (below): the key is
+  now generated into `SecretsPort` as `approval.signingKey`, a legacy `settings` row is migrated once
+  and then overwritten on disk, and no copy reaches a log, event, export or file.
+- ~~The policy only proves a scripts-disabled flag the caller supplied~~ — closed for every install
+  that runs through `@h1bot/safety`'s executor: L11 adds the switch and the environment itself and
+  refuses an install it cannot prove. Still open for the vendored agent loop: the
+  `execute.before` hook used by `packages/harness-adapter` can only allow or deny a call, so the
+  core's own bash tool is gated but its argv is not rewritten. Closing that needs a hook that can
+  edit tool input, which is outside L11's scope.
+- `smoke:real` is red on `main` for two reasons owned by the separate L10 branch: the sandbox root
+  folder is never created (a real task fails `sandbox_unavailable` before any approval) and steps run
+  under `act_within_limits`, so `mkdir` is auto-approved where it used to ask. L11 does not touch
+  either; its installer, real-task and smoke verification is blocked on them.
 
 **L10: workspace root, per-bot folder binding and a green `smoke:real`** (branch `l10-real-smoke`,
 based on `52976b5`)
@@ -1617,3 +1630,87 @@ Gates on `l10-real-smoke`: `bun run lint` exit 0; `bun run typecheck` exit 0 (10
 `bun run test` exit 0 (design-tokens 4, contracts 58, notifier 44, harness-adapter 81 + 2 skip,
 automation 291, safety 367, sandbox 27, api 121 + 1 skip, web 97, runtime 122, runtime-server 118,
 desktop 248); `bun run build` exit 0; `bun run smoke:real` exit 0.
+
+### L11: hardening round (branch `l11-hardening`)
+
+Two release blockers from the #26 round, made real rather than documented. Only `packages/safety`,
+the key handling in `packages/runtime`, and their tests changed; `packages/contracts` is frozen.
+Two one-line edits in `packages/runtime-server` follow the key the runtime now owns.
+
+**The approval signing key moves into the OS credential store**
+
+- `DurableRuntime` resolves the key in `open()` (new private `start()`), in this order: an explicitly
+  injected key (tests), a `settings` row left by an earlier build, `SecretsPort.get('approval.signingKey')`,
+  then a fresh `randomBytes(32)`. The store is written only through `SecretsPort.set`; the runtime
+  never writes the key to SQLite, a file, an event, an export or a log.
+- Resolution is async now, so `approvals` and `approvalService` are built in `start()` instead of the
+  constructor. `RuntimeOptions.approvalKey` keeps its meaning (a fixed key for tests) and now
+  documents the store path.
+- Migration from the pre-L11 row is one-way and audited by a test. A plain `DELETE` was not enough:
+  the key bytes stayed readable in SQLite free pages. The row is deleted inside the runtime's
+  transaction, then `PRAGMA secure_delete = ON`, `VACUUM` and `wal_checkpoint(TRUNCATE)` overwrite the
+  freed space and truncate the WAL, so a scan of the data directory finds nothing. This was caught by
+  the leak test, not by inspection. If the store cannot take the key the row is left alone: it is then
+  the only durable copy, and deleting it would rotate the key on every restart.
+- Store failures are not fatal. `DevEnvSecrets` (the dev `.env` source) throws `dev_env_read_only` on
+  `set`, and a locked keychain can fail the same way; both now yield a process-only key instead of
+  stopping the server. With no `SecretsPort` at all (most unit tests) the key is a fresh per-process
+  value: memory only, never persisted, and a restart rotates it - covered by a test.
+- `approval.signingKey` is a real secret but not the user's key, so it is hidden from the user-facing
+  surfaces: `isInternalSecretName` is exported from `@h1bot/runtime` and filters `GET /api/secrets`
+  and the `secretNames` field of `/api/diagnostics/export`. Listing it would invite a delete that
+  silently rotates it. Two one-line `packages/runtime-server` edits: `HarnessApprovalService` signs
+  with `runtime.approvalSigningKey` (the `settings` read and its `FatalError` are gone), and the two
+  list sites filter.
+- `packages/runtime/test/approval-key.test.ts` (7 tests): the key lands in the store and nowhere else;
+  a restart loads the same key and a token signed before it is still claimed after it; the legacy row
+  is migrated, deleted and absent from a byte scan of the data directory; the key never appears in
+  events, approvals, steps, audit rows or `settings`, and an event that embeds it is redacted; the
+  internal-name predicate; the memory-only fallback rotates across a restart; a short explicit key is
+  rejected with `approval_key_too_short`.
+
+**Package-install script safety is enforced by the harness**
+
+- New `packages/safety/src/execution/install-safety.ts`: `hardenPackageInstall(argv)` is a pure
+  function returning `hardened` (new argv + environment), `unchanged` (not an install) or `rejected`
+  (with a stable reason). `npm`, `pnpm` and `yarn` get `--ignore-scripts`;
+  `npm_config_ignore_scripts=true` is added for all three, plus `YARN_ENABLE_SCRIPTS=false` for yarn
+  and `BUN_CONFIG_IGNORE_SCRIPTS=true` for bun. `pip`/`pip3` (including `python -m pip`) get
+  `--only-binary=:all:` and `PIP_ONLY_BINARY=:all:`, so only wheels install.
+- The switch is appended before any `--` terminator, which makes it the last occurrence: a caller's
+  `--ignore-scripts=false` or `--no-binary=:all:` cannot win, and package names after `--` are not
+  mangled. Every token before `--` is inspected, not just the first positional, because
+  `npm --registry https://host install` puts a flag value first and reading it as the subcommand
+  would let the install through unhardened.
+- Refused instead of run with scripts on: a tool with no proof (`deno install`), an `env` wrapper
+  (`env npm_config_ignore_scripts=false npm install`), a compound command or a shell operator in the
+  arguments (a `;`, `&&`, `|`, `2>&1` or a flag in a later segment), and an install that reads a
+  requirements file, config file or index (`-r`, `-e`, `-f`, `-i`, `--extra-index-url`,
+  `--userconfig`, including pip's glued `-rrequirements.txt`). Non-installs (`npm ls`, `npm run
+  build`, `bun --version`, `pip wheel`, `npx pkg`) are left exactly as sent.
+- `SafeExecutor.dispatch`'s `shell` case calls it after the permission decision and before spawn, and
+  passes the extra environment to `runShellCommand`. Hardening deliberately happens *after*
+  authorization: the approval fingerprint and risk tier stay exactly what the human saw, and the only
+  effect is that scripts are off. A refusal is an audited `SafetyError shell_command_not_allowed`
+  carrying `details.reason`; a hardened run reports `install: "<tool> install runs with <flag>"` in
+  the tool output, so the evidence is in the transcript and not just in a claim.
+- `packages/safety/test/install-safety.test.ts` (20 tests, no skips on this machine): the pure table
+  (flag and environment per tool, flag last, before `--`, negation overruled, flag-value-first,
+  non-installs untouched) and the refusals above. Two of them go through `SafeExecutor` with an
+  auto-approving gate: a fake package manager first on `PATH` records the argv and
+  `npm_config_ignore_scripts` the child actually received, proving the caller sent neither, and the
+  refused `pip install -r` case asserts nothing was spawned and the refusal was audited.
+- The same file also runs a real `npm install` in the bounded workspace against a `file:` dependency
+  whose `postinstall` writes `marker.txt`. The install succeeds and the marker is never written, so
+  the flag is doing the work, not the test double. `npm` is absent on a bun-only machine, so that
+  scenario is `skipIf` rather than a claimed pass; here it ran (20 pass, 0 skip).
+
+**Verification**
+
+- `bun run lint` exit 0; `bun run typecheck` exit 0 (12 packages); `bun run test` exit 0
+  (safety 387, runtime 128, runtime-server 113, api 122, web 97, desktop 248, sandbox 27, ...);
+  `bun run build` exit 0.
+- Not run on this branch, because the L10 sandbox-root bug makes them fail before any approval:
+  `smoke:real`, a packaged installer run, and a real task through the local server. They are the
+  first thing to rerun after L10 merges and this branch is rebased.
+

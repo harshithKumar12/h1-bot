@@ -14,7 +14,13 @@ import {
   type PolicyPlanStep,
   type TaskState,
 } from '@h1bot/contracts'
-import type { DurableRuntime, RecoveryReport, RuntimeTask, TodoInput } from '@h1bot/runtime'
+import {
+  isInternalSecretName,
+  type DurableRuntime,
+  type RecoveryReport,
+  type RuntimeTask,
+  type TodoInput,
+} from '@h1bot/runtime'
 import {
   Redactor,
   SafetyError,
@@ -997,7 +1003,10 @@ export function createRequestHandler(
 
     // ---------------------------------------------------------------- secrets
     if (route.length === 1 && route[0] === 'secrets' && method === 'GET') {
-      sendJson(res, 200, await options.secrets.list())
+      // The signing key lives in the same store but is the runtime's, not the
+      // user's: listing it would invite a delete that rotates it silently.
+      const names = (await options.secrets.list()).filter((name) => !isInternalSecretName(name))
+      sendJson(res, 200, names)
       return
     }
     if (route.length === 1 && route[0] === 'secrets' && method === 'POST') {
@@ -1537,7 +1546,8 @@ export function createRequestHandler(
         dbPath: options.config.dbPath,
       },
       workspaceStore: options.workspaceStore,
-      secretNames: () => options.secrets.list(),
+      secretNames: async () =>
+        (await options.secrets.list()).filter((name) => !isInternalSecretName(name)),
       redactor,
       now,
     })
