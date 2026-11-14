@@ -1902,3 +1902,63 @@ The Tier-2 approval was exercised through `executes_code` (`node -e …appendFil
 because the trial entitlement is `integrations:false` — the Gmail `send_message` tool is
 not available on this plan.
 
+
+### Merge round: #30 (S10 run 4) into `main` (2026-11-14)
+
+One PR was open when this round started (`gh pr list --state open`), and only that one was merged.
+
+| PR | Branch | Merge commit | Gates on the rebased head | `smoke:real` after merge | State |
+|---|---|---|---|---|---|
+| #30 (S10 run 4) | `s10-3-installed` | `8f85149` | lint 0, typecheck 0, test 0, build 0 | PASS, 15/15, 34.0 s | MERGED |
+
+**What the PR is.** Docs and evidence only: `docs/release/ACCEPTANCE.md` ("Run 4 - 2026-11-13"),
+`docs/PROGRESS.md` ("S10 run 4") and 43 screenshots under `docs/qa/screens/installed-3/`; 45 files,
++157/-0. No code, no `packages/contracts` change, no migration, no test file touched, and nothing
+changed in `bun.lock`.
+
+**Rebase.** Already based on `d09982a`, so the rebase was a no-op with no conflicts; `main` was never
+force-pushed and the PR branch needed no force update.
+
+**Gates on the rebased head `e385fbb`.** `bun run lint` exit 0 (0.4 s); `bun run typecheck` exit 0
+(44.2 s, 12 packages); `bun run test` exit 0 (139.9 s, 1630 pass / 0 fail / 3 skip, desktop 262 in
+33 files - the desktop suite uses Vitest and ran through `bun run test`); `bun run build` exit 0
+(30.9 s).
+
+**GitHub CI.** No workflow watches `docs/**` (`desktop-checks.yml` and `qa-release.yml` filter on
+`apps/desktop/**`, `packages/contracts/**`, `packages/design-tokens/**`, `bun.lock`, `package.json`),
+so the PR had no checks and none failed; the local gates above are the evidence.
+
+**Test surface.** No test file was deleted, skipped or loosened by this PR - it does not touch tests.
+
+**Merge and verification.** Merged with a merge commit (`--no-ff`) as `8f85149`, pushed to `main`,
+and GitHub reports PR #30 `MERGED`.
+
+**Final gates on `main` = `8f85149`.**
+
+- `bun install` root: exit 0 (454 packages, no changes).
+- `bun run check` (lint + typecheck + test): the first run exited 1 because Vitest failed to start one
+  threads worker (`Timeout waiting for worker to respond` on
+  `apps/desktop/test/harness-autonomy-standing.test.tsx`, 253 of 262 desktop tests ran). The tree was
+  clean and identical, so the same command was re-run unchanged and passed: **exit 0, 201.9 s**,
+  1630 pass / 0 fail / 3 skip, no lint warnings. The failure was worker startup under load, not an
+  assertion.
+- `bun run build`: exit 0, 35.0 s.
+- `bun install` in `packages/opencode-core`: exit 0 (1351 installs across 1552 packages); its lockfile
+  churn was reverted.
+- `bun run smoke:real` with the repo-root `.env`: **PASS**, exit 0, 34.0 s, 15/15 checks (bound folder,
+  approval asked once, parked when killed, stale lease taken over, fresh approval after restart,
+  approval asked once again, resumed step, done, executed once, report.md in bound folder, no sandbox
+  for bound bot, draft waits, draft command, draft cancelled, logs clean).
+- Generated web files (`apps/web/src/api/generated/{operations,types}.ts`,
+  `apps/web/src/content/plans.generated.ts`) were reverted after every build; the tree is clean.
+
+**Secret scan.** `git ls-files | grep -Ei '\.env|\.sqlite|\.db$|\.pem|secret|key'` returns 44 matches
+before the first merge and after the last, identical both times: `.env.example` files, secrets source
+modules and tests, keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`,
+`.db` or `.pem` is tracked and the local `.env` is ignored by `.gitignore`.
+
+**Open defects.** The run-4 report itself keeps Q8 and D11 unticked: the journey passes end to end but
+D1 (a stopped runtime leaves the renderer on a dead target with no blocking error) and D2 (an approval
+pending at kill time never settles in the UI) are failing rows. No code changed for them here.
+
+No installer was built and no acceptance run was started in this round.
