@@ -96,6 +96,86 @@ export interface PairingCodeRecord {
   readonly usedAt: number | null
 }
 
+/**
+ * Approval-link relay records (A1, `apps/api/docs/APPROVAL-RELAY.md`). The relay
+ * is a pipe, not an authority: it stores a redacted summary, a hashed link
+ * secret and queued decisions the desktop still has to verify.
+ */
+export type ApprovalLinkStatus = 'pending' | 'approved' | 'rejected' | 'expired'
+
+export interface ApprovalLinkRecord {
+  readonly id: string
+  readonly accountId: string
+  readonly installId: string
+  readonly requestId: string
+  /** Paired device that registered the request; never inferred from the token. */
+  readonly deviceId: string
+  /** SHA-256 of the single-use link secret. The secret itself is never stored. */
+  readonly tokenHash: string
+  /** Opaque MAC minted by the desktop; only echoed back, never shown in email. */
+  readonly capability: string
+  /** Desktop's hash of the full arguments, echoed in the decision. */
+  readonly argsHash: string
+  readonly title: string
+  readonly body: string
+  readonly tool: string | null
+  /** Redacted argument highlights only. */
+  readonly keyArgs: Readonly<Record<string, string>> | null
+  readonly riskSummary: string | null
+  /** Address the link was mailed to, for the audit trail. */
+  readonly recipient: string | null
+  readonly status: ApprovalLinkStatus
+  readonly createdAt: number
+  readonly expiresAt: number
+  readonly decidedAt: number | null
+  readonly decidedBy: string | null
+}
+
+/** A re-post of the same `(installId, requestId)`: rotate the secret, refresh the summary. */
+export interface ApprovalLinkRefresh {
+  readonly id: string
+  readonly tokenHash: string
+  readonly argsHash: string
+  readonly title: string
+  readonly body: string
+  readonly tool: string | null
+  readonly keyArgs: Readonly<Record<string, string>> | null
+  readonly riskSummary: string | null
+  readonly recipient: string | null
+  readonly expiresAt: number
+}
+
+/** One queued decision, signed by the relay and collected by the desktop. */
+export interface ApprovalDecisionRecord {
+  readonly id: string
+  readonly linkId: string
+  readonly accountId: string
+  readonly installId: string
+  readonly requestId: string
+  readonly envelope: Readonly<Record<string, unknown>>
+  readonly nonce: string
+  readonly createdAt: number
+  readonly deliveredAt: number | null
+}
+
+/** Audit rows never carry a token, a capability or a message body. */
+export interface ApprovalAuditRecord {
+  readonly id: string
+  readonly linkId: string | null
+  readonly accountId: string
+  readonly event: string
+  readonly at: number
+  readonly detail: Readonly<Record<string, unknown>> | null
+}
+
+export interface ApprovalEmailSettingsRecord {
+  readonly accountId: string
+  readonly address: string
+  /** Only `email` ships; SMS is the same interface with the flag off. */
+  readonly channel: 'email'
+  readonly updatedAt: number
+}
+
 /** Everything a request needs inside one database transaction. */
 export interface StoreTransaction {
   createAccount(record: AccountRecord): Promise<void>
@@ -139,6 +219,33 @@ export interface StoreTransaction {
    * signed-in browser — proves itself with the code.
    */
   consumePairingCodeAnyAccount(codeHash: string, now: number): Promise<PairingCodeRecord | null>
+
+  /** Throws `DuplicateApprovalLinkError` when `(installId, requestId)` already exists. */
+  createApprovalLink(record: ApprovalLinkRecord): Promise<void>
+  findApprovalLinkById(id: string): Promise<ApprovalLinkRecord | null>
+  findApprovalLinkByInstallRequest(installId: string, requestId: string): Promise<ApprovalLinkRecord | null>
+  /**
+   * Re-post: rotate the secret and refresh the summary, but only for a link
+   * that is not decided. `null` means the row is already approved/rejected.
+   */
+  refreshApprovalLink(input: ApprovalLinkRefresh): Promise<ApprovalLinkRecord | null>
+  /** False when this link already has a decision (the unique link id wins). */
+  recordApprovalDecision(record: ApprovalDecisionRecord): Promise<boolean>
+  /**
+   * Conditional: true only when the link was still pending. `expired` is
+   * written lazily by the decision endpoint, never on a read.
+   */
+  markApprovalLinkDecided(
+    id: string,
+    status: 'approved' | 'rejected' | 'expired',
+    decidedAt: number,
+    decidedBy: string,
+  ): Promise<boolean>
+  /** Undelivered decisions for one install, marked delivered in the same step. */
+  claimApprovalDecisions(installId: string, accountId: string, at: number): Promise<ApprovalDecisionRecord[]>
+  getApprovalEmailSettings(accountId: string): Promise<ApprovalEmailSettingsRecord | null>
+  saveApprovalEmailSettings(record: ApprovalEmailSettingsRecord): Promise<void>
+  appendApprovalAudit(record: ApprovalAuditRecord): Promise<void>
 }
 
 export interface ApiStore extends StoreTransaction {
@@ -158,5 +265,13 @@ export class AccountNotFoundError extends Error {
   constructor(id: string) {
     super(`No account exists with id ${id}`)
     this.name = 'AccountNotFoundError'
+  }
+}
+
+/** Thrown when `createApprovalLink` sees an existing `(installId, requestId)`. */
+export class DuplicateApprovalLinkError extends Error {
+  constructor(installId: string, requestId: string) {
+    super(`An approval link already exists for ${installId}/${requestId}`)
+    this.name = 'DuplicateApprovalLinkError'
   }
 }

@@ -1,10 +1,17 @@
 import type { Pool, PoolClient } from 'pg'
 import {
   AccountNotFoundError,
+  DuplicateApprovalLinkError,
   DuplicateEmailError,
   type AccountProfilePatch,
   type AccountRecord,
   type ApiStore,
+  type ApprovalAuditRecord,
+  type ApprovalDecisionRecord,
+  type ApprovalEmailSettingsRecord,
+  type ApprovalLinkRecord,
+  type ApprovalLinkRefresh,
+  type ApprovalLinkStatus,
   type DeviceRecord,
   type EntitlementRecord,
   type PairingCodeRecord,
@@ -108,6 +115,48 @@ function mapPairingCode(row: Record<string, unknown>): PairingCodeRecord {
     createdAt: num(row.created_at),
     expiresAt: num(row.expires_at),
     usedAt: numOrNull(row.used_at),
+  }
+}
+
+function mapApprovalLink(row: Record<string, unknown>): ApprovalLinkRecord {
+  const keyArgs = row.key_args
+  return {
+    id: str(row.id),
+    accountId: str(row.account_id),
+    installId: str(row.install_id),
+    requestId: str(row.request_id),
+    deviceId: str(row.device_id),
+    tokenHash: str(row.token_hash),
+    capability: str(row.capability),
+    argsHash: str(row.args_hash),
+    title: str(row.title),
+    body: str(row.body),
+    tool: row.tool === null || row.tool === undefined ? null : str(row.tool),
+    keyArgs:
+      keyArgs === null || keyArgs === undefined
+        ? null
+        : (keyArgs as Readonly<Record<string, string>>),
+    riskSummary: row.risk_summary === null || row.risk_summary === undefined ? null : str(row.risk_summary),
+    recipient: row.recipient === null || row.recipient === undefined ? null : str(row.recipient),
+    status: str(row.status) as ApprovalLinkStatus,
+    createdAt: num(row.created_at),
+    expiresAt: num(row.expires_at),
+    decidedAt: numOrNull(row.decided_at),
+    decidedBy: row.decided_by === null || row.decided_by === undefined ? null : str(row.decided_by),
+  }
+}
+
+function mapApprovalDecision(row: Record<string, unknown>): ApprovalDecisionRecord {
+  return {
+    id: str(row.id),
+    linkId: str(row.link_id),
+    accountId: str(row.account_id),
+    installId: str(row.install_id),
+    requestId: str(row.request_id),
+    envelope: (row.envelope ?? {}) as Readonly<Record<string, unknown>>,
+    nonce: str(row.nonce),
+    createdAt: num(row.created_at),
+    deliveredAt: numOrNull(row.delivered_at),
   }
 }
 
@@ -386,5 +435,182 @@ export class PostgresStore implements ApiStore {
     )
     const row = rows[0]
     return row === undefined ? null : mapPairingCode(row)
+  }
+
+  async createApprovalLink(record: ApprovalLinkRecord): Promise<void> {
+    try {
+      await this.query(
+        `INSERT INTO approval_links
+           (id, account_id, install_id, request_id, device_id, token_hash, capability, args_hash,
+            title, body, tool, key_args, risk_summary, recipient, status, created_at, expires_at,
+            decided_at, decided_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+        [
+          record.id,
+          record.accountId,
+          record.installId,
+          record.requestId,
+          record.deviceId,
+          record.tokenHash,
+          record.capability,
+          record.argsHash,
+          record.title,
+          record.body,
+          record.tool,
+          record.keyArgs,
+          record.riskSummary,
+          record.recipient,
+          record.status,
+          record.createdAt,
+          record.expiresAt,
+          record.decidedAt,
+          record.decidedBy,
+        ],
+      )
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new DuplicateApprovalLinkError(record.installId, record.requestId)
+      throw error
+    }
+  }
+
+  async findApprovalLinkById(id: string): Promise<ApprovalLinkRecord | null> {
+    const { rows } = await this.query('SELECT * FROM approval_links WHERE id = $1', [id])
+    const row = rows[0]
+    return row === undefined ? null : mapApprovalLink(row)
+  }
+
+  async findApprovalLinkByInstallRequest(
+    installId: string,
+    requestId: string,
+  ): Promise<ApprovalLinkRecord | null> {
+    const { rows } = await this.query(
+      'SELECT * FROM approval_links WHERE install_id = $1 AND request_id = $2',
+      [installId, requestId],
+    )
+    const row = rows[0]
+    return row === undefined ? null : mapApprovalLink(row)
+  }
+
+  async refreshApprovalLink(input: ApprovalLinkRefresh): Promise<ApprovalLinkRecord | null> {
+    const { rows } = await this.query(
+      `UPDATE approval_links
+          SET token_hash = $2,
+              args_hash = $3,
+              title = $4,
+              body = $5,
+              tool = $6,
+              key_args = $7,
+              risk_summary = $8,
+              recipient = $9,
+              expires_at = $10,
+              status = 'pending',
+              decided_at = NULL,
+              decided_by = NULL
+        WHERE id = $1
+          AND status IN ('pending', 'expired')
+        RETURNING *`,
+      [
+        input.id,
+        input.tokenHash,
+        input.argsHash,
+        input.title,
+        input.body,
+        input.tool,
+        input.keyArgs,
+        input.riskSummary,
+        input.recipient,
+        input.expiresAt,
+      ],
+    )
+    const row = rows[0]
+    return row === undefined ? null : mapApprovalLink(row)
+  }
+
+  async recordApprovalDecision(record: ApprovalDecisionRecord): Promise<boolean> {
+    const { rowCount } = await this.query(
+      `INSERT INTO approval_decisions
+         (id, link_id, account_id, install_id, request_id, envelope, nonce, created_at, delivered_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (link_id) DO NOTHING`,
+      [
+        record.id,
+        record.linkId,
+        record.accountId,
+        record.installId,
+        record.requestId,
+        record.envelope,
+        record.nonce,
+        record.createdAt,
+        record.deliveredAt,
+      ],
+    )
+    return (rowCount ?? 0) === 1
+  }
+
+  async markApprovalLinkDecided(
+    id: string,
+    status: 'approved' | 'rejected' | 'expired',
+    decidedAt: number,
+    decidedBy: string,
+  ): Promise<boolean> {
+    const { rowCount } = await this.query(
+      `UPDATE approval_links
+          SET status = $2, decided_at = $3, decided_by = $4
+        WHERE id = $1 AND status = 'pending'`,
+      [id, status, decidedAt, decidedBy],
+    )
+    return (rowCount ?? 0) === 1
+  }
+
+  async claimApprovalDecisions(
+    installId: string,
+    accountId: string,
+    at: number,
+  ): Promise<ApprovalDecisionRecord[]> {
+    const { rows } = await this.query(
+      `UPDATE approval_decisions
+          SET delivered_at = $3
+        WHERE id IN (
+          SELECT id FROM approval_decisions
+           WHERE install_id = $1 AND account_id = $2 AND delivered_at IS NULL
+           ORDER BY created_at
+        )
+        RETURNING *`,
+      [installId, accountId, at],
+    )
+    return rows.map(mapApprovalDecision)
+  }
+
+  async getApprovalEmailSettings(accountId: string): Promise<ApprovalEmailSettingsRecord | null> {
+    const { rows } = await this.query('SELECT * FROM approval_email_settings WHERE account_id = $1', [accountId])
+    const row = rows[0]
+    if (row === undefined) return null
+    return {
+      accountId: str(row.account_id),
+      address: str(row.address),
+      channel: 'email',
+      updatedAt: num(row.updated_at),
+    }
+  }
+
+  async saveApprovalEmailSettings(record: ApprovalEmailSettingsRecord): Promise<void> {
+    await this.query(
+      `INSERT INTO approval_email_settings (account_id, address, channel, updated_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (account_id) DO UPDATE SET
+         address = EXCLUDED.address,
+         channel = EXCLUDED.channel,
+         updated_at = EXCLUDED.updated_at`,
+      [record.accountId, record.address, record.channel, record.updatedAt],
+    )
+  }
+
+  async appendApprovalAudit(record: ApprovalAuditRecord): Promise<void> {
+    await this.query(
+      `INSERT INTO approval_audit_events (id, link_id, account_id, event, at, detail)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (id) DO NOTHING`,
+      [record.id, record.linkId, record.accountId, record.event, record.at, record.detail],
+    )
   }
 }

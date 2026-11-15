@@ -144,6 +144,34 @@ export interface ConnectionTestResult {
 }
 
 /**
+ * Approval email (A1). The address is the account's, shown by the relay; the
+ * desktop only carries it there with its device credential.
+ */
+export interface ApprovalEmailView {
+  readonly address: string
+  readonly channel: 'email'
+  readonly updatedAt: number | null
+  /** False when this computer has no device credential yet. */
+  readonly ready: boolean
+}
+
+export interface ApprovalEmailTestResult {
+  readonly sent: boolean
+  readonly to: string
+}
+
+/**
+ * The approval-email endpoints of the local server. They exist only when the
+ * relay feature flag is on; a build without the flag answers 404 and the
+ * Settings dialog hides the section rather than offering a broken control.
+ */
+export interface ApprovalEmailClient {
+  read(): Promise<ApprovalEmailView>
+  save(address: string): Promise<ApprovalEmailView>
+  test(): Promise<ApprovalEmailTestResult>
+}
+
+/**
  * Model settings live in the local server, not in browser storage: the endpoint
  * and model name persist across relaunches and the key is only ever held by the
  * OS credential store behind `SecretsPort`.
@@ -153,6 +181,8 @@ export interface SettingsClient {
   save(patch: SettingsPatch): Promise<ModelSettingsView>
   /** One real request to the endpoint, so a broken setup is caught before a task. */
   test(values?: { readonly modelEndpoint?: string; readonly model?: ModelRef }): Promise<ConnectionTestResult>
+  /** Absent in a build that does not ship the approval-link relay. */
+  readonly approvalEmail?: ApprovalEmailClient
 }
 
 /** Connectivity mirrors the signed-lease terms the UI must be honest about (B8). */

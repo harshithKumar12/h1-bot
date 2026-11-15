@@ -13,6 +13,7 @@ import {
 } from '@h1bot/contracts'
 import {
   type AccountRecord,
+  type ApprovalEmailView,
   type BotRecord,
   type Connectivity,
   type DesktopBackend,
@@ -700,11 +701,21 @@ function defaultEntitlement(now: number): Entitlement {
 function mockSettingsClient(secrets: SecretsPort): SettingsClient {
   let modelEndpoint: string | null = PREVIEW_MODEL_ENDPOINT
   let model: ModelRef | null = PREVIEW_MODEL
+  // Approval email (A1) is on in the preview, so the Settings section is
+  // exercised without a control plane.
+  let approvalAddress = ACCOUNT.email
 
   const view = async (): Promise<ModelSettingsView> => ({
     modelEndpoint,
     model,
     hasKey: await secrets.has(SECRET_KEYS.modelApiKey(PREVIEW_MODEL.provider)),
+  })
+
+  const approvalView = async (): Promise<ApprovalEmailView> => ({
+    address: approvalAddress,
+    channel: 'email',
+    updatedAt: null,
+    ready: true,
   })
 
   return {
@@ -732,6 +743,16 @@ function mockSettingsClient(secrets: SecretsPort): SettingsClient {
         return { ok: false, message: 'Add an API key first.' }
       }
       return { ok: true, message: 'Connected. The endpoint answered for this model.' }
+    },
+    approvalEmail: {
+      read: approvalView,
+      save: async (address) => {
+        const trimmed = address.trim()
+        if (!trimmed.includes('@')) throw new Error('Enter the email address that should receive approvals.')
+        approvalAddress = trimmed
+        return approvalView()
+      },
+      test: async () => ({ sent: true, to: approvalAddress }),
     },
   }
 }

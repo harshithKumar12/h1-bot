@@ -65,6 +65,21 @@ export {
   type PreflightBundleResult,
 } from './approval-service.js'
 export { wireHarness, type HarnessBridge, type HarnessBridgeOptions } from './bridge.js'
+export {
+  ApprovalRelay,
+  CAPABILITY_VERSION,
+  DECISION_PAYLOAD_VERSION,
+  approvalCapability,
+  decisionPayload,
+  isRelayEnvelope,
+  verifyDecisionSignature,
+  type ApprovalEmailView,
+  type ApprovalLinkBinding,
+  type ApprovalRelayOptions,
+  type CapabilityInput,
+  type RelayDecision,
+  type RelayDecisionEnvelope,
+} from './approval-relay.js'
 export { BudgetedStepRunner, type BudgetedStepRunnerOptions } from './budget-runner.js'
 export { RuntimeEventHub, type EventFilter, type EventListener } from './event-hub.js'
 export {

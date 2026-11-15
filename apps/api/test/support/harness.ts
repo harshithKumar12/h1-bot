@@ -1,4 +1,5 @@
-import { createHmac } from 'node:crypto'
+import { createHmac, generateKeyPairSync } from 'node:crypto'
+import { FakeEmailProvider } from '../../src/adapters/email/fake-provider.js'
 import { MemoryStore } from '../../src/adapters/memory-store.js'
 import { FakePaymentProvider } from '../../src/adapters/payment/fake-provider.js'
 import { createApi, type Api } from '../../src/app.js'
@@ -17,6 +18,7 @@ export interface Harness {
   readonly api: Api
   readonly store: MemoryStore
   readonly payment: PaymentProviderPort
+  readonly email: FakeEmailProvider
   readonly config: ApiConfig
   readonly clock: TestClock
   /** Unexpected errors reported by the API (normally 500s). */
@@ -26,6 +28,26 @@ export interface Harness {
 export const TEST_WEBHOOK_SECRET = 'test-webhook-secret'
 export const TEST_PAIRING_SECRET = 'test-pairing-secret'
 export const TEST_START = 1_760_000_000_000
+
+/**
+ * One Ed25519 key per test run. The private half signs in the API; the public
+ * half is what a desktop would pin. Generated at import so no key material is
+ * ever committed.
+ */
+const relayKeyPair = generateKeyPairSync('ed25519')
+export const TEST_APPROVAL_SIGNING_KEY = relayKeyPair.privateKey
+  .export({ format: 'der', type: 'pkcs8' })
+  .toString('base64')
+export const TEST_APPROVAL_PUBLIC_KEY = relayKeyPair.publicKey
+  .export({ format: 'der', type: 'spki' })
+  .toString('base64')
+
+/** Spread into `createHarness({ approvalLinks: TEST_APPROVAL_LINKS })`. */
+export const TEST_APPROVAL_LINKS: Partial<ApiConfig['approvalLinks']> = {
+  enabled: true,
+  signingKey: TEST_APPROVAL_SIGNING_KEY,
+  webBaseUrl: 'https://h1bot.test',
+}
 
 export function createHarness(
   overrides: {
@@ -45,6 +67,10 @@ export function createHarness(
     peerAddress?: string | null | (() => string | null)
     /** Replacement store (a `MemoryStore` subclass) for inspection in tests. */
     store?: MemoryStore
+    /** Merged over the loaded relay config, so a test can turn the relay on. */
+    approvalLinks?: Partial<ApiConfig['approvalLinks']>
+    /** Replacement email adapter; defaults to the fake with an inspectable outbox. */
+    email?: FakeEmailProvider
   } = {},
 ): Harness {
   let current = TEST_START
@@ -59,21 +85,28 @@ export function createHarness(
   }
 
   let nextId = 0
+  const loaded = loadConfig({
+    NODE_ENV: 'test',
+    H1BOT_TOKEN_SECRET: 'test-token-secret',
+    H1BOT_PAIRING_SECRET: TEST_PAIRING_SECRET,
+    H1BOT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+    H1BOT_DOWNLOAD_SECRET: 'test-download-secret',
+    H1BOT_PAYMENT_PROVIDER: 'fake',
+    H1BOT_ACCESS_TOKEN_TTL_SECONDS: '3600',
+    H1BOT_SESSION_TTL_SECONDS: '2592000',
+    H1BOT_PAIRING_CODE_TTL_SECONDS: '600',
+  })
   const config: ApiConfig = {
-    ...loadConfig({
-      NODE_ENV: 'test',
-      H1BOT_TOKEN_SECRET: 'test-token-secret',
-      H1BOT_PAIRING_SECRET: TEST_PAIRING_SECRET,
-      H1BOT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
-      H1BOT_DOWNLOAD_SECRET: 'test-download-secret',
-      H1BOT_PAYMENT_PROVIDER: 'fake',
-      H1BOT_ACCESS_TOKEN_TTL_SECONDS: '3600',
-      H1BOT_SESSION_TTL_SECONDS: '2592000',
-      H1BOT_PAIRING_CODE_TTL_SECONDS: '600',
-    }),
+    ...loaded,
     ...overrides.config,
+    approvalLinks: {
+      ...loaded.approvalLinks,
+      ...overrides.config?.approvalLinks,
+      ...overrides.approvalLinks,
+    },
   }
 
+  const email = overrides.email ?? new FakeEmailProvider()
   const store = overrides.store ?? new MemoryStore()
   const payment =
     overrides.payment ??
@@ -95,6 +128,7 @@ export function createHarness(
   const api = createApi({
     store,
     payment,
+    email,
     config,
     now: clock.now,
     peerAddress: resolvePeer,
@@ -108,7 +142,7 @@ export function createHarness(
     },
   })
 
-  return { api, store, payment, config, clock, errors }
+  return { api, store, payment, email, config, clock, errors }
 }
 
 export interface CallOptions {

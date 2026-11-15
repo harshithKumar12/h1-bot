@@ -18,6 +18,7 @@ export type RouteName =
   | 'billing'
   | 'change-plan'
   | 'device'
+  | 'approval'
   | 'not-found'
 
 export interface Route {
@@ -71,6 +72,18 @@ export function parseRoute(hash: string): Route {
       path: `/device/${segments[1]}`,
       title: 'Authorize this computer — H1Bot',
       params: { code: decodeURIComponent(segments[1]) },
+    }
+  }
+
+  // The approval link keeps its token in the query part of the fragment
+  // (`#/approval/<id>?token=…`); `parseRoute` drops the query, so the page reads
+  // the token from `window.location.hash` itself.
+  if (segments.length === 2 && segments[0] === 'approval' && segments[1]) {
+    return {
+      name: 'approval',
+      path: `/approval/${segments[1]}`,
+      title: 'Approval request — H1Bot',
+      params: { linkId: decodeURIComponent(segments[1]) },
     }
   }
 

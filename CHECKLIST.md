@@ -148,7 +148,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] Q7 Full user journey from website to first completed task [S10]
 - [x] Q8 Packaged six-step journey against a live control plane [L4] (L12: the installed build walks website sign-up → pairing code → deep-link pairing → bot → model settings → task approval → kill the runtime mid-task → relaunch → approve → done; run 5 re-ran the journey on the D1/D2 fix build and closed both defects with every row passing — `docs/release/ACCEPTANCE.md` run 5)
 
-## Harness adaptation (HX1 to HX16)
+## Harness adaptation (HX1 to HX17)
 Audit and design rule: `docs/HARNESS-ADAPTATION.md`, `docs/DECISIONS.md`. Ticked rows work end to end
 on the path named; unticked rows are built as a library/API but **not wired into a production path**,
 and the row text says exactly what is missing.
@@ -169,6 +169,7 @@ and the row text says exactly what is missing.
 - [x] HX14 Idempotency keys per step, reused across resume and across an approval pause. `settings` side-effect ledger keyed by task/todo/tool/args; acceptance scenario 6 proves a mid-tool kill neither re-runs nor re-asks
 - [x] HX15 Risk tiers 0-4, per-bot autonomy ladder, durable standing approvals with use caps and an audit trail. `packages/safety/src/permissions/risk-tiers.ts`, `runtime.getAutonomy`/`setAutonomy` over `settings` (read on every gate evaluation and dry run), `standing_approvals` table read by the gate and the bridge, `GET|PUT /api/harness/autonomy`, `GET /api/harness/standing-approvals`, `POST /api/harness/standing-approvals/revoke`. `bun test packages/safety/test/tiered-policy.test.ts`, `bun test packages/runtime/test/autonomy-gate.test.ts` (2 pass)
 - [x] HX16 Credential broker with short-lived scoped leases, secrets injected by the harness. `createHarnessAdapter` receives a `CredentialBroker`; the adapter leases the provider key for the life of one run scoped to bot/task/`purpose: 'model_call'` with the provider host, revokes it on finish, failure and stop, and falls back to `SecretsPort` with a `credential.lease_failed` diagnostic. `bun test packages/harness-adapter/test/credential-lease.test.ts` (3 pass)
+- [ ] HX17 Approval by email link: built and tested against the fake provider; live email run pending.
 
 Acceptance, all on a fake clock in `packages/runtime-server/test/harness-acceptance.test.ts` (`bun test test/harness-acceptance.test.ts`, 14 pass): the plan is dry-run once at task start and bundled without parking, a durable wait holds no promise/socket/thread, ten hours of independent work while parked, notify → remind → escalate, a decision at hour 8 resumes that step with a scoped token and no double execution, kill and restart mid-wait and mid-tool, expired and mismatched tokens rejected, timeout fails closed, install with and without scripts, a budget stops a runaway loop, and durable cancel.
 

@@ -46,6 +46,33 @@ export interface DownloadsConfig {
   readonly macos: DownloadArtifactConfig
 }
 
+/** Email adapter used to mail an approval link. */
+export interface ApprovalEmailConfig {
+  /** Adapter name (see `adapters/email`). `fake` keeps a test outbox. */
+  readonly provider: string
+  readonly fromAddress: string
+  readonly apiBaseUrl: string
+  /** Provider API key; never logged, never returned. */
+  readonly apiKey: string
+  readonly timeoutMs: number
+}
+
+export interface ApprovalLinkConfig {
+  /** `H1BOT_FEATURE_APPROVAL_LINK_RELAY`; default off, and the routes are absent. */
+  readonly enabled: boolean
+  /** How long the emailed link stays usable. */
+  readonly linkTtlSeconds: number
+  /** Lifetime of one CSRF token for the decision POST. */
+  readonly csrfTtlSeconds: number
+  /** Public website origin; the link is `${webBaseUrl}/#/approval/${id}?token=…`. */
+  readonly webBaseUrl: string
+  /** Ed25519 private key (PEM or base64 DER) that signs queued decisions. */
+  readonly signingKey: string | null
+  /** HMAC key for CSRF tokens; falls back to the token secret. */
+  readonly csrfSecret: string
+  readonly email: ApprovalEmailConfig
+}
+
 export interface ApiConfig {
   readonly tokenSecret: string
   /** HMAC key for pairing-code hashes; codes are never stored in plaintext. */
@@ -62,6 +89,7 @@ export interface ApiConfig {
   readonly trustedProxyHops: number
   readonly payment: PaymentConfig
   readonly downloads: DownloadsConfig
+  readonly approvalLinks: ApprovalLinkConfig
 }
 
 /** Development-only defaults. `loadConfig` refuses them when NODE_ENV=production. */
@@ -89,6 +117,12 @@ function readNonNegativeInt(value: string | undefined, fallback: number): number
   if (!/^\d+$/.test(trimmed)) return fallback
   const parsed = Number.parseInt(trimmed, 10)
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback
+}
+
+/** Feature flags are off unless the value is exactly one of the on spellings. */
+function readFlag(value: string | undefined): boolean {
+  const trimmed = value?.trim().toLowerCase()
+  return trimmed === '1' || trimmed === 'true' || trimmed === 'on' || trimmed === 'yes'
 }
 
 function readSha256(value: string | undefined): string | null {
@@ -155,6 +189,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       macos: {
         file: readString(env.H1BOT_DOWNLOAD_MACOS_FILE, `h1bot-${version}-macos-arm64.dmg`),
         sha256: readSha256(env.H1BOT_DOWNLOAD_MACOS_SHA256),
+      },
+    },
+    approvalLinks: {
+      enabled: readFlag(env.H1BOT_FEATURE_APPROVAL_LINK_RELAY),
+      linkTtlSeconds: readPositiveInt(env.H1BOT_APPROVAL_LINK_TTL_SECONDS, 24 * 60 * 60),
+      csrfTtlSeconds: readPositiveInt(env.H1BOT_APPROVAL_CSRF_TTL_SECONDS, 15 * 60),
+      webBaseUrl: readString(env.H1BOT_WEB_BASE_URL, 'https://h1bot.app').replace(/\/+$/, ''),
+      signingKey: readString(env.H1BOT_APPROVAL_RELAY_SIGNING_KEY, '') || null,
+      csrfSecret:
+        readString(env.H1BOT_APPROVAL_CSRF_SECRET, '') || tokenSecret,
+      email: {
+        provider: readString(env.H1BOT_EMAIL_PROVIDER, 'fake'),
+        fromAddress: readString(env.H1BOT_EMAIL_FROM, 'approvals@h1bot.local'),
+        apiBaseUrl: readString(env.H1BOT_EMAIL_API_BASE_URL, ''),
+        apiKey: readString(env.H1BOT_EMAIL_API_KEY, ''),
+        timeoutMs: readPositiveInt(env.H1BOT_EMAIL_TIMEOUT_MS, 10_000),
       },
     },
   }

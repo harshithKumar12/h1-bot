@@ -313,3 +313,77 @@ from this backlog to make room for it.
   the reserved migrations when the work lands. Nothing above is a claim that
   those features run today.
 
+---
+
+## A1: approval-relay fields, tables and device-authenticated email routes
+
+- **Requested by:** C1 (A1)
+- **Date:** 2026-11-15
+- **Contract:** `ApprovalLinkRelayPort` / `ApprovalLinkCreateInput`,
+  `ApprovalDecisionEnvelope`; OpenAPI `approval-links` operations; `POSTGRES_TABLES`.
+- **Change:**
+  1. `ApprovalLinkCreateInput` gains `argsHash` (`string`, required) and keeps
+     `expiresAt` as the desktop-chosen link deadline. `argsHash` is what the
+     desktop re-checks before it acts, so the relay must echo it unchanged.
+  2. `ApprovalDecisionEnvelope` gains `linkId`, `capability` and `argsHash`. They
+     are covered by the relay's Ed25519 signature over the canonical payload
+     `h1bot.approval-decision.v1` (line-delimited: capability, argsHash, linkId,
+     requestId, installId, deviceId, action, decidedAt, nonce, expiresAt).
+  3. Email decisions carry `deviceId = "web:<accountId>"`; a paired device would
+     carry its own id. The desktop rejects any other prefix on this path.
+  4. The create response is a strict superset of `ApprovalLink`: add
+     `emailedTo` (`string | null`), `emailSent` (`boolean`) and `resent`
+     (`boolean`). The poll response repeats `linkId`, `capability` and
+     `argsHash` inside each queued decision.
+  5. New OpenAPI operations: `GET /approval-links/{linkId}/decision-context`
+     (signed-in account, returns the summary plus a link-scoped CSRF token) and
+     device-credential twins of the email settings:
+     `GET /approval-email`, `PUT /approval-email`,
+     `POST /approval-email/test-send`. The browser keeps
+     `GET/PUT /approval-email/settings` and `POST /approval-email/test`, which
+     require a session and a CSRF token. A device credential cannot hold a
+     cookie, so CSRF is inapplicable on the twins; the account is derived from
+     the device row exactly as on the existing device routes.
+  6. New tables, created by `apps/api/src/adapters/postgres/migrations/005_approval_links.sql`:
+     `approval_links` (unique on `(install_id, request_id)`, token stored as a
+     SHA-256 hash), `approval_decisions` (unique on `link_id`, claim-once
+     delivery), `approval_email_settings` and `approval_audit_events`.
+- **Why:** the email flow is the first shipped channel of the relay, and the
+  desktop has only a device credential. Without `argsHash` in the create body
+  the relay cannot bind the exact arguments; without the device twins the
+  desktop cannot read or change the address without a browser session.
+- **Current workaround:** none needed; the API implements all of the above and
+  the web client is hand-written (`apps/web/src/api/approval.ts`) rather than
+  generated, so the extra fields do not appear in the generated types yet.
+- **Breaking?** No. Additive fields, operations and tables. `argsHash` is
+  required only by `apps/api`, which is the sole implementation; the contract
+  type should make it required so another implementation cannot forget it.
+- **Status:** open — filed with the A1 implementation.
+
+## Fix: invalid YAML in the frozen `api.yaml`
+
+- **Requested by:** C1 (A1)
+- **Date:** 2026-11-15
+- **Contract:** `packages/contracts/openapi/api.yaml`, line 375
+  (`GET /approval-links/{linkId}`, `200` description).
+- **Change:** a one-line YAML repair. The exact diff on
+  `packages/contracts/openapi/api.yaml` (`git diff c0-contracts --stat` is one
+  file, one line):
+
+  ```diff
+  -          description: Approval summary, including `status: expired` after the deadline
+  +          description: 'Approval summary, including `status: expired` after the deadline'
+  ```
+
+  YAML parses the second backticked colon as a nested mapping, so the whole
+  document fails with `YAMLParseError: Nested mappings are not allowed in compact
+  mappings`. The repair is a single-quoted YAML scalar; the text is byte-for-byte
+  the same and no endpoint, field, schema or behaviour is added or changed.
+- **Why:** `bun run generate:api` in `apps/web` could not read the contract at
+  all, which blocks the web build for every session, not just A1.
+- **Current workaround:** none; this is a one-line syntax fix with no semantic
+  change, made directly because it blocks the build. `packages/contracts` is
+  otherwise untouched.
+- **Breaking?** No. Same text, valid YAML.
+- **Status:** fixed in the A1 branch; S0 should keep the wording.
+

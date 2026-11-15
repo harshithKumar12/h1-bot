@@ -25,7 +25,8 @@ Rules:
 ## Applied today
 
 - Control plane: `001_init.sql`, `002_account_profile_name.sql`,
-  `003_pairing_codes.sql`.
+  `003_pairing_codes.sql`, `005_approval_links.sql` (A1; `004` is still reserved
+  for F1 — see the ordering note under the reservations).
 - Desktop: `0001_initial`, `0002_task_progress_index`,
   `0003_automation_tables`, `0004_automation_templates`,
   `0005_durable_approvals`, `0006_budgets`, `0007_audit_and_progress`,
@@ -38,13 +39,20 @@ Rules:
 | Tag | Number | File | Feature | Feature flag | Owner | State |
 |---|---|---|---|---|---|---|
 | **F1** | `004` | `004_feedback_waitlist.sql` | `POST /feedback` and `POST /waitlist`: feedback rows and a unique waitlist entry per address | `feedback`, `waitlist` | S2 (contract: C0) | reserved |
-| **A1** | `005` | `005_approval_links.sql` | Approval-link relay: installs, paired devices, pending request envelopes, queued signed decisions | `approval-link-relay` | S2 (contract: C0) | reserved |
+| **A1** | `005` | `005_approval_links.sql` | Approval-link relay: single-use links, queued signed decisions, email settings and an audit trail | `approval-link-relay` | C1 | applied |
+
+A1 landed `005` before F1 landed `004`. The Postgres runner refuses a new file
+that sorts before an applied one (no back-filling), so in any database where
+`005_approval_links.sql` has already run, F1 must take the next free number
+(`006`) instead of adding `004`; where `004` lands first, nothing changes. This
+is a landing-order note, not a renumbering of either reservation.
 
 F1 and A1 are contract reservations from `packages/contracts`; no `.sql` file is
 added by that branch. The OpenAPI is in `packages/contracts/openapi/api.yaml`
 (`/feedback`, `/waitlist`, `/approval-links`, `/approval-links/{linkId}`,
 `/approval-links/{linkId}/decisions`, `/approval-decisions`). The relay design,
-including its threat model, is `apps/api/docs/APPROVAL-RELAY.md`.
+including its threat model and the shipped email flow, is
+`apps/api/docs/APPROVAL-RELAY.md`.
 
 ### Desktop (next free after these: `0013`)
 

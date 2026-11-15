@@ -1,16 +1,32 @@
 import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from './config.js'
+import { createEmailProvider } from './adapters/email/index.js'
 import { buildDownloadLinks } from './domain/downloads.js'
 import { resolveClientIp } from './http/client-ip.js'
 import { ApiError } from './http/errors.js'
 import { RateLimiter } from './http/rate-limit.js'
 import { json, noContent, readJsonBody, readTextBody } from './http/respond.js'
 import { Router } from './http/router.js'
+import type { EmailProviderPort } from './ports/email-provider.js'
 import type { PaymentProviderPort } from './ports/payment-provider.js'
 import type { ApiStore } from './ports/store.js'
+import { DecisionSigner } from './security/approval-link.js'
 import { TokenService } from './security/tokens.js'
 import { readProfile, updateProfile } from './services/account.js'
-import { authenticate, authenticateAccount, login, logout, optionalAccount, signup } from './services/auth.js'
+import {
+  createApprovalLink,
+  decideApprovalLink,
+  pollApprovalDecisions,
+  readApprovalEmailSettings,
+  readApprovalEmailSettingsForDevice,
+  readApprovalLink,
+  readDecisionContext,
+  sendApprovalEmailTest,
+  sendApprovalEmailTestFromDevice,
+  updateApprovalEmailSettings,
+  updateApprovalEmailSettingsForDevice,
+} from './services/approval-links.js'
+import { authenticate, authenticateAccount, authenticateDevice, login, logout, optionalAccount, signup } from './services/auth.js'
 import { handleBillingWebhook } from './services/billing.js'
 import { createCheckoutSession, createPortalSession } from './services/checkout.js'
 import { listDevices, pairDevice, revokeDevice } from './services/device.js'
@@ -33,6 +49,11 @@ export interface ApiDeps {
   readonly peerAddress?: (request: Request) => string | null
   /** Called for unexpected errors only; receives no request bodies or tokens. */
   readonly onError?: (error: unknown) => void
+  /**
+   * Email adapter for the approval-link relay. Tests inject the fake; a real
+   * deployment lets `createEmailProvider` build the configured one.
+   */
+  readonly email?: EmailProviderPort
 }
 
 export interface Api {
@@ -65,6 +86,20 @@ export function createApi(deps: ApiDeps): Api {
       const message = error instanceof Error ? error.message : 'unknown error'
       console.error(`[api] unexpected error: ${message}`)
     })
+
+  // The relay is off by default. When off, none of its routes exist, so a
+  // deployment that has not opted in keeps exactly the behaviour it had.
+  const approvalDeps = deps.config.approvalLinks.enabled
+    ? {
+        store: deps.store,
+        config: deps.config,
+        now,
+        newId,
+        limiter,
+        email: deps.email ?? createEmailProvider(deps.config.approvalLinks.email),
+        signer: new DecisionSigner(deps.config.approvalLinks.signingKey),
+      }
+    : null
 
   const router = new Router()
     .add('POST', '/account/signup', async ({ request }) => {
@@ -133,6 +168,80 @@ export function createApi(deps: ApiDeps): Api {
     .add('GET', '/downloads', async () => {
       return json(200, buildDownloadLinks(deps.config.downloads, now()))
     })
+
+  if (approvalDeps !== null) {
+    const relay = approvalDeps
+    router
+      .add('POST', '/approval-links', async ({ request }) => {
+        // The desktop holds a device credential; the account comes from it.
+        const context = await authenticateDevice(authDeps, request.headers.get('authorization'))
+        const result = await createApprovalLink(relay, context, await readJsonBody(request))
+        return json(result.status, result.link)
+      })
+      .add('GET', '/approval-links/{linkId}', async ({ request, url, params }) => {
+        // A pure read. An inbox scanner that opens the link decides nothing.
+        return json(
+          200,
+          await readApprovalLink(relay, params.linkId ?? '', url.searchParams.get('token') ?? ''),
+        )
+      })
+      .add('GET', '/approval-links/{linkId}/decision-context', async ({ request, params }) => {
+        const context = await authenticate(authDeps, request.headers.get('authorization'))
+        return json(200, await readDecisionContext(relay, context, params.linkId ?? ''))
+      })
+      .add('POST', '/approval-links/{linkId}/decisions', async ({ request, url, params }) => {
+        const context = await authenticate(authDeps, request.headers.get('authorization'))
+        const decision = await decideApprovalLink(
+          relay,
+          context,
+          params.linkId ?? '',
+          url.searchParams.get('token') ?? '',
+          await readJsonBody(request),
+          request.headers.get('x-h1bot-csrf'),
+        )
+        return json(200, decision)
+      })
+      .add('GET', '/approval-decisions', async ({ request, url }) => {
+        const context = await authenticateDevice(authDeps, request.headers.get('authorization'))
+        const decisions = await pollApprovalDecisions(relay, context, url.searchParams.get('installId') ?? '')
+        return json(200, { decisions })
+      })
+      .add('GET', '/approval-email/settings', async ({ request }) => {
+        const context = await authenticate(authDeps, request.headers.get('authorization'))
+        return json(200, await readApprovalEmailSettings(relay, context))
+      })
+      .add('PUT', '/approval-email/settings', async ({ request }) => {
+        const context = await authenticate(authDeps, request.headers.get('authorization'))
+        return json(
+          200,
+          await updateApprovalEmailSettings(
+            relay,
+            context,
+            await readJsonBody(request),
+            request.headers.get('x-h1bot-csrf'),
+          ),
+        )
+      })
+      .add('POST', '/approval-email/test', async ({ request }) => {
+        const context = await authenticate(authDeps, request.headers.get('authorization'))
+        return json(200, await sendApprovalEmailTest(relay, context, request.headers.get('x-h1bot-csrf')))
+      })
+      // The paired computer cannot hold a browser session or a CSRF token, so
+      // the desktop uses these device-authenticated twins. Same service, same
+      // rate limits and audit; only the CSRF step is inapplicable.
+      .add('GET', '/approval-email', async ({ request }) => {
+        const context = await authenticateDevice(authDeps, request.headers.get('authorization'))
+        return json(200, await readApprovalEmailSettingsForDevice(relay, context))
+      })
+      .add('PUT', '/approval-email', async ({ request }) => {
+        const context = await authenticateDevice(authDeps, request.headers.get('authorization'))
+        return json(200, await updateApprovalEmailSettingsForDevice(relay, context, await readJsonBody(request)))
+      })
+      .add('POST', '/approval-email/test-send', async ({ request }) => {
+        const context = await authenticateDevice(authDeps, request.headers.get('authorization'))
+        return json(200, await sendApprovalEmailTestFromDevice(relay, context))
+      })
+  }
 
   return {
     async handle(request: Request): Promise<Response> {

@@ -2159,3 +2159,132 @@ on. Every new surface is named behind a flag that defaults to **off**
   long-poll timing is the server's job.
 - `TranscriptionPort` is stateless by design: no audio is persisted, so P1 does not
   reserve a transcription table.
+
+## C1 - 2026-11-15 (approval-link relay: email approval links, A1)
+
+**Owner: C1. Branch `c1-approval-links`, based on `c0-contracts` (`5d7efbe`) because the
+relay port, feature flag and migration reservations are not on `main` (`7b030a5`).**
+
+The email channel of the approval relay is implemented end to end in code behind the
+`approval-link-relay` flag (off by default), with tests against the fake email
+adapter. With the flag off, no relay route exists. The web page, the desktop settings
+section and the desktop verifier are wired. The phone/push half of
+`apps/api/docs/APPROVAL-RELAY.md` is still design only; SMS is not implemented. The
+real-provider live run was requested but not executed (see Honest limits).
+
+### What was added
+
+- **`apps/api`**
+  - `services/approval-links.ts`: create/refresh a link, redacted email, pure-read
+    summary, decision context with a link-scoped CSRF token, CSRF-first decide, signed
+    queued envelope, poll, email settings and the device-credential twins.
+  - `security/approval-link.ts`: 128-bit link token (stored as SHA-256), CSRF HMAC,
+    Ed25519 decision signer/verifier, canonical `h1bot.approval-decision.v1` payload.
+  - `ports/email-provider.ts` + `adapters/email/{fake,http,index}.ts`: a provider
+    adapter, no vendor hardcoded. The fake is the default and has an inspectable outbox.
+  - Store methods in the memory and Postgres stores; migration
+    `005_approval_links.sql` (`approval_links`, `approval_decisions`,
+    `approval_audit_events`, `approval_email_settings`).
+  - Routes registered only when the flag is on; without a signing key create/decide
+    answer `503 approval_relay_unconfigured`; without the flag everything is
+    `404 unknown_route`. Rate limits on create/poll/context/decide/test and audit rows
+    for create, resend, mail failure, decision and expiry.
+  - `createApprovalLink` accepts an optional desktop-chosen `expiresAt`, clamped to
+    `(now + 60 s, now + H1BOT_APPROVAL_LINK_TTL_SECONDS]`; anything else falls back to
+    the server TTL and the caller stores the returned value.
+- **`apps/web`**
+  - `src/api/approval.ts` (hand-written client plus mock, no `fetch` outside
+    `api/client.ts`), `src/pages/ApprovalLinkPage.tsx`, and the
+    `#/approval/<id>?token=` route. The page renders the summary, never decides on
+    load, and POSTs approve/reject with the link token and CSRF token.
+- **`packages/runtime-server`**
+  - `src/approval-relay.ts`: `ApprovalRelay.ensure`/`sweep`/`pollOnce`/`applyQueued`,
+    capability HMAC, Ed25519 verification against the pinned
+    `H1BOT_APPROVAL_RELAY_PUBLIC_KEY`, install id persisted at
+    `approval.relay.installId`, link bindings at `approval.relay.link:<requestId>`,
+    consumed nonces at `approval.relay.decided:<requestId>`, and the email
+    settings/test calls over the device credential.
+  - A registration pass runs from `HarnessApprovalService.tick` (independent of the
+    notification marker) and a poll timer runs from `startLocalServer` (immediate at
+    boot, then `H1BOT_APPROVAL_RELAY_POLL_MS`, default 15 s). A failed send is not
+    remembered as registered, so the next tick re-posts and mints a fresh token.
+  - `GET|PUT /api/approval-email` and `POST /api/approval-email/test` exist only when
+    the relay is attached.
+- **`apps/desktop`**
+  - `ApprovalEmailClient` on `SettingsClient` (optional), `HttpSettingsClient` calls
+    the three local routes, and Settings has an approval-email section (address, save,
+    test send, status). A 404 hides the section, a 409 says the computer must be
+    paired. The section states that the computer must be online to execute.
+- **`docs`**: contract request for the additive relay fields, tables, device twins and
+  the invalid-YAML fix in `api.yaml`; `apps/api/docs/APPROVAL-RELAY.md` rewritten to
+  separate the built email flow from the unbuilt phone/push design; migration ledger
+  updated.
+
+### Gates (run on this branch, in this worktree)
+
+| Gate | Command | Result |
+|---|---|---|
+| API typecheck | `bun run --filter @h1bot/api typecheck` | **PASS** (exit 0) |
+| API lint | `bun run --filter @h1bot/api lint` | **PASS** (exit 0) |
+| API build | `bun run --filter @h1bot/api build` | **PASS** (exit 0) |
+| API test | `bun test` in `apps/api` | **PASS** (137 pass, 1 skip, 0 fail, 3087 expect calls, 17 files) |
+| Contracts typecheck | `bun run --filter @h1bot/contracts typecheck` | **PASS** (exit 0) |
+| Contracts lint | `bun run --filter @h1bot/contracts lint` | **PASS** (exit 0) |
+| Contracts build | `bun run --filter @h1bot/contracts build` | **PASS** (exit 0) |
+| Contracts test | `bun test` in `packages/contracts` | **PASS** (83 pass, 0 fail, 392 expect calls) |
+| Web typecheck | `bun run --filter @h1bot/web typecheck` | **PASS** (exit 0) |
+| Web lint | `bun run --filter @h1bot/web lint` | **PASS** (exit 0) |
+| Web test | `bun test` in `apps/web` | **PASS** (108 pass, 0 fail) |
+| Web build | `bun run --filter @h1bot/web build` | **PASS** (`generate:api`, pricing, tsc, vite) |
+| Runtime-server typecheck | `bun run --filter @h1bot/runtime-server typecheck` | **PASS** (exit 0) |
+| Runtime-server lint | `bun run --filter @h1bot/runtime-server lint` | **PASS** (exit 0) |
+| Runtime-server build | `bun run --filter @h1bot/runtime-server build` | **PASS** (exit 0) |
+| Runtime-server test | `bun test` in `packages/runtime-server` | **PASS** (142 pass, 0 fail, 882 expect calls, 15 files) |
+| Desktop typecheck | `bun run --filter @h1bot/desktop-app typecheck` | **PASS** (exit 0) |
+| Desktop lint | `bun run --filter @h1bot/desktop-app lint` | **PASS** (exit 0) |
+| Desktop test | `bun run --filter @h1bot/desktop-app test` | **PASS** (276 pass, 0 fail, 34 files) |
+| Desktop build | `bun run --filter @h1bot/desktop-app build` | **PASS** (exit 0) |
+
+The API suite includes the PGlite store contract (6/6) and 16 relay tests: redacted
+mail and summary, a pure-read summary, wrong/missing token, replay, expiry, wrong
+account, CSRF-before-token, signature tampering, capability/argument/hash binding,
+pinned expiry, device settings and test send, and an audit trail that carries no
+token or body. The
+runtime-server suite includes 13 desktop-relay tests (forged signature, changed args,
+another install, a non-`web:` device, expired envelope/link, forged capability,
+replay, retry after a failed send, byte-stable canonical payload) and 3 route tests
+(absent with the flag off, address/test with it on, 409 when unpaired).
+
+### Honest limits
+
+- Every relay test uses the in-memory store and the fake email adapter, and the
+  desktop verifier is tested against a generated Ed25519 key pair with a scripted
+  transport. The HTTP email adapter has unit coverage only (no vendor endpoint was
+  called).
+- **Live verification was not run.** This machine has no real email provider
+  credentials: the only `.env` in the workspace belongs to an unrelated worktree and
+  holds a model-provider key only, and no `H1BOT_EMAIL_*`, relay signing key or
+  control-plane credentials are present. The requested start → email → browser sign-in
+  → decide → desktop execute run, the expired-link repeat and the replayed-link repeat
+  are all recorded as **NOT RUN** per step in `apps/api/docs/APPROVAL-RELAY.md`;
+  `docs/qa/screens/approval-relay` was not created. **HX17 is unticked** until that
+  table runs.
+- The email channel trusts the relay to authenticate the account (session plus CSRF)
+  and then signs the decision. The desktop refuses forged decisions for requests it
+  never registered, another install, changed arguments, an expired link and replays,
+  but a fully compromised relay could sign a decision for a request it was given a
+  capability for. The unbuilt phone channel adds a device signature to close that.
+- No SMS, push notification, phone app or payload encryption. Those remain design
+  only in `apps/api/docs/APPROVAL-RELAY.md`.
+- The capability deliberately carries no expiry (install, request and args hash only)
+  because the API may clamp a requested link expiry; link expiry is enforced from the
+  stored binding. This is recorded in `docs/CONTRACT-REQUESTS.md`.
+- `packages/contracts/openapi/api.yaml` is frozen but C0 left it syntactically invalid
+  (an unquoted backticked colon), which blocked `generate:api` for the web build. The
+  kept repair is exactly one file and one changed line, adds no endpoint, field or
+  behaviour, and is recorded in `docs/CONTRACT-REQUESTS.md` with the diff quoted; the
+  package is otherwise untouched. If the reviewer prefers no edit at all, revert that
+  commit hunk and the web build will need the same repair from S0 first.
+- Migration `005` landed before F1's `004`; the Postgres runner refuses back-filling,
+  so F1 must take `006` in any database where `005` has already run. See
+  `docs/MIGRATIONS.md`.
