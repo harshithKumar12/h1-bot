@@ -1135,7 +1135,7 @@ behaviour from the CI binary.
 | Test account | `s10-6-1794725990293@example.test` — trial (ends 25 Nov 2026), created fresh for run 6 (`02-web-account.png`) |
 | App data | `%APPDATA%\ai.h1bot.desktop.dev` — fresh profile; the pre-run 6 profile was moved aside to `…pre-s10-6-20261115-124113` |
 | Credential store | prior `ai.h1bot.desktop.dev` profile preserved; a fresh device credential was minted from a fresh pairing code (`03b-fresh-web-code.png`) |
-| Model | Base URL `http://localhost:20128/v1`, model `zro-free`; key read from the run-4 env file and typed into Settings (never printed, never logged). The connection test 502'd on the model gateway this run; two plain "reply OK" probes also 502'd for one env and returned 200-but-empty choices for the original run-4 env, so model round-trips were not exercised. No model key is present in any artifact |
+| Model | Base URL `http://localhost:20128/v1`, model `zro-free`; key read from the run-4 env file and typed into Settings (never printed, never logged). The Settings connection test failed on a gateway **502** this run; a direct probe with the same env returned 502 as well. A probe using the original run-4 env (`claude-fable-5.1`) answered with a streamed `data: … / data: [DONE]` body that a plain JSON probe could not parse, so that one is inconclusive rather than a clean pass. The 502 matches the upstream gate an earlier run recorded as `402 "Daily check-in required to use free models"` (line 727). Model round-trips were therefore **not** exercised in run 6. No model key is present in any artifact |
 | Pairing | deep link minted from `/#/device` (`03b`), delivered by a local `Start-Process h1bot://…` |
 
 ### Step results
