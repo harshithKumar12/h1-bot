@@ -172,6 +172,25 @@ describe('voice input is off unless the endpoint and the key are present', () =>
     await svc.status()
     expect(calls).toHaveLength(3)
   })
+
+  test('the ten-minute cache expires, and fresh=1 bypasses it', async () => {
+    const { calls, fetch } = recorder(() => json({ text: '' }))
+    let clock = 1_700_000_000_000
+    const svc = await service({ now: () => clock }, fetch)
+
+    await svc.status()
+    clock += 9 * 60_000
+    await svc.status()
+    expect(calls).toHaveLength(1)
+
+    // A person changing Settings should not have to wait out the cache.
+    await svc.status({ fresh: true })
+    expect(calls).toHaveLength(2)
+
+    clock += 11 * 60_000
+    await svc.status()
+    expect(calls).toHaveLength(3)
+  })
 })
 
 describe('transcribe', () => {
@@ -308,7 +327,41 @@ describe('local API routes (D15)', () => {
     }
   })
 
-  test('a saved settings change drops the cached probe', async () => {
+  test('a saved settings change drops a cached `unsupported` and re-probes', async () => {
+    // The endpoint says no until the person fixes their Settings.
+    let transcribable = false
+    let providerCalls = 0
+    const fetchImpl = (async () => {
+      providerCalls += 1
+      return transcribable ? json({ text: '' }) : json({ error: 'nope' }, 404)
+    }) as unknown as typeof fetch
+    const svc = await service({}, fetchImpl)
+    const server = await createTestServer({ transcription: svc })
+    try {
+      const unsupported = await server.json<{ capability: string }>(
+        'GET',
+        '/api/transcription/status',
+      )
+      expect(unsupported.capability).toBe('unsupported')
+
+      // Cached: the second read does not ask the endpoint again.
+      const cached = await server.json<{ capability: string }>('GET', '/api/transcription/status')
+      expect(cached.capability).toBe('unsupported')
+      expect(providerCalls).toBe(1)
+
+      transcribable = true
+      const patched = await server.request('PATCH', '/api/settings', { modelEndpoint: BASE })
+      expect(patched.status).toBe(200)
+
+      const next = await server.json<{ capability: string }>('GET', '/api/transcription/status')
+      expect(next.capability).toBe('ready')
+      expect(providerCalls).toBe(2)
+    } finally {
+      await server.close()
+    }
+  })
+
+  test('a settings change after `no_endpoint` reports the next real reason', async () => {
     const server = await createTestServer({
       configureModel: false,
       env: { H1BOT_TRANSCRIPTION: '1' },

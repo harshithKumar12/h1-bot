@@ -142,6 +142,8 @@ export interface TestServerOptions {
   readonly memory?: boolean
   /** Push-to-talk service (D15); omit to exercise the flag-off routes. */
   readonly transcription?: TranscriptionService | null
+  /** Receives the server's own log lines (already redacted); default discards them. */
+  readonly logger?: (line: string) => void
 }
 
 /** The endpoint and model name a configured test install uses. */
@@ -227,7 +229,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     runtime,
     autoResume: options.autoResume ?? false,
     writeDescriptor: false,
-    logger: () => undefined,
+    logger: options.logger ?? (() => undefined),
     now: () => now,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     ...(options.transcription === undefined ? {} : { transcription: options.transcription }),

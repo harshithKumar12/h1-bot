@@ -4,6 +4,7 @@ import { makeDeps, renderWorkspace, NOW } from './helpers'
 import { previewEntitlement } from '../src/renderer/data/mock-workspace'
 import {
   VoiceCaptureError,
+  type TranscriptionCapability,
   type TranscriptionPort,
   type TranscriptionStatus,
   type VoiceCapture,
@@ -179,6 +180,38 @@ describe('push-to-talk composer (D15)', () => {
     )
     expect(within(thread()).getByRole('textbox', { name: 'Message Build bot' })).toHaveValue('')
   })
+
+  it('offers the microphone only when the probe says ready', async () => {
+    const double = makeVoice()
+    const deps = await makeDeps({ voice: double.voice })
+    renderWorkspace(deps)
+
+    expect(await within(thread()).findByRole('button', { name: 'Record voice input' })).toBeEnabled()
+    expect(double.status).toHaveBeenCalledTimes(1)
+    // A ready answer is not a warning line: nothing is explained away.
+    expect(within(thread()).queryByText('Voice input is ready.')).toBeNull()
+  })
+
+  const PROBE_FAILURES: ReadonlyArray<readonly [TranscriptionCapability, string]> = [
+    ['unauthorized', 'The transcription endpoint rejected the saved key.'],
+    ['unsupported', 'The configured endpoint does not offer transcription.'],
+    ['unreachable', 'The transcription endpoint could not be reached.'],
+  ]
+
+  it.each(PROBE_FAILURES)(
+    'explains the %s probe and offers no microphone',
+    async (capability, reason) => {
+      const double = makeVoice({
+        status: { supported: false, capability, model: 'whisper-1', reason },
+      })
+      renderWorkspace(await makeDeps({ voice: double.voice }))
+
+      expect(await within(thread()).findByText(reason)).toBeInTheDocument()
+      expect(within(thread()).queryByRole('button', { name: 'Record voice input' })).toBeNull()
+      expect(double.status).toHaveBeenCalledTimes(1)
+      expect(double.transcribe).not.toHaveBeenCalled()
+    },
+  )
 
   it('offers no microphone when the endpoint cannot transcribe', async () => {
     const double = makeVoice({
