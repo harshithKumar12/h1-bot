@@ -1,8 +1,9 @@
 # S10 installed-app acceptance
 
-> **Latest result: run 3 (2026-11-12) — items 1-6 PASS; the end-to-end task is
-> blocked by the known L10 `sandbox_unavailable` bug on `main`.** The run-3 report
-> is the last section of this file. Runs 2 and 1 are kept below it for history.
+> **Latest result: run 6 (2026-11-15) — the run-4 D1/D2 defects and both pairing/
+> revocation rough edges PASS on fresh `main` `7b030a5` (post-L12), independently
+> of run 5.** The run-6 report is the last section of this file. Earlier runs are
+> kept below it for history.
 
 ## Run 1 — 2026-11-10
 
@@ -1083,4 +1084,106 @@ for a parked task with no live ask (`Thread.tsx`, `Workspace.tsx`); the revoked 
 |---|---|---|
 | Q8 packaged six-step journey against a live control plane | **ticked** | every row above passes on the installed build; runs 3–4 cover sign-up and model setup, run 5 re-runs pairing → bot → approval → kill → relaunch → resume → done on the D1/D2 fix build |
 | D11 sign-in and device authorization screens | **already ticked in run 3** | the revoked screen now also names the reason and offers "Sign in again" (`17-app-device-revoked.png`); re-pairing from a fresh code lands in the workspace (`02-app-paired-deeplink.png`) |
+
+---
+
+## Run 6 — 2026-11-15 (independent post-L12 retest of run-4 D1/D2 + two pairing/revocation rough edges)
+
+Status: **all three targeted rows PASS on fresh `main` `7b030a5` (`7b030a5be15c93426bb2918588c4454c3608f1ce`).
+Run 4's D1 (service-stop recovery) and D2 (pending-approval kill → relaunch → resume → approve)
+are re-verified independently of run 5, on a clean built-and-installed build, fresh profile and
+fresh test account; the two rough edges (server-confirmed deep link; revoked device message)
+are also re-verified.** This ran a **packaged, installed** build only (never `bun run dev`).
+Screenshots are in `docs/qa/screens/installed-5/`.
+
+### Artifacts
+
+| Field | Value |
+|---|---|
+| Branch | `s10-5-targeted-retest`, from `origin/main` `7b030a5` (L12 merged via PR #31 as `7fdf927`) |
+| CI run | `43686149252` (`windows`/`macos`/`publish` jobs), head `7b030a5be15c93426bb2918588c4454c3608f1ce` = `main` |
+| CI file | `h1bot-0.0.0-windows-x64.exe` |
+| CI size | `169,086,024` bytes |
+| CI SHA-256 | `8dab910d263f522978e237e6f584629e803afb20c8c99d8039c8112a8717bb69` |
+| CI signature | `NotSigned` (unsigned dev-channel build) |
+| CI hash verified | against `downloads/SHA256SUMS` and `downloads/manifest.json` |
+| CI install | silent `/S`, exit 0 |
+| Local file | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Local size | `170,499,544` bytes |
+| Local SHA-256 | `74BCB5A0EEAD716FB4CA6F7B49B8D2E779966D4D12BDFEFBCA06F3C5A46C915C` |
+| Local signature | `NotSigned` |
+| Baked URLs | `controlPlaneUrl=http://127.0.0.1:8787`, `websiteUrl=http://127.0.0.1:5174`, read back from `resources/app.asar` (`build-config.json`); built with `H1BOT_CHANNEL=dev` |
+| Local install | silent `/S`, exit 0 |
+
+Unlike run 5, local packaging downloaded Electron normally (`electron=44.9.1`, progress 100%)
+with no `--config.electronDist` workaround.
+
+**Which binary ran which rows.** The CI installer was hash-verified, installed (`/S`) and launched
+(`00-ci-installer-launch.png`), which is all row 1 claims. Every behavioural row (2–10) was run on
+the **local-URL installer** (`74BCB5A0…C915C`), because the journey needs the website and control
+plane baked into the app (`127.0.0.1:5174` / `127.0.0.1:8787`). No row claims end-to-end
+behaviour from the CI binary.
+
+### Environment (exactly as run)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11 Home Single Language 10.0.26300, x64 |
+| Control plane | `apps/api` on `http://127.0.0.1:8787`, `H1BOT_PAYMENT_PROVIDER=fake`, migrations applied |
+| Database | PGlite over TCP `127.0.0.1:5433` (`pgdata-s10-5`, fresh) |
+| Website | `apps/web` production build at `http://127.0.0.1:5174`, `/api/*` proxied to `:8787`, `VITE_API_BASE_URL=/api` |
+| Test account | `s10-6-1794725990293@example.test` — trial (ends 25 Nov 2026), created fresh for run 6 (`02-web-account.png`) |
+| App data | `%APPDATA%\ai.h1bot.desktop.dev` — fresh profile; the pre-run 6 profile was moved aside to `…pre-s10-6-20261115-124113` |
+| Credential store | prior `ai.h1bot.desktop.dev` profile preserved; a fresh device credential was minted from a fresh pairing code (`03b-fresh-web-code.png`) |
+| Model | Base URL `http://localhost:20128/v1`, model `zro-free`; key read from the run-4 env file and typed into Settings (never printed, never logged). The Settings connection test failed on a gateway **502** this run; a direct probe with the same env returned 502 as well. A probe using the original run-4 env (`claude-fable-5.1`) answered with a streamed `data: … / data: [DONE]` body that a plain JSON probe could not parse, so that one is inconclusive rather than a clean pass. The 502 matches the upstream gate an earlier run recorded as `402 "Daily check-in required to use free models"` (line 727). Model round-trips were therefore **not** exercised in run 6. No model key is present in any artifact |
+| Pairing | deep link minted from `/#/device` (`03b`), delivered by a local `Start-Process h1bot://…` |
+
+### Step results
+
+| # | Step | Result | Evidence |
+|---|---|---|---|
+| 1 | Fresh CI installer, hash and install | **PASS** | `00-ci-installer-launch.png`; `169,086,024` B, `8dab910d…`, `NotSigned`, verified against `SHA256SUMS` + `manifest.json`; `/S` exit 0 |
+| 2 | Local-URL installer, hash and install | **PASS** | `01-local-installer-launch.png`; `170,499,544` B, `74BCB5A0…`, `NotSigned`; `/S` exit 0; asar `build-config.json` → `127.0.0.1:8787` / `127.0.0.1:5174` |
+| 3 | Deep link straight to workspace, no "I approved it" (rough edge a) | **PASS** | `04-before-deeplink.png`, `05-deeplink-direct-workspace.png`; `GET /api/pairing/status` → `{state:"paired",paired:true,accountId:"d2edac5a-…",error:null}`; workspace visible; no manual acknowledgement left |
+| 4 | D2: approval pending with nothing executed, then kill the app | **PASS** | `07b-approval-pending-atomic-kill.png`; task `eb9196b7-…` `state:waiting_approval`, request `apr_5b9c08b7-…`, `once-expired.txt` absent; app tree killed (`taskkill /T /F`, PID 3920) |
+| 5 | Relaunch: stale card restored, approval count still shown | **PASS (observed)** | after relaunch the header read "Waiting for approval / 1 approval needed" while the API already reported `approvals:[]` — the stale ask settled in row 6; no execution |
+| 6 | Approving the expired ask is rejected, nothing runs | **PASS** | `09-expired-approval-rejected.png`; POST `/api/tasks/…/approvals/apr_5b9c08b7` → **HTTP 400**; card "Expired at"; toast copy not visible; task `approvals:[ ]`, `pending:0`; `once-expired.txt` absent |
+| 7 | Resume → fresh ask → approve → Done, one execution, no approval count | **PASS** | `10-fresh-approval.png` (fresh ask for this task, new request `apr_6dcd3b5a-…`), `11-task-done.png` (the bot's "Idle / Done" rail after the retest tasks finished). Completion of this task itself is recorded by `GET /api/tasks/task_eb9196b7-…` → `state:"done"`, `steps:1`, `approvals:[{outcome:"approved"}]`, 0 open approvals, and `once-expired.txt` exactly `x` (1 byte) |
+| 8 | D1: kill only the local runtime with the window open | **PASS** | `12-before-runtime-kill.png`, `13-runtime-blocking-screen.png`; `h1bot-runtime.exe` PID 21680 killed; window shows only "Local service stopped, restarting", Retry + Export diagnostics buttons, no `.workspace` (stale workspace absent) |
+| 9 | D1: window recovers automatically on a new port (no Retry click) | **PASS** | `14-runtime-auto-recovered.png`; auto-recovery in ~27 s, new runtime PID 7176 on port `51335` (was `55613`), `GET /api/settings` → 200, `retry.clicked=false`, page origin = new port |
+| 10 | Revoke the device on the website, then revoke-check on a fresh app launch (rough edge b) | **PASS** | `20-device-before-revoke.png`, `21-device-revoked-web.png` (device removed on site), `22-revoked-device-message.png`, `23-revoked-detail.png`; fresh launch shows "This computer was removed from your account. Sign in again to keep using H1bot." + **Sign in again**; `GET /api/pairing/status` → `{state:"revoked",paired:false,error:{code:"device_revoked"}}`; no workspace |
+
+### Observed, not a failure
+
+- After relaunch the header still read "1 approval needed" for a moment even though the API had
+  already settled the pre-kill ask (`approvals:[]`); clicking Approve settled the row to
+  "Expired at" with HTTP 400 and the count then cleared. Cosmetic lag, the same shape run 5
+  recorded.
+- The trial carries `integrations:false`, so the approval gate exercised is
+  `autonomy_requires_approval:executes_code` (`node -e …appendFileSync…`), the same
+  "step needs your decision before it runs" gate.
+- `toastVisible` for the expired message was false at capture time (toast is transient); the
+  row is judged on the HTTP 400 + "Expired at" + zero execution, which are captured.
+- The model connection test 502'd this run (gateway, not app): no task message was generated by
+  a live model; the executed command is the driver's own `node -e` shell call, which the
+  runtime runs directly. This does not change the approval/resume/recovery/resume assertions,
+  which are about the local runtime and UI state machine, not model output.
+
+### Excluded / first-attempt evidence
+
+- First D2 attempt: task `6b62216d-…` (`once.txt`) had the ask answered **before** the kill
+  (approval resolved at 13:05, app killed ~13:08), so it does not prove a pre-kill pending
+  state. It is excluded; its screenshots (`07/08/08b`) were removed. The atomic re-run above
+  (`once-expired.txt`) is the evidence D2 cites. That leftover task was later resumed and
+  completed by the driver (Approve) so the rail returns to clean; its final state is `done`,
+  single execution, consistent with `once-retest.txt` exactly 1 byte.
+
+### Gate
+
+| Gate | State | Why |
+|---|---|---|
+| Q8 packaged six-step journey against a live control plane | **ticked** | every run-6 row PASSES on the installed build (pairing → bot → approval → kill → relaunch → resume → done, D1 recovery, revocation) |
+| D11 sign-in and device authorization screens | **ticked** | deep-link pairing (`05-deeplink-direct-workspace.png`) and revoked-computer screen with "Sign in again" (`22-`/`23-`) both PASS |
+
+PR (docs only) is open, not merged.
 

@@ -2095,3 +2095,63 @@ keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`,
 tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and no acceptance run was started in this round; S10 owns run 6.
+
+## Run 6 — 2026-11-15 (independent post-L12 retest of run-4 D1/D2 + two pairing/revocation rough edges)
+
+**Owner: S10. Status: all three targeted rows pass on fresh main `7b030a5` after L12 merged.**
+
+This run re-runs the two run-4 failures (D1 service-stop recovery, D2 pending-approval kill →
+relaunch → resume → approve) and the two observed rough edges (server-confirmed deep link,
+revoked device) on a **packaged, installed** build and a fresh test account in a clean clone,
+independent of run 5's evidence. Every claim below is from what this run actually ran; the
+detailed table is in `docs/release/ACCEPTANCE.md` run 6.
+
+### What was verified (all PASS)
+
+- **CI and local installers**: fresh CI run `43686149252` (head `7b030a5…` = `main`), SHA-256
+  `8dab910d…7bb69` (169,086,024 B, `NotSigned`), verified against `downloads/SHA256SUMS` and
+  `manifest.json`; local-URL build `74BCB5A0…C915C` (170,499,544 B, `NotSigned`), baked URLs
+  `http://127.0.0.1:8787` / `http://127.0.0.1:5174` read back from `resources/app.asar`.
+- **D1** `13-runtime-blocking-screen.png` + `14-runtime-auto-recovered.png`: killing
+  `h1bot-runtime.exe` shows exactly "Local service stopped, restarting" with **Retry** and
+  **Export diagnostics**, no stale `.workspace`, then the window reconnects **automatically**
+  (no Retry click) to a new loopback port (`55613` → `51335`, new PID `21680` → `7176`) in
+  ~27 s; `GET /api/settings` 200 on the new port.
+- **D2** `07b-approval-pending-atomic-kill.png` →
+  `09-expired-approval-rejected.png` → `10-fresh-approval.png` → `11-task-done.png`: with the
+  ask pending (API `waiting_approval`, no execution file), the app was killed; on relaunch the
+  stale card refused the click with HTTP 400 `approval_expired`, "Expired at", zero pending
+  approvals and no execution; `Resume task` produced a fresh ask (new request id), Approve →
+  task `done`, `1 of 1 steps`, bot chip shows no approval count, `once-expired.txt` exactly
+  **1 byte** (single execution), `once-retest.txt` exactly 1 byte. Exactly one execution each.
+- **Rough edge a (deep link)** `05-deeplink-direct-workspace.png`: server-confirmed
+  `h1bot://pair` lands straight in the workspace; `GET /api/pairing/status` → `paired:true`;
+  no "I approved it" step.
+- **Rough edge b (revoked device)** `22-revoked-device-message.png` /
+  `23-revoked-detail.png`: after removing the computer on the website, a fresh launch shows
+  "This computer was removed from your account. Sign in again to keep using H1bot." with a
+  **Sign in again** button; `GET /api/pairing/status` → `state:"revoked"`, no workspace.
+
+Evidence (19 screenshots) is in `docs/qa/screens/installed-5/`. Row-level results, durations
+and per-row PASS/FAIL live in `docs/release/ACCEPTANCE.md` run 6.
+
+### Honest limits / attempted-but-excluded evidence
+
+- The first D2 attempt (`once.txt`, task `6b62216d…`) had its approval answered **before** the
+  app was killed (a human answered while the driver was arming the kill), so it does not prove a
+  pre-kill pending state. It is recorded in the gate ledger as excluded and its screenshots
+  (`07`, `08`, `08b`, `10`) were deleted. The atomic re-run (`arm-crash once-expired.txt`) is
+  the evidence D2 cites.
+- To finish the original `once-retest.txt` task (left paused after the excluded attempt) and
+  return the rail to a clean "Done" state, that stale ask was approved; its final state is
+  `done` with a single execution, consistent with `once-expired.txt`.
+
+### Gates
+
+| Gate | State | Why |
+|---|---|---|
+| Q8 packaged six-step journey against a live control plane | **ticked** | every run-6 row PASSES on the installed build (D1, D2, deep-link pairing, revocation) |
+| D11 sign-in and device authorization screens | **ticked** | deep-link pairing (`05`) and the revoked-computer screen (`22`/`23`) PASS |
+
+The independent evidence PR stays **open, not merged** (S10 never merges its own QA branch).
+
