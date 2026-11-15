@@ -19,7 +19,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
-| S11 | Skills catalog and four role-delegated runbooks | 5 | s11-skills-runbooks | in review | 2026-11-15 | Vendored `agency-agents@8ae6164` (engineering + examples, MIT, 71 files, the one nexus example excluded) and generated a typed 66-role catalog; four runbooks (Startup MVP, Enterprise feature, Marketing campaign, Incident response) plan one delegated child per step through `DelegationService`, so the gate and allow-list narrow the tools, never the prompt; catalog/start/status/checkpoint/resume/cancel routes behind `H1BOT_RUNBOOKS` (default off); 21 package tests + 5 runtime-server runbook tests including a fake-model Startup MVP run (9 children, 4 approvals), a denied shell call and a cancel at an open checkpoint; PR open, not merged |
+| S11 | Skills catalog and four role-delegated runbooks | 5 | s11-skills-runbooks | in review | 2026-11-15 | Vendored `agency-agents@8ae6164` (engineering + examples, MIT, 71 files, the one nexus example excluded) and generated a typed 66-role catalog; four runbooks (Startup MVP, Enterprise feature, Marketing campaign, Incident response) plan one delegated child per step through `DelegationService`, so the gate and allow-list narrow the tools, never the prompt; catalog/start/status/checkpoint/resume/cancel routes behind `H1BOT_RUNBOOKS` (default off); 21 package tests + 5 runtime-server runbook tests including a fake-model Startup MVP run (9 children, 4 approvals), a denied shell call and a cancel at an open checkpoint; PR #36 open, not merged |
 
 ## Notes per session
 ### S0
@@ -2097,7 +2097,10 @@ tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and no acceptance run was started in this round; S10 owns run 6.
 
-### S11 - skills catalog and four runbooks (branch `s11-skills-runbooks`, 2026-11-15)
+### S11 - skills catalog and four runbooks (PR #36, branch `s11-skills-runbooks`, 2026-11-15)
+
+Opened as https://github.com/harshithKumar12/h1-bot/pull/36 against `main` (`7b030a5`), 106 files,
++29475/-5. Not merged here.
 
 - **Vendored snapshot.** `packages/skills-agency/vendor/agency-agents/` is
   `msitarzewski/agency-agents@8ae6164602c95ca78828b148b9052460ee426885` (MIT, upstream
