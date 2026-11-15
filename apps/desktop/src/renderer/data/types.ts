@@ -1,5 +1,6 @@
 import type {
   ApprovalOutcome,
+  BrowserAction,
   Entitlement,
   ModelRef,
   PermissionLevel,
@@ -258,13 +259,75 @@ export interface WorkspaceTree {
   readonly truncated: boolean
 }
 
+export interface BrowserTakeoverHolderRecord {
+  readonly id: string
+  readonly kind: 'user' | 'agent'
+  readonly label?: string
+}
+
+export interface BrowserTakeoverRecord {
+  readonly sessionId: string
+  readonly holder: BrowserTakeoverHolderRecord
+  readonly since: number
+}
+
+export interface BrowserElementRecord {
+  readonly ref: string
+  readonly role: string
+  readonly name?: string
+  readonly tag?: string
+}
+
+export interface BrowserSnapshotRecord {
+  readonly sessionId: string
+  readonly url: string
+  readonly title: string
+  readonly text: string
+  readonly elements: readonly BrowserElementRecord[]
+  readonly at: number
+}
+
+export interface BrowserSessionRecord {
+  readonly sessionId: string
+  readonly botId: string
+  readonly url: string
+  readonly title: string
+  readonly startedAt: number
+  readonly headless: boolean
+  readonly processId: number | null
+  readonly takeover: BrowserTakeoverRecord | null
+  readonly snapshot: BrowserSnapshotRecord | null
+}
+
+export interface BrowserStatusRecord {
+  readonly enabled: boolean
+  readonly session: BrowserSessionRecord | null
+}
+
+export interface BrowserFrameRecord {
+  readonly sessionId: string
+  readonly mimeType: 'image/png'
+  readonly data: string
+  readonly byteLength: number
+  readonly url: string
+  readonly title: string
+  readonly at: number
+}
+
+export interface BrowserScreenshotRecord {
+  readonly sessionId: string
+  readonly mimeType: 'image/png'
+  readonly data: string
+  readonly byteLength: number
+  readonly at: number
+}
+
 /**
  * Optional live backend. `mock-workspace.ts` leaves it undefined; the local
  * server bridge supplies it so bot CRUD and threads persist. All new work is
  * gated by the entitlement checks before it reaches the runtime (A7).
  */
-export interface DesktopBackend {
-  refresh(): Promise<DesktopSnapshot>
+export interface DesktopBackend {  refresh(): Promise<DesktopSnapshot>
   createBot(input: BotDraftInput): Promise<BotRecord>
   updateBot(botId: string, input: BotDraftInput): Promise<BotRecord>
   deleteBot(botId: string): Promise<void>
@@ -295,6 +358,27 @@ export interface DesktopBackend {
    * the tab itself appears only when `status()` answers with the flag on.
    */
   memory?: MemoryClient
+  /** Browser tab (FB7): is the driver on, and is this bot's session running? */
+  browserStatus?(botId: string): Promise<BrowserStatusRecord>
+  /** Browser tab: launch the bot's isolated browser and return its first page. */
+  browserOpen?(botId: string, url?: string): Promise<BrowserSessionRecord>
+  /** Browser tab: one classified action; an ask may wait on a human approval. */
+  browserAct?(
+    botId: string,
+    action: BrowserAction,
+    actor?: 'agent' | 'user',
+  ): Promise<{ readonly session: BrowserSessionRecord; readonly snapshot: BrowserSnapshotRecord }>
+  browserScreenshot?(botId: string): Promise<BrowserScreenshotRecord>
+  /** Human take-over: the bot's actions are refused until it is handed back. */
+  browserBeginTakeover?(botId: string, holder?: BrowserTakeoverHolderRecord): Promise<BrowserTakeoverRecord>
+  browserEndTakeover?(botId: string, holder?: BrowserTakeoverHolderRecord): Promise<void>
+  browserClose?(botId: string): Promise<void>
+  /** Live frames over SSE; returns a synchronous unsubscribe. */
+  subscribeBrowser?(
+    botId: string,
+    listener: (frame: BrowserFrameRecord) => void,
+    onError?: (error: unknown) => void,
+  ): () => void
 }
 
 export interface DesktopDeps {

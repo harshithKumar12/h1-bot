@@ -87,6 +87,7 @@ export {
   type RoutineView,
 } from './automation.js'
 export { BotWorkspaceStore } from './workspace-store.js'
+export { BrowserService, type BrowserServiceOptions, type BrowserStatusView } from './browser.js'
 export { SqliteAutomationStore } from './automation-store.js'
 export {
   CheckpointService,

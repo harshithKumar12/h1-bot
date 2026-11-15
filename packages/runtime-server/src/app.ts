@@ -2,9 +2,18 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import type { FeatureFlagName, HarnessPort, PermissionPort, PolicyPort, SecretsPort } from '@h1bot/contracts'
+import {
+  FEATURE_FLAGS,
+  isFeatureEnabled,
+  type FeatureFlagName,
+  type HarnessPort,
+  type PermissionPort,
+  type PolicyPort,
+  type SecretsPort,
+} from '@h1bot/contracts'
 import { DurableRuntime, type RecoveryReport } from '@h1bot/runtime'
 import { SqliteTriggerDedupeStore } from '@h1bot/automation'
+import type { BrowserBackend } from '@h1bot/automation'
 import {
   ProviderRegistry,
   createHarnessAdapter,
@@ -27,6 +36,7 @@ import {
 import { ApprovalBroker } from './approvals.js'
 import { wireHarness, type HarnessBridge } from './bridge.js'
 import { AutomationService } from './automation.js'
+import { BrowserService } from './browser.js'
 import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { DevicePairingService } from './pairing-service.js'
@@ -92,6 +102,8 @@ export interface StartLocalServerOptions {
   /**
    * Explicit feature-flag overrides for a runtime this call opens. The server
    * ships `memory` on; each bot still stays inert until the user opts it in.
+   * Any other flag stays off unless the caller (or `H1BOT_FEATURE_<NAME>=1`
+   * in the environment) turns it on.
    */
   readonly features?: Partial<Record<FeatureFlagName, boolean>>
   /**
@@ -99,6 +111,8 @@ export interface StartLocalServerOptions {
    * `H1BOT_TRANSCRIPTION=1`; `null` keeps the routes unmounted.
    */
   readonly transcription?: TranscriptionService | null
+  /** Inject a browser backend (tests); defaults to the real CDP backend. */
+  readonly browserBackend?: BrowserBackend
 }
 
 export interface LocalServerHandle {
@@ -113,6 +127,7 @@ export interface LocalServerHandle {
   readonly approvals: ApprovalBroker
   readonly harness: HarnessBridge
   readonly automation: AutomationService
+  readonly browser: BrowserService
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
   readonly startedAt: number
@@ -128,6 +143,29 @@ function writeDescriptor(path: string, value: Record<string, unknown>): void {
   const temporary = `${path}.${process.pid}.tmp`
   writeFileSync(temporary, JSON.stringify(value, null, 2), { mode: 0o600 })
   renameSync(temporary, path)
+}
+
+/**
+ * C0 feature flags are off by default. Only the flags a session has actually
+ * wired are read from the environment; the rest stay at their contract default.
+ */
+function featureOverrides(env: Record<string, string | undefined>): Partial<Record<FeatureFlagName, boolean>> {
+  const overrides: Partial<Record<FeatureFlagName, boolean>> = {}
+  if (readFlag(env.H1BOT_FEATURE_BROWSER_DRIVER)) overrides[FEATURE_FLAGS.browserDriver] = true
+  return overrides
+}
+
+function readFlag(value: string | undefined): boolean {
+  const raw = value?.trim().toLowerCase()
+  return raw === '1' || raw === 'true'
+}
+
+function splitEnvList(value: string | undefined): string[] {
+  if (value === undefined) return []
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
 }
 
 function listen(server: Server, port: number, host: string): Promise<AddressInfo> {
@@ -171,6 +209,7 @@ export async function startLocalServer(
 ): Promise<LocalServerHandle> {
   const env = options.env ?? process.env
   const config = options.config ?? loadServerConfig(env)
+  const features = options.features ?? featureOverrides(env)
   const sink = options.logger ?? ((line: string) => console.error(`[h1bot] ${line}`))
   const redactor = options.redactor ?? new Redactor()
   const logger = (line: string): void => sink(redactor.redactText(line))
@@ -196,6 +235,7 @@ export async function startLocalServer(
   let approvalTick: ReturnType<typeof setInterval> | null = null
   let approvalTicking = false
   let automation: AutomationService | null = null
+  let browser: BrowserService | null = null
   let settings: SettingsStore | null = null
   let closed = false
 
@@ -360,6 +400,22 @@ export async function startLocalServer(
     })
     automation = automationService
 
+    // FB7: browser control is flag-gated. With the flag off the service is inert
+    // and launches nothing; the route reports `enabled: false`.
+    browser = new BrowserService({
+      enabled: isFeatureEnabled(FEATURE_FLAGS.browserDriver, features),
+      dataDir: config.dataDir,
+      permission,
+      runtime: activeRuntime,
+      workspaceFor: (botId) => workspaceStore.resolveFor(botId, workspaceStore.get(botId)),
+      headless: readFlag(env.H1BOT_BROWSER_HEADLESS),
+      allowedHosts: splitEnvList(env.H1BOT_BROWSER_ALLOWED_HOSTS),
+      ...(options.browserBackend === undefined ? {} : { backend: options.browserBackend }),
+      now,
+      logger,
+    })
+    const browserService = browser
+
     const requestedPort = options.port ?? config.port
     const requestedHost = options.host ?? config.host
     let handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void =
@@ -388,6 +444,7 @@ export async function startLocalServer(
       approvals,
       harness: harnessBridge,
       automation,
+      browser: browserService,
       workspaceStore,
       pairing,
       settings: settingsStore,
@@ -477,6 +534,7 @@ export async function startLocalServer(
       if (heartbeat !== null) clearInterval(heartbeat)
       if (approvalTick !== null) clearInterval(approvalTick)
       automationService.close()
+      await browserService.closeAll()
       approvals.close()
       await harnessBridge.close()
       hub.close()
@@ -509,6 +567,7 @@ export async function startLocalServer(
       approvals,
       harness: harnessBridge,
       automation,
+      browser: browserService,
       recovery,
       descriptorPath,
       startedAt,
@@ -518,6 +577,7 @@ export async function startLocalServer(
     if (heartbeat !== null) clearInterval(heartbeat)
     if (approvalTick !== null) clearInterval(approvalTick)
     automation?.close()
+    await browser?.closeAll()
     approvals.close()
     if (server !== null) {
       await new Promise<void>((resolve) => {

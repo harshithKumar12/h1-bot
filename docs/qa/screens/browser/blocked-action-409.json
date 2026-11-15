@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "browser_takeover_active",
+    "message": "A person is controlling this browser right now; the bot cannot act until it is handed back"
+  }
+}
