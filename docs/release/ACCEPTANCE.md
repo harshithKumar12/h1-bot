@@ -1118,6 +1118,12 @@ Screenshots are in `docs/qa/screens/installed-5/`.
 Unlike run 5, local packaging downloaded Electron normally (`electron=44.9.1`, progress 100%)
 with no `--config.electronDist` workaround.
 
+**Which binary ran which rows.** The CI installer was hash-verified, installed (`/S`) and launched
+(`00-ci-installer-launch.png`), which is all row 1 claims. Every behavioural row (2–10) was run on
+the **local-URL installer** (`74BCB5A0…C915C`), because the journey needs the website and control
+plane baked into the app (`127.0.0.1:5174` / `127.0.0.1:8787`). No row claims end-to-end
+behaviour from the CI binary.
+
 ### Environment (exactly as run)
 
 | Item | Value |
