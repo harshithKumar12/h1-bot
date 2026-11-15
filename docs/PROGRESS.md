@@ -21,7 +21,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
 | C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). OpenAPI line 375 is now double-quoted so strict YAML parses and the OpenAPI assertions run. `CHECKLIST.md` gains an appended `## Feature build (FB1–FB9)` section (FB1–FB11, all unticked, flags off). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
 | S11 | Per-bot memory (M1/FB8) | 5 | s11-memory | in review | 2026-11-15 | Opt-in per-bot memory in SQLite: `0011_memory` (table + external-content FTS5 + sync triggers), `MemoryService` (summaries/facts/learned workflows, byte budgets, redaction through S6), one context call site, capture on `done`, `/api/memory` routes, and the desktop **Memory** work-panel tab (list/search/edit/delete/forget-all/export/workflow confirm-dismiss) behind the flag. Redaction proved against the stored row, FTS and export. Gates PASS: runtime 140, runtime-server 131, desktop 287, root check + build — see notes |
-| FB7 | Browser control and live view (browser half of X4) | 5 | fb7-browser | in review | 2026-11-15 | One isolated Chromium profile and process per bot over CDP; one fixed snapshot script and ref-addressed actions (no caller JavaScript); action-aware tiers through the permission engine with a hard host boundary; human take-over lease (agent actions 409); SSE live frames in the Browser tab. Behind `browser-driver`, off by default. Gates PASS: automation and runtime-server lint/typecheck/build and 457 pass / 1 skip / 0 fail; desktop lint/typecheck/build and 278/278 tests; opt-in real-Chromium e2e 1 pass / 0 fail. No SQL, no migration number. X4 stays unticked (computer use not built) — see notes |
+| FB7 | Browser control and live view (browser half of X4) | 5 | fb7-browser | in review | 2026-11-15 | One isolated Chromium profile and process per bot over CDP; one fixed snapshot script and ref-addressed actions (no caller JavaScript); action-aware tiers through the permission engine with a hard host boundary; human take-over lease (agent actions 409); SSE live frames in the Browser tab. Behind `browser-driver`, off by default. Gates PASS: root `bun run check` and `bun run build` (exit 0, 12/12 packages); automation 328/1 skip, runtime-server 130/1 skip, desktop 279/279; opt-in real-Chromium e2e 1 pass and the secret-leak run 1 pass; four screenshots in `docs/qa/screens/browser/`. No SQL, no migration number. X4 stays unticked (computer use not built) — see notes |
 
 ## Notes per session
 ### S0
@@ -2513,28 +2513,69 @@ agent actions fail `browser_takeover_active` (HTTP 409 from the service), screen
 still work, and only the holder can hand back. Frames are captured only while an SSE subscriber is
 attached; nothing is written to disk or to a task event.
 
+**Follow-up pass (same branch, 2026-11-15): the five requested proofs.**
+
+- **Take-over proof** (`packages/runtime-server/test/browser.test.ts`, `FakeBackend`, 4 pass / 49
+  expects). While a person holds the lease, agent `click`, `navigate`, `wait`, `type`, `press` and
+  `scroll` all answer 409 `browser_takeover_active`; the page records no click or scroll and its URL
+  never moves. `POST /api/browser/session` with a new URL returns the live view without navigating.
+  `GET /api/browser/screenshot` still answers 200 `image/png`. `takeover/end` from a second id is 409
+  `browser_takeover_not_held` and the lease stays held; the holder's hand-back then lets the same click
+  (200, recorded) and navigate (200) through. The tier-3 bypass question was re-checked in the code:
+  the only agent mutation path is `BrowserAutomationEngine.runAction`, which tests the lease before it
+  classifies or dispatches anything, and `open()` on a live session only reads a snapshot.
+- **Secret test** (`packages/runtime-server/test/browser-secret.test.ts`, opt-in real Chromium, 1 pass /
+  24 expects). A local form has an ordinary field (tier2) and a password field (tier3). A
+  password-shaped value typed through `POST /api/browser/act` reaches the page — proven without echo,
+  because the page publishes a one-way digest of both values and the test computes the same digest —
+  and appears in none of: `audit_events` rows (a started task guarantees the table is not empty), the
+  bot event stream (which demonstrably carried `task.created`), the Browser live SSE frames (real PNG
+  signatures, checked as wire base64 and as decoded bytes), or the server log lines (which do contain
+  the policy decision line for the action). The action response itself is also free of the value.
+- **Flag-off test** (`apps/desktop/test/workspace-browser.test.tsx`). With the driver off the rail,
+  the thread and all four tabs render as before; the tab says "Browser control is off"; and
+  `browserOpen`, `browserAct`, `browserBeginTakeover` and `subscribeBrowser` are never called.
+- **Screenshots** (`docs/qa/screens/browser/`): `no-session.png`, `live-view.png`,
+  `takeover-active.png`, `blocked-action-409.png` and `blocked-action-409.json`, captured by
+  `bun docs/qa/browser-shots.ts` from the built renderer served by the real loopback server to a real
+  Chromium. The script restates `Origin` for local-server requests the same way the packaged shell
+  does (`docs/release/RELEASE.md`, "Same-origin UI"). Panels read: "PAGE ADDRESS / Open browser";
+  "Live session · H1BOT DOCS — GETTING STARTED · Take over"; "You are in control / The bot cannot act
+  on this page until you hand it back. / Hand back".
+- **One honest gap.** The app has no surface that runs an *agent* browser action (a person takes over
+  in the bot's own window instead), so there is no pixel state for "agent action refused". The refusal
+  is captured where it happens: `blocked-action-409.png` is the live server's answer to an agent click
+  rendered from the same origin, `blocked-action-409.json` is that body, and the take-over banner is
+  the app's own statement of the state.
+
 **Gates — PASS/FAIL, all run on this branch.**
 
 | Gate | Command | Result |
 |---|---|---|
 | automation lint | `bun run --cwd packages/automation lint` | **PASS** exit 0, no warnings |
 | automation typecheck | `bun run --cwd packages/automation typecheck` | **PASS** exit 0 |
-| automation + server test | `bun test packages/automation packages/runtime-server` | **PASS** 457 pass / 1 skip / 0 fail, 1789 expects, 39 files |
-| runtime-server lint | `bun run --cwd packages/runtime-server lint` | **PASS** exit 0 |
+| automation test | `bun run --cwd packages/automation test` | **PASS** 328 pass / 1 skip / 0 fail, 958 expects, 25 files |
+| runtime-server lint | `bun run --cwd packages/runtime-server lint` | **PASS** exit 0, no warnings |
 | runtime-server typecheck | `bun run --cwd packages/runtime-server typecheck` | **PASS** exit 0 |
+| runtime-server test | `bun run --cwd packages/runtime-server test` | **PASS** 130 pass / 1 skip / 0 fail, 856 expects, 15 files (one earlier run flaked: an unrelated WP-H budget test hit its 5 s timeout under load; that file alone and the full suite then passed) |
 | automation + server build | `bun run --cwd packages/{automation,runtime-server} build` | **PASS** exit 0 (tsc) |
 | desktop lint | `bun run --cwd apps/desktop lint` | **PASS** exit 0, no warnings |
 | desktop typecheck | `bun run --cwd apps/desktop typecheck` | **PASS** exit 0 |
-| desktop test | `bun run --cwd apps/desktop test` | **PASS** 278/278 tests, 35/35 files |
+| desktop test | `bun run --cwd apps/desktop test` | **PASS** 279/279 tests, 35/35 files |
 | desktop build | `bun run --cwd apps/desktop build` | **PASS** exit 0 (renderer 384.47 kB JS / 43.28 kB CSS) |
-| real Chromium e2e | `H1BOT_BROWSER_E2E=1 bun test …/real-browser.test.ts` | **PASS** 1 pass / 0 fail, 12 expects, 4.54 s |
+| root check | `bun run check` | **PASS** exit 0 — lint, typecheck and every package's tests (design-tokens 4, contracts 83, notifier 44, harness-adapter 83/2 skip, automation 328/1 skip, web 98, safety 387, sandbox 27, api 121/1 skip, runtime 129, runtime-server 130/1 skip, desktop 279) |
+| root build | `bun run build` | **PASS** exit 0 — 12/12 packages |
+| take-over proof | `bun test packages/runtime-server/test/browser.test.ts` | **PASS** 4 pass / 0 fail, 49 expects |
+| secret test | `H1BOT_BROWSER_E2E=1 bun test …/browser-secret.test.ts` | **PASS** 1 pass / 0 fail, 24 expects |
+| flag-off desktop | `bunx vitest run test/workspace-browser.test.tsx` | **PASS** 5 pass / 0 fail |
+| screenshots | `bun docs/qa/browser-shots.ts` | **PASS** four PNGs plus the recorded 409 body |
+| real Chromium e2e | `H1BOT_BROWSER_E2E=1 bun test test/browser/real-browser.test.ts` | **PASS** 1 pass / 0 fail, 12 expects, 3.25 s |
 
-The one skip is the opt-in real-browser file when the env var is absent. The root `bun run
-build`/`check` was not run: the 7.8 GB machine has previously failed whole-workspace builds on the
-commit limit, so the owning packages are the gate. No test was deleted, renamed or skipped; two
-desktop assertions that expected the old Browser placeholder now expect the honest new state
-("Browser control is not wired"), and new tests cover flag-off, session start, live frame, take-over
-and hand-back, a refused take-over, the route flows (including the 409) and the gate tiers.
+The two skips in a normal run are the opt-in real-browser files when `H1BOT_BROWSER_E2E` is absent
+(`packages/automation/test/browser/real-browser.test.ts`, `packages/runtime-server/test/browser-secret.test.ts`);
+the runtime-server skip is the former. Nothing was deleted, renamed or skipped. The root `bun run check`
+and `bun run build` ran here without an OOM and both exited 0, so the package-level gates are not a
+substitute in this pass.
 
 **Real-browser run.** A local `127.0.0.1` fixture in a throwaway profile verified snapshot, typing,
 click, a >1 kB PNG screenshot, the take-over refusal and a navigation. The run needed a retry loop to

@@ -71,6 +71,49 @@ function frameRecord(): BrowserFrameRecord {
 }
 
 describe('browser tab (FB7)', () => {
+  it('with the flag off changes nothing but the Browser tab message', async () => {
+    const deps = await makeDeps()
+    const bot = deps.bots[0]
+    expect(bot).toBeDefined()
+    const subscribeBrowser = vi.fn(() => () => undefined)
+    const browserOpen = vi.fn(() => Promise.reject(new Error('must not open with the flag off')))
+    const browserAct = vi.fn(() => Promise.reject(new Error('must not act with the flag off')))
+    const browserBeginTakeover = vi.fn(() =>
+      Promise.reject(new Error('must not take over with the flag off')),
+    )
+
+    renderWorkspace({
+      ...deps,
+      backend: panelBackend(deps, {
+        browserStatus: () => Promise.resolve({ enabled: false, session: null }),
+        subscribeBrowser,
+        browserOpen,
+        browserAct,
+        browserBeginTakeover,
+      }),
+    })
+
+    // The sessions layout itself is unchanged: rail, thread and all four tabs.
+    expect(screen.getByRole('complementary', { name: 'Bots' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: new RegExp(`Conversation with ${bot?.name ?? ''}`) })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show work panel' }))
+    const panel = screen.getByRole('complementary', { name: 'Work panel' })
+    for (const tab of ['Automation', 'Browser', 'Review', 'Terminal']) {
+      expect(within(panel).getByRole('tab', { name: tab })).toBeInTheDocument()
+    }
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Browser' }))
+
+    expect(await within(panel).findByText('Browser control is off')).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Open browser' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument()
+    // Nothing launched, acted, held a lease or subscribed to frames.
+    expect(browserOpen).not.toHaveBeenCalled()
+    expect(browserAct).not.toHaveBeenCalled()
+    expect(browserBeginTakeover).not.toHaveBeenCalled()
+    expect(subscribeBrowser).not.toHaveBeenCalled()
+  })
+
   it('says the feature is off rather than showing an empty session', async () => {
     const deps = await makeDeps()
     renderWorkspace({

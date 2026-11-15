@@ -164,27 +164,76 @@ The web app ships no browser binary and downloads none.
   because **no Electron binary is present on this machine**, so it could not be
   run. It is a seam, not a claim.
 
+## Screenshots
+
+`docs/qa/screens/browser/` holds four states of the Browser tab, captured from the
+built renderer (`apps/desktop/dist/renderer`) served by the real loopback server to
+a real Chromium:
+
+| File | State |
+|---|---|
+| `no-session.png` | Flag on, no session: "PAGE ADDRESS / Open browser" |
+| `live-view.png` | Frames streaming from the bot's own page: "Live session · H1BOT DOCS — GETTING STARTED · Take over" |
+| `takeover-active.png` | This window holds the lease: "You are in control / The bot cannot act on this page until you hand it back. / Hand back" |
+| `blocked-action-409.png` | The live server's answer to an agent click while the lease is held |
+| `blocked-action-409.json` | That body as text: `browser_takeover_active` |
+
+Reproduce them with the harness in `docs/qa/browser-shots.ts` (it starts the server
+with `browser-driver` on, launches the bot's own browser, and drives the renderer
+over CDP):
+
+```powershell
+bun run --cwd apps/desktop build   # if dist/renderer is stale
+bun docs/qa/browser-shots.ts
+```
+
+The harness restates `Origin` on local-server requests with
+`Network.setExtraHTTPHeaders`, exactly what the packaged shell does
+(`docs/release/RELEASE.md`, "Same-origin UI"): Chromium omits `Origin` on same-origin
+`GET`, and the guard requires it whenever `Sec-Fetch-Site` is present.
+
+There is no app surface that runs an *agent* action (a person takes over in the bot's
+own window), so there is no pixel state for "agent action refused": the refusal is
+shown where it happens, in `blocked-action-409.png`, and the take-over banner is the
+app's own statement of the blocked state.
+
 ## Tests and what was run
 
 | Suite | Result |
 |---|---|
-| `packages/automation` + `packages/runtime-server` (`bun test …`, run together) | 457 pass / 1 skip / 0 fail (skip = opt-in real browser) |
-| `apps/desktop` (`vitest run`) | 278/278 tests, 35 files |
-| Real Chromium e2e (`H1BOT_BROWSER_E2E=1`) | **1 pass / 0 fail**, 12 assertions, 4.5 s |
+| Root `bun run check` / `bun run build` | **exit 0**, 12/12 packages |
+| `packages/automation` (`bun test`) | 328 pass / 1 skip / 0 fail |
+| `packages/runtime-server` (`bun test`) | 130 pass / 1 skip / 0 fail |
+| `apps/desktop` (`vitest run`) | 279/279 tests, 35 files |
+| Take-over proof (`test/browser.test.ts`) | **4 pass / 0 fail**, 49 assertions |
+| Secret-leak run (`test/browser-secret.test.ts`, opt-in real Chromium) | **1 pass / 0 fail**, 24 assertions |
+| Flag-off layout (`test/workspace-browser.test.tsx`) | **5 pass / 0 fail** |
+| Real Chromium e2e (`H1BOT_BROWSER_E2E=1`) | **1 pass / 0 fail**, 12 assertions |
 
-The e2e serves a local fixture on `127.0.0.1`, drives it in a throwaway profile,
-and checks snapshot, typing, clicking, a PNG screenshot, a take-over refusal and a
-navigation. It is opt-in so CI without a browser stays green:
+The take-over proof is not mocked at the policy layer: while the lease is held, agent
+`click`, `navigate`, `wait`, `type`, `press` and `scroll` all answer 409
+`browser_takeover_active`, the page records no click and its URL does not move,
+`GET /api/browser/screenshot` still answers 200, a second id cannot hand back
+(409 `browser_takeover_not_held`), and the holder's hand-back lets the same actions
+through.
+
+The secret run types a password-shaped value through the real action path and proves
+it reached the page (a one-way digest published by the page matches) while appearing
+in none of the audit rows, the bot event stream, the SSE frames or the server log.
+
+Two files are opt-in so CI without a browser stays green:
 
 ```powershell
 $env:H1BOT_BROWSER_E2E='1'
 bun test packages/automation/test/browser/real-browser.test.ts
+bun test packages/runtime-server/test/browser-secret.test.ts
 ```
 
-The run needed a retry loop to delete the throwaway profile: Chromium helper
-processes can hold a file for a moment after exit, and Bun's `rmSync` retry
-options were not effective there. No Chromium process was left behind (checked
-with `Win32_Process`).
+Each serves a local fixture on `127.0.0.1` and drives a throwaway profile. The runs
+needed a retry loop to delete the throwaway profile: Chromium helper processes can
+hold a file for a moment after exit, and Bun's `rmSync` retry options were not
+effective there. No Chromium process was left behind (checked with
+`Win32_Process`).
 
 ## Limits
 

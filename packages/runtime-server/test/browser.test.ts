@@ -165,6 +165,88 @@ describe('browser routes behind the browser-driver flag', () => {
     )
   })
 
+  test('while a human holds the lease, agent click and navigate are refused, screenshots serve, only the holder hands back', async () => {
+    const backend = new FakeBackend()
+    await withServer(
+      { browserBackend: backend, features: { 'browser-driver': true } },
+      async (server) => {
+        const bot = await server.json<{ id: string }>('POST', '/api/bots', { name: 'Take-over bot' })
+        await server.json('POST', '/api/browser/session', { botId: bot.id })
+        const opened = backend.page.url
+
+        await server.json('POST', '/api/browser/takeover/begin', {
+          botId: bot.id,
+          holder: { id: 'human_1', kind: 'user', label: 'This window' },
+        })
+
+        // Every agent mutation is refused at the lease, before classification:
+        // a click, a navigation, and even a tier0 wait.
+        for (const action of [
+          { kind: 'click', ref: 'e1' },
+          { kind: 'navigate', url: 'https://example.com/elsewhere' },
+          { kind: 'wait', ms: 1 },
+          { kind: 'type', ref: 'e2', text: 'hello' },
+          { kind: 'press', key: 'Enter' },
+          { kind: 'scroll', dy: 100 },
+        ]) {
+          const refused = await server.request('POST', '/api/browser/act', { botId: bot.id, action })
+          expect(refused.status).toBe(409)
+          const body = (await refused.json()) as { error: { code: string } }
+          expect(body.error.code).toBe('browser_takeover_active')
+        }
+        // Nothing reached the page.
+        expect(backend.page.clicked).toEqual([])
+        expect(backend.page.scrolled).toEqual([])
+        expect(backend.page.url).toBe(opened)
+
+        // Re-opening with a URL must not navigate either: it returns the live view.
+        const reopened = await server.json<{ url: string }>('POST', '/api/browser/session', {
+          botId: bot.id,
+          url: 'https://example.com/elsewhere',
+        })
+        expect(reopened.url).toBe(opened)
+        expect(backend.page.url).toBe(opened)
+
+        // Screenshots and live frames stay available while the human works.
+        const shot = await server.request('GET', `/api/browser/screenshot?botId=${bot.id}`)
+        expect(shot.status).toBe(200)
+        expect(((await shot.json()) as { mimeType: string }).mimeType).toBe('image/png')
+
+        // A different id cannot hand back, and the lease stays held.
+        const wrongHolder = await server.request('POST', '/api/browser/takeover/end', {
+          botId: bot.id,
+          holder: { id: 'human_2', kind: 'user' },
+        })
+        expect(wrongHolder.status).toBe(409)
+        expect(((await wrongHolder.json()) as { error: { code: string } }).error.code).toBe(
+          'browser_takeover_not_held',
+        )
+        const stillHeld = await server.request('POST', '/api/browser/act', {
+          botId: bot.id,
+          action: { kind: 'click', ref: 'e1' },
+        })
+        expect(stillHeld.status).toBe(409)
+
+        // The holder hands back, then the same agent actions go through.
+        await server.json('POST', '/api/browser/takeover/end', {
+          botId: bot.id,
+          holder: { id: 'human_1', kind: 'user' },
+        })
+        const clicked = await server.request('POST', '/api/browser/act', {
+          botId: bot.id,
+          action: { kind: 'click', ref: 'e1' },
+        })
+        expect(clicked.status).toBe(200)
+        expect(backend.page.clicked).toEqual(['e1'])
+        const navigated = await server.json<{ session: { url: string } }>('POST', '/api/browser/act', {
+          botId: bot.id,
+          action: { kind: 'navigate', url: 'https://example.com/elsewhere' },
+        })
+        expect(navigated.session.url).toBe('https://example.com/elsewhere')
+      },
+    )
+  })
+
   test('the live view streams frames for the session', async () => {
     const backend = new FakeBackend()
     await withServer(
