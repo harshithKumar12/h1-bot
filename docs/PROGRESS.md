@@ -403,6 +403,9 @@ Each session edits only its own row and its own notes block. Status: not started
   (274 before + 21 new). **Not verified:** a real microphone against a real transcription
   endpoint (this box has neither), so the first live run stays unverified; the probe,
   capture and error paths are covered with injectable fakes.
+- CI on the pushed branch (`08eb89a`): `Desktop checks` PASS. `QA release — macOS DMG`
+  fails in 1 s with "The configuration `macos-14-arm64-us-default` is not supported",
+  a runner-label problem in that workflow rather than anything in this change.
 - `packages/runtime-server` is S7-owned. D15 has to transcribe through the loopback server
   or the key would reach the renderer, so that edit is additive (one module, two routes,
   three config fields, one injection seam in `startLocalServer`) and inert unless
