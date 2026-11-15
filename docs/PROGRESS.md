@@ -20,7 +20,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
 | C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). OpenAPI line 375 is now double-quoted so strict YAML parses and the OpenAPI assertions run. `CHECKLIST.md` gains an appended `## Feature build (FB1–FB9)` section (FB1–FB11, all unticked, flags off). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
-| FB9 | Proactive monitoring: connector-driven nudge loop (read-only Gmail/Calendar over MCP) | 5 | fb9-connectors | in review | 2026-11-15 | New `packages/connectors`: poll/push connector loop behind the `connectors` flag; Gmail/Calendar read-only over `ConnectorPort`; scope + tool allow-lists, per-connector rate limits, dedupe, quiet hours, `MeetingPrepRule`/`AwaitingReplyRule`, nudge inbox, notifier port, approval tiers with a hard tier4 block. Follow-up on the same branch made it durable and wired: migration `0012_ports` (`connector_nudges`, `connector_dedupe`, `connector_cursors`), `ConnectorService.tick()` on a flag-gated interval in `runtime-server`, `POST /api/connectors/tick`, `GET /api/connectors/inbox`, delivery through contracts' `NotificationPort`. 98 + 3 tests green; root lint/typecheck/build PASS; root test FAIL only on the pre-existing `harness-acceptance` #10 5 s-budget flake (fails alone at base too). Real MCP calls unverified (no OAuth credential on this box). FB9 ticked with the flag still off by default |
+| FB9 | Proactive monitoring: connector-driven nudge loop (read-only Gmail/Calendar over MCP) | 5 | fb9-connectors | in review | 2026-11-15 | New `packages/connectors`: poll/push connector loop behind the `connectors` flag; Gmail/Calendar read-only over `ConnectorPort`; scope + tool allow-lists, per-connector rate limits, dedupe, quiet hours, `MeetingPrepRule`/`AwaitingReplyRule`, nudge inbox, notifier port, approval tiers with a hard tier4 block. Follow-up on the same branch made it durable and wired: migration `0012_ports` (number provisional until M1 lands — `docs/MIGRATIONS.md` rule 6) with `connector_nudges`, `connector_dedupe`, `connector_cursors`, `ConnectorService.tick()` on a flag-gated interval in `runtime-server`, `POST /api/connectors/tick`, `GET /api/connectors/inbox`, delivery through contracts' `NotificationPort`. 98 + 3 tests green; root lint/typecheck/build PASS; root test FAIL only on the pre-existing `harness-acceptance` #10 5 s-budget flake (fails alone at base too). Real MCP calls unverified (no OAuth credential on this box). FB9 ticked with the flag still off by default |
 
 ## Notes per session
 ### S0
@@ -2425,15 +2425,18 @@ delivered through the existing notifier. It also finishes the gates the first
 commit left out (root build) and settles whether `harness-acceptance` #10 is this
 branch's fault.
 
-### Migration `0012_ports` (P1 row claimed)
+### Migration `0012_ports` (P1 row claimed, number provisional)
 
-`docs/MIGRATIONS.md` assigns P1 the number `0012`. No open PR touches
-`packages/runtime/src/migrations.ts`, so there is no collision and nothing was
-renumbered. Because `0010` (R1) and `0011` (M1) are still reservations only,
-`0012` was appended after the shipped `0009_notifications`; the ledger row is now
-`claimed, landed` and records that `0010`/`0011` must be appended **after**
-`0012` when they land (a database keeps an exact applied prefix, so a row is
-never inserted before a shipped one).
+`docs/MIGRATIONS.md` assigns P1 the number `0012`. `packages/runtime/src/migrations.ts`
+on `main` still ends at `0009_notifications`, so `0012` is appended there today —
+but `0010_runbook_catalog` (R1) and `0011_memory` (M1) are unmerged, and the
+ledger now has rule 6: **migrations are appended in land order, array order must
+equal numeric order, and a number reserved by an unmerged branch is not held —
+whichever branch merges second renumbers.** So this row is provisional. `0011_memory`
+lives on `origin/s11-memory` and is **not** merged to `main`, so nothing was
+renumbered here: when M1 lands, this branch rebases, renames the migration to the
+next number after `0011_memory` (expected `0013`) and re-appends it after
+`0011_memory`, keeping array order numeric.
 
 `0012_ports` adds three tables, all created before the notifier is called:
 
@@ -2495,8 +2498,12 @@ the real notifier adapter and a toast sink.
    nudge, one delivery. The test asserts the toast, then reads the rows directly
    (`connector_dedupe` has one claim, `connector_cursors` holds `page-2`), then
    closes the server.
-2. Second server on the **same file** with the same input: the poll request
-   carries `cursor: 'page-2'` (no re-scan), the report is
+2. Second server on the **same file** with the same input: the test first proves
+   the restart is real — the database file has bytes on disk, the second
+   `DurableRuntime` handle is a different object from the closed first one (a new
+   SQLite connection to the same path), and the inbox already reads one row
+   through it **before** this server ticks. Then the poll request carries
+   `cursor: 'page-2'` (no re-scan), the report is
    `fetched 1 / nudges 0 / duplicates 1 / delivered 0`, the inbox still holds the
    one row with its original `notifiedAt`, and the toast count is still 1 (no
    re-delivery).
@@ -2542,6 +2549,12 @@ branch**. It fails alone at the base commit too, and its file was last touched b
 "passes three times alone on this branch", and that is recorded rather than
 glossed: the honest statement is "flaky at base and on the branch". No test was
 skipped, deleted, retried-till-green or made weaker.
+
+**Accepted reasoning (do not re-litigate):** failing alone at the base commit with
+this branch's changes stashed is stronger evidence than the "fails alone ⇒ not
+pre-existing" heuristic, because it isolates the test from this branch entirely.
+So #10 stays classified pre-existing and out of scope for FB9; the review accepted
+this evidence. Fixing the 5 s budget belongs to a separate change.
 
 ### Not verified
 

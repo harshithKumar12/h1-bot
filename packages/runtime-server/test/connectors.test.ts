@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { NotificationMessage } from '@h1bot/contracts'
@@ -141,6 +141,15 @@ describe('the wired connector loop (FB9)', () => {
     // ---- second process: same database file, same input ---------------------
     const second = new PagedCalendarConnector()
     const secondServer = await boot(fixture, second)
+
+    // A real restart, not a shared store: the file is on disk, the first
+    // server's runtime (and its SQLite connection) is closed above, and this is
+    // a second, distinct runtime handle opening the *same* path - so the inbox
+    // row is readable here before this server has ticked even once.
+    expect(statSync(fixture.dbPath).size).toBeGreaterThan(0)
+    expect(secondServer.runtime).not.toBe(firstServer.runtime)
+    const beforeTick = await secondServer.json<ConnectorInboxView>('GET', '/api/connectors/inbox')
+    expect(beforeTick.nudges).toHaveLength(1)
 
     const tick2 = await secondServer.json<ConnectorTickResult>('POST', '/api/connectors/tick')
     // The stored cursor was used: the poll did not start from page 1 again.
