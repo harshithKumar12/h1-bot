@@ -313,3 +313,23 @@ from this backlog to make room for it.
   the reserved migrations when the work lands. Nothing above is a claim that
   those features run today.
 
+## Add `memory_entries` to `SQLITE_TABLES`
+
+- **Requested by:** S11 (per-bot memory, M1/FB8)
+- **Date:** 2026-11-15
+- **Contract:** `SQLITE_TABLES` in `packages/contracts/src/db/table-names.ts`
+- **Change:** add `memory_entries` (and, if the list is meant to cover every
+  object the verifier sees, note that the external-content FTS5 index
+  `memory_entries_fts` and its three sync triggers are SQLite-managed objects).
+- **Why:** `MemoryService` stores scoped summaries, facts and learned workflows in
+  a real table so they survive a restart. `DurableRuntime.verify()` only requires
+  the names in `SQLITE_TABLES`, so the table works today, but the contract list
+  should mention the durable table the same way it lists the automation tables.
+- **Current workaround:** `packages/runtime/src/migrations.ts`
+  (`0011_memory`, appended after `0009_notifications`, never editing a shipped
+  migration) creates `memory_entries` plus `memory_entries_fts` and the
+  `memory_entries_ai`/`_ad`/`_au` triggers. Full-text search is real FTS5, not a
+  `LIKE` fallback.
+- **Breaking?** No. Additive table name; only the S4 schema prefix is affected.
+- **Status:** open — filed with the `0011_memory` migration in place.
+

@@ -48,6 +48,31 @@ export { SqliteProgressStore, type ProgressWriteResult } from './audit/sqlite-pr
 export { DurableBudgetStore } from './budgets/durable-budget.js'
 export { TodoGraph, type TodoGraphItem, type TodoGraphValidation } from './scheduler/todo-graph.js'
 export { TakeOverController, SqliteTakeOverStore, type TakeOverLeaseRecord } from './scheduler/take-over.js'
+export {
+  MemoryService,
+  MemoryError,
+  MEMORY_KINDS,
+  MEMORY_STATUSES,
+  DEFAULT_MEMORY_BUDGET_BYTES,
+  DEFAULT_MEMORY_ENTRY_BYTES,
+  DEFAULT_MEMORY_CONTEXT_BYTES,
+  toFtsQuery,
+} from './memory/service.js'
+export type {
+  LearnedWorkflowTemplate,
+  MemoryDatabase,
+  MemoryErrorCode,
+  MemoryExport,
+  MemoryKind,
+  MemorySearchOptions,
+  MemoryServiceOptions,
+  MemoryStatus,
+  MemoryUpdate,
+  MemoryUsage,
+  MemoryWriteInput,
+  StoredMemoryEntry,
+  SuccessfulRunSummary,
+} from './memory/service.js'
 export type {
   ApprovalRecord,
   Bot,

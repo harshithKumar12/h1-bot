@@ -29,7 +29,7 @@ Rules:
 - Desktop: `0001_initial`, `0002_task_progress_index`,
   `0003_automation_tables`, `0004_automation_templates`,
   `0005_durable_approvals`, `0006_budgets`, `0007_audit_and_progress`,
-  `0008_triggers_and_delegation`, `0009_notifications`.
+  `0008_triggers_and_delegation`, `0009_notifications`, `0011_memory`.
 
 ## Reservations
 
@@ -51,12 +51,18 @@ including its threat model, is `apps/api/docs/APPROVAL-RELAY.md`.
 | Tag | Number | Name | Feature | Feature flag | Owner | State |
 |---|---|---|---|---|---|---|
 | **R1** | `0010` | `0010_runbook_catalog` | Runbook catalog: reusable, versioned runbooks and their ordered steps (`RunbookCatalogPort`) | `runbook-catalog` | S4 (contract: C0) | reserved |
-| **M1** | `0011` | `0011_memory` | Scoped persistent memory (`MemoryPort`), superseding the generic `automation_memory` shape where needed | `memory` | S4 (contract: C0) | reserved |
+| **M1** | `0011` | `0011_memory` | Scoped persistent memory (`MemoryPort`), superseding the generic `automation_memory` shape where needed | `memory` | S4 (contract: C0) | landed (S11) |
 | **P1** | `0012` | `0012_ports` | Port bookkeeping for connectors and driver sessions (`ConnectorPort`, `BrowserDriverPort`, `ComputerDriverPort`); transcription keeps no audio and needs no table | `connectors`, `browser-driver`, `computer-driver` | S4 (contract: C0) | reserved |
 
 The port contracts are in `packages/contracts/src/ports/{runbook,connectors,memory,browser-driver,computer-driver,transcription}.ts`
 with in-memory doubles in `src/mocks/`. `TranscriptionPort` is intentionally
 stateless: audio is passed in memory and never stored.
+
+**Ordering note.** M1 (`0011_memory`) landed before R1 (`0010_runbook_catalog`),
+so the applied array records it directly after `0009_notifications`. The runner
+checks the recorded history as an exact prefix, so a later branch cannot append
+`0010` after `0011`: R1 must take the next free number, update this table to
+reflect the renumbering, and only then land its SQL.
 
 ## Claiming a number
 

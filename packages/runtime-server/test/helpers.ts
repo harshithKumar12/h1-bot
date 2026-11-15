@@ -137,6 +137,8 @@ export interface TestServerOptions {
    * exercise the "no model yet" path.
    */
   readonly configureModel?: boolean
+  /** Open the injected runtime with the `memory` feature flag on (M1/FB8). */
+  readonly memory?: boolean
 }
 
 /** The endpoint and model name a configured test install uses. */
@@ -211,6 +213,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     snapshotDir: config.snapshotDir,
     ownerId: 'test-owner',
     ...(options.now === undefined ? {} : { now: () => now }),
+    ...(options.memory === true ? { features: { memory: true } } : {}),
   })
 
   const handle = await startLocalServer({

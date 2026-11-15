@@ -421,4 +421,56 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       CREATE INDEX IF NOT EXISTS sandbox_snapshots_sandbox_idx ON sandbox_snapshots(sandbox_id);
     `,
   },
+  {
+    // M1 (FB8): per-bot scoped memory. The table is additive and inert until the
+    // `memory` flag is on and a bot opts in, so an install that never uses it
+    // keeps its previous behaviour. `memory_entries_fts` is an external-content
+    // FTS5 index kept in sync by the three triggers below.
+    name: '0011_memory',
+    sql: `
+      CREATE TABLE IF NOT EXISTS memory_entries (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        scope_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value TEXT NOT NULL,
+        tags TEXT NOT NULL DEFAULT '[]',
+        status TEXT,
+        bytes INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        expires_at INTEGER,
+        UNIQUE(scope, scope_id, key)
+      );
+      CREATE INDEX IF NOT EXISTS memory_entries_scope_idx
+        ON memory_entries(scope, scope_id, updated_at);
+      CREATE INDEX IF NOT EXISTS memory_entries_kind_idx
+        ON memory_entries(scope, scope_id, kind);
+      CREATE INDEX IF NOT EXISTS memory_entries_expiry_idx ON memory_entries(expires_at);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5(
+        key,
+        value,
+        tags,
+        content='memory_entries',
+        content_rowid='rowid'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN
+        INSERT INTO memory_entries_fts(rowid, key, value, tags)
+        VALUES (new.rowid, new.key, new.value, new.tags);
+      END;
+      CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN
+        INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, value, tags)
+        VALUES ('delete', old.rowid, old.key, old.value, old.tags);
+      END;
+      CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE ON memory_entries BEGIN
+        INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, value, tags)
+        VALUES ('delete', old.rowid, old.key, old.value, old.tags);
+        INSERT INTO memory_entries_fts(rowid, key, value, tags)
+        VALUES (new.rowid, new.key, new.value, new.tags);
+      END;
+    `,
+  },
 ])

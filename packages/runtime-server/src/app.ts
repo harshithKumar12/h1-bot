@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import type { HarnessPort, PermissionPort, PolicyPort, SecretsPort } from '@h1bot/contracts'
+import type { FeatureFlagName, HarnessPort, PermissionPort, PolicyPort, SecretsPort } from '@h1bot/contracts'
 import { DurableRuntime, type RecoveryReport } from '@h1bot/runtime'
 import { SqliteTriggerDedupeStore } from '@h1bot/automation'
 import {
@@ -88,6 +88,11 @@ export interface StartLocalServerOptions {
   readonly fetchImpl?: typeof fetch
   readonly writeDescriptor?: boolean
   readonly lockTtlMs?: number
+  /**
+   * Explicit feature-flag overrides for a runtime this call opens. The server
+   * ships `memory` on; each bot still stays inert until the user opts it in.
+   */
+  readonly features?: Partial<Record<FeatureFlagName, boolean>>
 }
 
 export interface LocalServerHandle {
@@ -266,6 +271,8 @@ export async function startLocalServer(
         heartbeatIntervalMs: config.heartbeatIntervalMs,
         maxConcurrency: config.maxConcurrency,
         ...(options.now === undefined ? {} : { now: options.now }),
+        // M1/FB8: the user surface exists, but every bot defaults to off.
+        features: options.features ?? { memory: true },
       })
       ownsRuntime = true
     }
