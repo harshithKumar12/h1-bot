@@ -18,6 +18,9 @@ tags:
   - name: logout
   - name: billing
   - name: downloads
+  - name: feedback
+  - name: waitlist
+  - name: approval-links
 paths:
   /account/signup:
     post:
@@ -260,6 +263,202 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Downloads'
+  /feedback:
+    post:
+      tags: [feedback]
+      summary: Send product feedback
+      description: >
+        Public and unauthenticated. Feedback is stored for triage only; it never
+        starts a task, never reaches a bot and never carries a model key.
+        Rate-limited per client IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+      responses:
+        '201':
+          description: Feedback stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /waitlist:
+    post:
+      tags: [waitlist]
+      summary: Join the waitlist
+      description: >
+        Public and unauthenticated. Joining twice with the same address is a
+        conflict, not a second row. Rate-limited per client IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaitlistRequest'
+      responses:
+        '201':
+          description: Added to the waitlist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /approval-links:
+    post:
+      tags: [approval-links]
+      summary: Create a phone approval link for a pending approval
+      description: >
+        Desktop only. The relay stores the redacted notification summary and a
+        capability minted by this install, then routes a signed decision back.
+        It is a pipe, not an approval authority: it cannot approve on its own.
+        Idempotent on `(installId, requestId)`; an existing live link is
+        returned with 200 instead of creating a second one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalLinkCreate'
+      responses:
+        '200':
+          description: An existing live link for this request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalLink'
+        '201':
+          description: Link created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /approval-links/{linkId}:
+    parameters:
+      - name: linkId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: token
+        in: query
+        required: true
+        description: Link secret from the notification URL.
+        schema:
+          type: string
+    get:
+      tags: [approval-links]
+      summary: Redacted approval summary for the phone
+      description: >
+        Unauthenticated apart from the link token. Returns only the summary the
+        notification already revealed: no capability, no raw arguments and no
+        secret. A wrong token is indistinguishable from a missing link.
+      security: []
+      responses:
+        '200':
+          description: "Approval summary, including `status: expired` after the deadline"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalLinkSummary'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /approval-links/{linkId}/decisions:
+    parameters:
+      - name: linkId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: token
+        in: query
+        required: true
+        description: Link secret from the notification URL.
+        schema:
+          type: string
+    post:
+      tags: [approval-links]
+      summary: Record a signed phone decision
+      description: >
+        The paired device signs the envelope; the relay checks shape, scope and
+        expiry and queues it for the install. Only the desktop can verify the
+        signature and its own capability, and the desktop still records the
+        durable decision locally. One decision per link: a second one, a
+        replayed nonce or an expired link fails closed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionEnvelope'
+      responses:
+        '201':
+          description: Decision queued for the desktop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalLinkDecision'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+  /approval-decisions:
+    get:
+      tags: [approval-links]
+      summary: Desktop long-poll for queued decisions
+      description: >
+        Authenticated desktop/install. Holds the request open up to `waitMs`
+        while it wants push, then returns every decision queued for this install
+        and marks them delivered. A decision that arrives while the desktop is
+        closed is delivered on the next connection.
+      parameters:
+        - name: installId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: waitMs
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 60000
+            default: 25000
+      responses:
+        '200':
+          description: Queued decisions, oldest first (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApprovalLinkDecision'
+        '204':
+          description: No decision arrived before `waitMs` elapsed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     bearerAuth:
@@ -275,6 +474,12 @@ components:
             $ref: '#/components/schemas/ApiError'
     NotFound:
       description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Gone:
+      description: Expired or no longer available; nothing was approved
       content:
         application/json:
           schema:
@@ -493,6 +698,199 @@ components:
           type: string
         sha256:
           type: string
+    FeedbackRequest:
+      type: object
+      required: [kind, message]
+      properties:
+        kind:
+          type: string
+          enum: [bug, idea, other]
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        email:
+          type: string
+          format: email
+          description: Optional reply address; never required to send feedback.
+        page:
+          type: string
+          description: Screen or URL the feedback came from.
+        appVersion:
+          type: string
+        platform:
+          type: string
+          enum: [windows, macos, linux]
+    FeedbackReceipt:
+      type: object
+      required: [id, receivedAt]
+      properties:
+        id:
+          type: string
+        receivedAt:
+          type: integer
+          format: int64
+    WaitlistRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+        source:
+          type: string
+          description: Where the signup came from, e.g. `pricing` or `download`.
+        platform:
+          type: string
+          enum: [windows, macos, linux]
+    WaitlistEntry:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        createdAt:
+          type: integer
+          format: int64
+        position:
+          type: integer
+          minimum: 1
+    ApprovalLinkStatus:
+      type: string
+      enum: [pending, approved, rejected, expired]
+    ApprovalLinkCreate:
+      type: object
+      required: [installId, requestId, capability, title, body, expiresAt]
+      properties:
+        installId:
+          type: string
+        requestId:
+          type: string
+          description: Local durable approval request id.
+        capability:
+          type: string
+          description: >
+            HMAC the install minted for this request. Stored by the relay and
+            echoed back on the decision for the desktop to verify; never shown
+            to the phone.
+        title:
+          type: string
+        body:
+          type: string
+        tool:
+          type: string
+        keyArgs:
+          type: object
+          additionalProperties:
+            type: string
+          description: Redacted argument highlights only.
+        riskSummary:
+          type: string
+        expiresAt:
+          type: integer
+          format: int64
+    ApprovalLink:
+      type: object
+      required: [id, requestId, installId, url, token, status, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+        requestId:
+          type: string
+        installId:
+          type: string
+        url:
+          type: string
+          format: uri
+        token:
+          type: string
+          description: Link secret; returned only to the creator.
+        status:
+          $ref: '#/components/schemas/ApprovalLinkStatus'
+        createdAt:
+          type: integer
+          format: int64
+        expiresAt:
+          type: integer
+          format: int64
+    ApprovalLinkSummary:
+      type: object
+      required: [id, requestId, title, body, status, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+        requestId:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        tool:
+          type: string
+        keyArgs:
+          type: object
+          additionalProperties:
+            type: string
+        riskSummary:
+          type: string
+        status:
+          $ref: '#/components/schemas/ApprovalLinkStatus'
+        createdAt:
+          type: integer
+          format: int64
+        expiresAt:
+          type: integer
+          format: int64
+        decidedAt:
+          type: integer
+          format: int64
+    ApprovalDecisionEnvelope:
+      type: object
+      required:
+        [requestId, installId, deviceId, action, decidedAt, nonce, expiresAt, signature]
+      properties:
+        requestId:
+          type: string
+        installId:
+          type: string
+        deviceId:
+          type: string
+        action:
+          type: string
+          enum: [approve, reject]
+        decidedAt:
+          type: integer
+          format: int64
+        nonce:
+          type: string
+          description: Unique per decision; a repeat is rejected.
+        expiresAt:
+          type: integer
+          format: int64
+        signature:
+          type: string
+          description: Device signature over the envelope; verified by the desktop.
+    ApprovalLinkDecision:
+      type: object
+      required: [linkId, requestId, installId, outcome, deviceId, decidedAt]
+      properties:
+        linkId:
+          type: string
+        requestId:
+          type: string
+        installId:
+          type: string
+        outcome:
+          type: string
+          enum: [approved, rejected]
+        deviceId:
+          type: string
+        decidedAt:
+          type: integer
+          format: int64
     ApiError:
       type: object
       required: [code, message]

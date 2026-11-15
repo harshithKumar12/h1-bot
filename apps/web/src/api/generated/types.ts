@@ -97,6 +97,92 @@ export interface DownloadLink {
   sha256?: string
 }
 
+export interface FeedbackRequest {
+  kind: "bug" | "idea" | "other"
+  message: string
+  email?: string
+  page?: string
+  appVersion?: string
+  platform?: "windows" | "macos" | "linux"
+}
+
+export interface FeedbackReceipt {
+  id: string
+  receivedAt: number
+}
+
+export interface WaitlistRequest {
+  email: string
+  source?: string
+  platform?: "windows" | "macos" | "linux"
+}
+
+export interface WaitlistEntry {
+  id: string
+  email: string
+  createdAt: number
+  position?: number
+}
+
+export type ApprovalLinkStatus = "pending" | "approved" | "rejected" | "expired"
+
+export interface ApprovalLinkCreate {
+  installId: string
+  requestId: string
+  capability: string
+  title: string
+  body: string
+  tool?: string
+  keyArgs?: Record<string, unknown>
+  riskSummary?: string
+  expiresAt: number
+}
+
+export interface ApprovalLink {
+  id: string
+  requestId: string
+  installId: string
+  url: string
+  token: string
+  status: ApprovalLinkStatus
+  createdAt: number
+  expiresAt: number
+}
+
+export interface ApprovalLinkSummary {
+  id: string
+  requestId: string
+  title: string
+  body: string
+  tool?: string
+  keyArgs?: Record<string, unknown>
+  riskSummary?: string
+  status: ApprovalLinkStatus
+  createdAt: number
+  expiresAt: number
+  decidedAt?: number
+}
+
+export interface ApprovalDecisionEnvelope {
+  requestId: string
+  installId: string
+  deviceId: string
+  action: "approve" | "reject"
+  decidedAt: number
+  nonce: string
+  expiresAt: number
+  signature: string
+}
+
+export interface ApprovalLinkDecision {
+  linkId: string
+  requestId: string
+  installId: string
+  outcome: "approved" | "rejected"
+  deviceId: string
+  decidedAt: number
+}
+
 export interface ApiError {
   code: string
   message: string

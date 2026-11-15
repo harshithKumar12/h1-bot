@@ -293,3 +293,23 @@ from this backlog to make room for it.
 - **Breaking?** No. Additive table name; only the S4 schema prefix is affected.
 - **Status:** open — filed by L2 with the `0004` migration in place.
 
+## Not a request: the C0 contract surface landed on `c0-contracts`
+
+- **Landed by:** C0 (contracts and docs only), based on `main` at `7b030a5`.
+- **OpenAPI:** `POST /feedback`, `POST /waitlist`, `POST /approval-links`,
+  `GET /approval-links/{linkId}`, `POST /approval-links/{linkId}/decisions`
+  and the desktop long-poll `GET /approval-decisions`.
+- **Ports with in-memory doubles:** `RunbookCatalogPort`, `ConnectorPort`,
+  `MemoryPort`, `BrowserDriverPort`, `ComputerDriverPort`, `TranscriptionPort`,
+  plus `ApprovalLinkRelayPort`.
+- **Flags:** `feedback`, `waitlist`, `approval-link-relay`, `runbook-catalog`,
+  `connectors`, `memory`, `browser-driver`, `computer-driver`, `transcription` —
+  all default off in `DEFAULT_FEATURE_FLAGS`.
+- **Migrations:** numbers only, reserved in `docs/MIGRATIONS.md` — api `004`
+  (F1) and `005` (A1); runtime `0010` (R1), `0011` (M1), `0012` (P1). No SQL
+  file was added.
+- **Still needed from the owning sessions:** implement the routes in `apps/api`
+  behind their flags, wire the ports into the runtime/automation paths, and add
+  the reserved migrations when the work lands. Nothing above is a claim that
+  those features run today.
+
