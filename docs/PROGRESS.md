@@ -19,6 +19,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
+| S11 | Feedback page, waitlist form and API | 5 | s11-feedback | **PASS** | 2026-11-15 | `POST /feedback`, `POST /waitlist`, `POST /waitlist/remove` and admin-only CSV export, behind `H1BOT_FEEDBACK_ENABLED` / `VITE_FEEDBACK` (both default off); 21 API + 18 web tests for validation, dedupe, honeypot, rate limits, removal and export auth; lint, typecheck, test and build green in both packages; W9 ticked; PR open, not merged |
 
 ## Notes per session
 ### S0
@@ -2095,3 +2096,48 @@ keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`,
 tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and no acceptance run was started in this round; S10 owns run 6.
+
+### S11
+- **PASS.** The feedback page, the waitlist form (landing section and `/waitlist` page),
+  the two public POST endpoints, the removal request and the admin CSV export are in.
+  Everything sits behind one switch on each side: `H1BOT_FEEDBACK_ENABLED` (API, default
+  false) and `VITE_FEEDBACK` (web, default false). With the flag off the API returns 404
+  for the new paths, the nav and landing page are unchanged, and `/feedback` and
+  `/waitlist` render the not-found page — no existing behaviour moves.
+- **API** (`apps/api`): `POST /feedback` (category `bug|idea|praise|other`, message,
+  optional email and `appVersion`), `POST /waitlist` (email, optional note),
+  `POST /waitlist/remove`, `GET /admin/feedback.csv` and `GET /admin/waitlist.csv`.
+  Storage is a separate `FeedbackStore` port (`MemoryFeedbackStore` in tests,
+  `PostgresFeedbackStore` in `bin/serve.ts`) so the account tables are untouched.
+  Input is trimmed, control characters are stripped, lengths capped (message 4000,
+  note 1000, email 254, app version 64) and the email is normalised to lower case;
+  dedupe is a unique index, not a client convention. A filled `website` honeypot gets
+  the normal success answer and writes nothing. Per-IP limits are 5 requests / 10 min
+  for the three public forms and 1 / min ×30 for the export, returning `429` with
+  `Retry-After`. Removal always answers `{ status: "ok" }` so the endpoint cannot be
+  used to test membership.
+- **CSV export** is closed unless `H1BOT_FEEDBACK_ADMIN_TOKEN` is set (production
+  refuses to boot when the flag is on without it). The bearer token is compared as
+  SHA-256 digests with `timingSafeEqual`; cells are RFC 4180 quoted, prefixed with `'`
+  when they start with a spreadsheet formula character, and the file carries a UTF-8
+  BOM for Excel.
+- **Schema**: forward-only `004_feedback_waitlist.sql` (`feedback`, unique-email
+  `waitlist`), reserved in the new `docs/MIGRATIONS.md` before the PR. Two tables and
+  three operations are filed in `docs/CONTRACT-REQUESTS.md`; `packages/contracts` was
+  not edited.
+- **Web** (`apps/web`): `FeedbackPage`, `WaitlistPage`, `WaitlistSection` on the
+  landing page, a `Feedback` nav item (nav only, not the footer), a `VITE_FEEDBACK`
+  gate on the routes/nav/section, and `submitFeedback` / `joinWaitlist` /
+  `removeFromWaitlist` in the one API client (HTTP + mock). All user text is rendered
+  as React text nodes; no HTML is built and no analytics or storage call was added.
+- **Tests**: 21 new API tests (`test/feedback.test.ts`) cover the flag being off,
+  validation, dedupe, honeypot, per-IP limits and window rollover, removal neutrality,
+  escaping/CSV shape and export auth (missing token, wrong token, no token configured);
+  18 new web tests cover the flag-off nav/routes, mock and HTTP clients, both pages and
+  the removal flow. No existing test was changed or weakened.
+- **Gates** on `s11-feedback`: `apps/api` lint, typecheck, build and `bun test`
+  (142 pass, 1 opt-in skip); `apps/web` lint, typecheck, build and `bun run test`
+  (116 pass). Generated web files were reverted after the build, so the tree contains
+  only hand-written changes. PR open, not merged.
+
+

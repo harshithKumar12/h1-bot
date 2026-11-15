@@ -46,6 +46,13 @@ export interface DownloadsConfig {
   readonly macos: DownloadArtifactConfig
 }
 
+export interface FeedbackConfig {
+  /** Feature flag for `/feedback`, `/waitlist` and the admin CSV export. */
+  readonly enabled: boolean
+  /** Bearer token for the CSV export. Environment only; never logged. */
+  readonly adminToken: string | null
+}
+
 export interface ApiConfig {
   readonly tokenSecret: string
   /** HMAC key for pairing-code hashes; codes are never stored in plaintext. */
@@ -62,6 +69,7 @@ export interface ApiConfig {
   readonly trustedProxyHops: number
   readonly payment: PaymentConfig
   readonly downloads: DownloadsConfig
+  readonly feedback: FeedbackConfig
 }
 
 /** Development-only defaults. `loadConfig` refuses them when NODE_ENV=production. */
@@ -73,6 +81,14 @@ const DEV_WEBHOOK_SECRET = 'dev-only-webhook-secret-change-me'
 function readString(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim()
   return trimmed === undefined || trimmed === '' ? fallback : trimmed
+}
+
+function readBool(value: string | undefined, fallback: boolean): boolean {
+  const trimmed = value?.trim().toLowerCase()
+  if (trimmed === undefined || trimmed === '') return fallback
+  if (trimmed === 'true' || trimmed === '1' || trimmed === 'yes' || trimmed === 'on') return true
+  if (trimmed === 'false' || trimmed === '0' || trimmed === 'no' || trimmed === 'off') return false
+  return fallback
 }
 
 function readPositiveInt(value: string | undefined, fallback: number): number {
@@ -110,11 +126,18 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const pairingSecret = readString(env.H1BOT_PAIRING_SECRET, production ? '' : DEV_PAIRING_SECRET)
   const webhookSecret = readString(env.H1BOT_WEBHOOK_SECRET, production ? '' : DEV_WEBHOOK_SECRET)
   const downloadSecret = readString(env.H1BOT_DOWNLOAD_SECRET, production ? '' : DEV_DOWNLOAD_SECRET)
+  const feedbackEnabled = readBool(env.H1BOT_FEEDBACK_ENABLED, false)
+  const feedbackAdminToken = readString(env.H1BOT_FEEDBACK_ADMIN_TOKEN, '') || null
 
   if (tokenSecret === '') throw new Error('H1BOT_TOKEN_SECRET is required in production')
   if (pairingSecret === '') throw new Error('H1BOT_PAIRING_SECRET is required in production')
   if (webhookSecret === '') throw new Error('H1BOT_WEBHOOK_SECRET is required in production')
   if (downloadSecret === '') throw new Error('H1BOT_DOWNLOAD_SECRET is required in production')
+  if (production && feedbackEnabled && feedbackAdminToken === null) {
+    throw new Error(
+      'H1BOT_FEEDBACK_ADMIN_TOKEN is required when H1BOT_FEEDBACK_ENABLED is true in production',
+    )
+  }
 
   const version = readString(env.H1BOT_DOWNLOAD_VERSION, '0.0.0')
 
@@ -156,6 +179,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         file: readString(env.H1BOT_DOWNLOAD_MACOS_FILE, `h1bot-${version}-macos-arm64.dmg`),
         sha256: readSha256(env.H1BOT_DOWNLOAD_MACOS_SHA256),
       },
+    },
+    feedback: {
+      enabled: feedbackEnabled,
+      adminToken: feedbackAdminToken,
     },
   }
 }

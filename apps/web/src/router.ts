@@ -18,6 +18,8 @@ export type RouteName =
   | 'billing'
   | 'change-plan'
   | 'device'
+  | 'feedback'
+  | 'waitlist'
   | 'not-found'
 
 export interface Route {
@@ -49,6 +51,8 @@ export const ROUTES: readonly RouteDefinition[] = [
   { name: 'billing', path: '/billing', title: 'Billing — H1Bot' },
   { name: 'change-plan', path: '/billing/change-plan', title: 'Change plan — H1Bot' },
   { name: 'device', path: '/device', title: 'Authorize this computer — H1Bot' },
+  { name: 'feedback', path: '/feedback', title: 'Feedback — H1Bot' },
+  { name: 'waitlist', path: '/waitlist', title: 'Waitlist — H1Bot' },
 ]
 
 const NOT_FOUND: Route = {

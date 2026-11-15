@@ -293,3 +293,28 @@ from this backlog to make room for it.
 - **Breaking?** No. Additive table name; only the S4 schema prefix is affected.
 - **Status:** open — filed by L2 with the `0004` migration in place.
 
+---
+
+## Feedback and waitlist operations, tables and `429` responses
+
+- **Requested by:** S11
+- **Date:** 2026-11-15
+- **Contract:** OpenAPI `POST /feedback`, `POST /waitlist`, `POST /waitlist/remove`,
+  `GET /admin/feedback.csv`, `GET /admin/waitlist.csv`; `POSTGRES_TABLES`
+- **Change:** document the five operations (request/response schemas, `429
+  rate_limited` with `Retry-After` on each, bearer admin token on the two CSV reads)
+  and add `feedback` and `waitlist` to `POSTGRES_TABLES`.
+- **Why:** the public site needs a feedback form and a launch waitlist that do not
+  require an account, plus a way for an address to leave the list. The four existing
+  operations are all account- or billing-scoped, so none of them can carry this.
+- **Current workaround:** implemented additively in `apps/api` behind
+  `H1BOT_FEEDBACK_ENABLED` with the exact paths above and the contract table names
+  `feedback` / `waitlist` (migration `004_feedback_waitlist.sql`, reserved in
+  `docs/MIGRATIONS.md`). The web client calls them through a small `postPublic`
+  helper in `apps/web/src/api/client.ts` instead of the generated operations table.
+  Both sides default the flag to off, so nothing changes until S0 lands the schema.
+- **Breaking?** No. Two additive tables and five additive operations; no existing
+  operation, schema or table is renamed or removed.
+- **Status:** open — filed by S11 with the code and migration in place.
+
+

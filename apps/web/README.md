@@ -18,3 +18,9 @@ bun run --filter @h1bot/web build
 bun run --filter @h1bot/web typecheck
 bun run --filter @h1bot/web test
 ```
+
+## Feature flags
+
+- `VITE_FEEDBACK=true` turns on the S11 feedback page, the waitlist section and
+  the `/waitlist` page. It is off unless set, so a build without it keeps the
+  previous nav, landing page and routes.

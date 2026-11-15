@@ -1,0 +1,49 @@
+/* Small additions used by the S11 feedback and waitlist forms. The inputs and
+   labels themselves use the existing `.field` and `.form` styles. */
+
+.form__textarea {
+  height: auto;
+  min-height: 120px;
+  padding: 12px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.form__select {
+  appearance: none;
+  padding-right: 36px;
+}
+
+/* Honeypot: off-screen rather than `display: none`, because some bots skip
+   hidden fields but still fill positioned ones. */
+.honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.waitlist-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+  gap: clamp(20px, 4vw, 48px);
+  align-items: start;
+  margin-top: clamp(24px, 4vw, 40px);
+}
+
+.waitlist-band__copy .panel__text {
+  max-width: 48ch;
+}
+
+.waitlist-band__copy a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .waitlist-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

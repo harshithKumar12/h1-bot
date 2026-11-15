@@ -16,12 +16,16 @@ import { createCheckoutSession, createPortalSession } from './services/checkout.
 import { listDevices, pairDevice, revokeDevice } from './services/device.js'
 import { readEntitlement } from './services/entitlement.js'
 import { createPairingCode } from './services/pairing.js'
+import { mountFeedbackRoutes } from './feedback/routes.js'
+import { MemoryFeedbackStore, type FeedbackStore } from './feedback/store.js'
 
 /** Dependencies are injected so tests run without a socket or a database. */
 export interface ApiDeps {
   readonly store: ApiStore
   readonly payment: PaymentProviderPort
   readonly config: ApiConfig
+  /** Feedback/waitlist storage; defaults to an in-memory store for tests. */
+  readonly feedbackStore?: FeedbackStore
   readonly now?: () => number
   readonly newId?: () => string
   /**
@@ -58,6 +62,7 @@ export function createApi(deps: ApiDeps): Api {
   const deviceDeps = { store: deps.store, config: deps.config, now, newId, limiter, tokens }
   const billingDeps = { store: deps.store, payment: deps.payment, now, newId }
   const checkoutDeps = { store: deps.store, payment: deps.payment }
+  const feedbackStore = deps.feedbackStore ?? new MemoryFeedbackStore()
 
   const reportError =
     deps.onError ??
@@ -133,6 +138,16 @@ export function createApi(deps: ApiDeps): Api {
     .add('GET', '/downloads', async () => {
       return json(200, buildDownloadLinks(deps.config.downloads, now()))
     })
+
+  mountFeedbackRoutes(router, {
+    enabled: deps.config.feedback.enabled,
+    store: feedbackStore,
+    adminToken: deps.config.feedback.adminToken,
+    now,
+    newId,
+    limiter,
+    clientIp: (request) => clientIp(request, peerAddress(request)),
+  })
 
   return {
     async handle(request: Request): Promise<Response> {

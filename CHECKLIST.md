@@ -22,6 +22,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] W6 Pricing page: Free 2 bots, Monthly 299 for 10, Yearly 2599 for 50 [S1]
 - [x] W7 Device authorization page for the app pairing flow [S1]
 - [x] W8 No task execution anywhere on the public site [S1]
+- [x] W9 Feedback and waitlist forms, admin CSV export, privacy removal flow [S11]
 
 ## Account, licensing, billing (server)
 - [x] A1 Account endpoints (sign-up, login) [S2]

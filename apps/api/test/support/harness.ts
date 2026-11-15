@@ -3,6 +3,7 @@ import { MemoryStore } from '../../src/adapters/memory-store.js'
 import { FakePaymentProvider } from '../../src/adapters/payment/fake-provider.js'
 import { createApi, type Api } from '../../src/app.js'
 import { loadConfig, type ApiConfig } from '../../src/config.js'
+import { MemoryFeedbackStore, type FeedbackStore } from '../../src/feedback/store.js'
 import type { PaymentProviderPort } from '../../src/ports/payment-provider.js'
 import type { AuthSessionResponse } from '../../src/services/auth.js'
 
@@ -18,6 +19,7 @@ export interface Harness {
   readonly store: MemoryStore
   readonly payment: PaymentProviderPort
   readonly config: ApiConfig
+  readonly feedbackStore: FeedbackStore
   readonly clock: TestClock
   /** Unexpected errors reported by the API (normally 500s). */
   readonly errors: unknown[]
@@ -45,6 +47,8 @@ export function createHarness(
     peerAddress?: string | null | (() => string | null)
     /** Replacement store (a `MemoryStore` subclass) for inspection in tests. */
     store?: MemoryStore
+    /** Replacement feedback store, for inspection in tests. */
+    feedbackStore?: FeedbackStore
   } = {},
 ): Harness {
   let current = TEST_START
@@ -75,6 +79,7 @@ export function createHarness(
   }
 
   const store = overrides.store ?? new MemoryStore()
+  const feedbackStore = overrides.feedbackStore ?? new MemoryFeedbackStore()
   const payment =
     overrides.payment ??
     new FakePaymentProvider({
@@ -96,6 +101,7 @@ export function createHarness(
     store,
     payment,
     config,
+    feedbackStore,
     now: clock.now,
     peerAddress: resolvePeer,
     ...(overrides.clientIp === undefined ? {} : { clientIp: resolveIp }),
@@ -108,7 +114,7 @@ export function createHarness(
     },
   })
 
-  return { api, store, payment, config, clock, errors }
+  return { api, store, payment, config, feedbackStore, clock, errors }
 }
 
 export interface CallOptions {
