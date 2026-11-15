@@ -168,10 +168,9 @@ The web app ships no browser binary and downloads none.
 
 | Suite | Result |
 |---|---|
-| `packages/automation` (`bun test`) | 457 pass / 1 skip / 0 fail (skip = opt-in real browser) |
-| `packages/runtime-server` (`bun test`) | included above |
-| `apps/desktop` (`vitest run`) | see `docs/PROGRESS.md` for the run on this branch |
-| Real Chromium e2e (`H1BOT_BROWSER_E2E=1`) | **1 pass / 0 fail**, 12 assertions, 12.7 s |
+| `packages/automation` + `packages/runtime-server` (`bun test …`, run together) | 457 pass / 1 skip / 0 fail (skip = opt-in real browser) |
+| `apps/desktop` (`vitest run`) | 278/278 tests, 35 files |
+| Real Chromium e2e (`H1BOT_BROWSER_E2E=1`) | **1 pass / 0 fail**, 12 assertions, 4.5 s |
 
 The e2e serves a local fixture on `127.0.0.1`, drives it in a throwaway profile,
 and checks snapshot, typing, clicking, a PNG screenshot, a take-over refusal and a
