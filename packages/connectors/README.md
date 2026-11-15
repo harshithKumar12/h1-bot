@@ -5,10 +5,12 @@ Calendar **read-only**, rules turn what they see into nudges (e.g. "a meeting
 starts in 45 minutes and there is no agenda or related email"), and every nudge
 lands in an in-app inbox and, outside quiet hours, in the notifier.
 
-Nothing in this package runs in a shipped path yet: the loop sits behind the
-`connectors` feature flag, which defaults to **off** in
-`packages/contracts/src/flags/feature-flags.ts`. It is a library with tests; it
-is not wired into `packages/runtime-server` or the desktop.
+Nothing in this package runs unless the `connectors` feature flag is turned on
+explicitly (`packages/contracts/src/flags/feature-flags.ts`, default **off**).
+`packages/runtime-server` wires the loop behind that flag: a scheduler `tick()`,
+a `GET /api/connectors/inbox` route and delivery through the existing
+`NotificationPort`. State (inbox, dedupe ledger, resume cursors) lives in SQLite
+migration `0012_ports`.
 
 ## What it never does
 
@@ -72,6 +74,7 @@ for every connector and performs no fetch, no rule evaluation and no delivery.
 | `items.ts` | pure mappers for Gmail/Calendar rows into bounded `ConnectorItem`s |
 | `scopes.ts` | read-only scope/tool allow-lists, per-source rate limits and the ceiling |
 | `rate-limit.ts` | process-local fixed window + minimum gap, keyed per connector |
+| `cursors.ts` | `CursorStore` port for the opaque resume cursor; in-memory default |
 | `dedupe.ts` | claim-once ledger for `dedupeKey` with TTL |
 | `quiet-hours.ts` | IANA-zone quiet window, optional urgent bypass |
 | `rules.ts` | `MeetingPrepRule`, `AwaitingReplyRule`, `NudgeRuleEngine` |
@@ -85,7 +88,9 @@ for every connector and performs no fetch, no rule evaluation and no delivery.
 
 A **poll** connector (`mode: 'poll'`) is asked on each tick with
 `{ cursor, limit, since, now }` and returns `{ items, cursor }`. The loop keeps
-one opaque cursor per connector id and passes it back on the next poll.
+one opaque cursor per connector id **through a `CursorStore`** and passes it back
+on the next poll; the desktop backs that port with a SQLite row, so a restart
+resumes at the stored page instead of re-scanning from the beginning.
 
 A **push** connector (`mode: 'push'`) is handed a webhook payload through
 `loop.deliverPush(connectorId, payload, headers)`; `accept()` authenticates the
@@ -154,28 +159,40 @@ The package deliberately exposes ports instead of reaching into the runtime:
 - **Inbox**: pass a `NudgeStore` backed by SQLite to `new NudgeInbox({ store })`,
   or keep using `loop.inbox` with the in-memory default for a single session.
 - **Dedupe**: pass a `DedupeStore` if claims must survive a restart.
+- **Cursors**: pass a `CursorStore` so a restart resumes at the stored page
+  instead of re-scanning; the in-memory default is per process.
 - **Notifier**: implement `NudgeNotifier.deliver()` and call
   `loop.flushHeld()` from the existing scheduler tick.
+
+`packages/runtime-server` is the first host: `ConnectorService.tick()` runs one
+pass with all three SQLite stores (`0012_ports`), and
+`NotificationPortNudgeNotifier` delivers through contracts' `NotificationPort`
+rather than a bespoke path. That wiring is behind the `connectors` flag and is
+exercised end to end in `packages/runtime-server/test/connectors.test.ts`.
 - **Approvals/executor**: implement `NudgeApprovals.request()` and
   `NudgeActionExecutor.execute()`. The executor must never call a connector.
 
 ## Honest limits
 
-- **Not wired.** Nothing in `packages/runtime-server`, the desktop or
-  `apps/api` imports this package yet, and the desktop has no inbox UI. FB9 stays
-  unticked in `CHECKLIST.md` until that exists.
-- **Real Gmail/Calendar not exercised here.** Tests use fake connectors and
-  contracts' `InMemoryConnectors`; no live mailbox or Google account was used, so
-  a real MCP round-trip (`gmail_list_messages` / `calendar_list_events` against
-  the user's credential) is unverified.
-- **No persistence shipped.** The inbox, dedupe ledger and cursors default to
-  memory. Persisting them needs a desktop SQLite migration from S4 — `0013` is
-  the next free number in `docs/MIGRATIONS.md` and P1 (`0012`) already covers
-  port bookkeeping only.
-- **Nudge notifications are a local port.** `NotificationPort` in contracts is
-  approval-specific (`taskId`/`botId` and a closed `NOTIFICATION_KINDS`), so the
-  out-of-app nudge notifier is a separate `NudgeNotifier`. A request for a
-  task-less nudge kind is in `docs/CONTRACT-REQUESTS.md`.
+- **Wired, but flag-gated and headless-UI.** `packages/runtime-server` builds the
+  loop, runs the tick on an interval and serves `/api/connectors/inbox`, but the
+  `connectors` flag defaults off and needs a settings surface to turn on. The
+  desktop has no inbox UI yet, so a nudge reaches a channel only when the host
+  passes a `desktopToast`.
+- **Real Gmail/Calendar not exercised.** Tests use fake connectors and
+  contracts' `InMemoryConnectors`; no live mailbox or Google account exists on
+  this machine, so a real MCP round-trip (`gmail_list_messages` /
+  `calendar_list_events` against the user's credential) is unverified.
+- **Persistence is the host's job.** The package keeps ports with in-memory
+  defaults; the SQLite tables (`connector_nudges`, `connector_dedupe`,
+  `connector_cursors`) live in `packages/runtime-server` on
+  `migration 0012_ports`.
+- **Nudge notifications borrow the approval notifier.** `NotificationPort` in
+  contracts is approval-specific (`taskId`/`botId` and a closed
+  `NOTIFICATION_KINDS`), so the package keeps its own `NudgeNotifier` port and
+  `runtime-server` adapts it: one `connector.nudge` message with the nudge id as
+  `dedupeKey` and placeholder ids that only route the delivery ledger. A request
+  for a first-class task-less nudge kind is in `docs/CONTRACT-REQUESTS.md`.
 - **Rate limits are per process.** The desktop loop is the only caller today; a
   second process would have its own counters.
 - **Rules are heuristics.** `MeetingPrepRule` uses shared title words, attendee
@@ -191,9 +208,16 @@ bun run typecheck
 bun run lint
 ```
 
-`test/` covers the mappers, scopes and tools, the rate limiter, dedupe, quiet
-hours (including the urgent bypass), both rules, the tier table and `act()`, the
-inbox transitions and cap, and an end-to-end loop over fake poll/push connectors:
-flag off, poll → rule → inbox → notifier, dedupe across polls, rate-limit skip,
-failure isolation, quiet-hours hold + `flushHeld`, notifier-failure retry, push
-authentication, cursor reuse, spoofed items and the bounded window.
+`test/` (98 tests) covers the mappers, scopes and tools, the rate limiter,
+dedupe, resume cursors, quiet hours (including the urgent bypass), both rules,
+the tier table and `act()`, the inbox transitions and cap, and an end-to-end loop
+over fake poll/push connectors: flag off, poll → rule → inbox → notifier, dedupe
+across polls, rate-limit skip, failure isolation, quiet-hours hold + `flushHeld`,
+notifier-failure retry, push authentication, cursor reuse, spoofed items and the
+bounded window.
+
+The durable, wired path is tested from the host side:
+`packages/runtime-server/test/connectors.test.ts` ticks a file-backed database,
+restarts a second server against the same file, and asserts zero new nudges, no
+re-delivery (`toasts` stays at one) and a resumed cursor (the second poll starts
+at `page-2`), plus flag-off no-op and the inbox route's filters.

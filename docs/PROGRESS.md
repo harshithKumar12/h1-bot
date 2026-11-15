@@ -20,7 +20,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
 | C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). OpenAPI line 375 is now double-quoted so strict YAML parses and the OpenAPI assertions run. `CHECKLIST.md` gains an appended `## Feature build (FB1–FB9)` section (FB1–FB11, all unticked, flags off). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
-| FB9 | Proactive monitoring: connector-driven nudge loop (read-only Gmail/Calendar over MCP) | 5 | fb9-connectors | in review | 2026-11-15 | New `packages/connectors`: poll/push connector loop behind the `connectors` flag; Gmail/Calendar read-only over `ConnectorPort`; scope + tool allow-lists, per-connector rate limits, dedupe, quiet hours, `MeetingPrepRule`/`AwaitingReplyRule`, nudge inbox, notifier port, approval tiers with a hard tier4 block. 95 tests green; package lint/typecheck/test/build PASS. Not wired into `runtime-server` or the desktop, real MCP calls unverified, no SQLite persistence — FB9 stays unticked |
+| FB9 | Proactive monitoring: connector-driven nudge loop (read-only Gmail/Calendar over MCP) | 5 | fb9-connectors | in review | 2026-11-15 | New `packages/connectors`: poll/push connector loop behind the `connectors` flag; Gmail/Calendar read-only over `ConnectorPort`; scope + tool allow-lists, per-connector rate limits, dedupe, quiet hours, `MeetingPrepRule`/`AwaitingReplyRule`, nudge inbox, notifier port, approval tiers with a hard tier4 block. Follow-up on the same branch made it durable and wired: migration `0012_ports` (`connector_nudges`, `connector_dedupe`, `connector_cursors`), `ConnectorService.tick()` on a flag-gated interval in `runtime-server`, `POST /api/connectors/tick`, `GET /api/connectors/inbox`, delivery through contracts' `NotificationPort`. 98 + 3 tests green; root lint/typecheck/build PASS; root test FAIL only on the pre-existing `harness-acceptance` #10 5 s-budget flake (fails alone at base too). Real MCP calls unverified (no OAuth credential on this box). FB9 ticked with the flag still off by default |
 
 ## Notes per session
 ### S0
@@ -2287,9 +2287,13 @@ C0 merge `9f9eaf4` plus its follow-up docs commit).** New package
 
 A connector-driven loop that reads Gmail and Calendar **read-only** and turns what
 it sees into nudges ("a meeting starts in 45 minutes and there is no agenda or
-related email"). It is a tested library behind the C0 `connectors` flag. It is
-**not wired** into `packages/runtime-server`, the desktop or `apps/api`, and FB9
-stays unticked.
+related email").
+
+> **Superseded in part.** A later commit on the same branch persists the state and
+> wires the loop into `packages/runtime-server` behind the flag — see
+> **FB9 — 2026-11-15 (persistence, runtime-server wiring and the flake check)**
+> below. The "No wiring" and "No persistence" bullets at the end of this section
+> describe the first commit only.
 
 ### What was built
 
@@ -2411,3 +2415,142 @@ and the window's age/size bounds.
   heuristics, not an LLM. Root `bun run check` was attempted and stopped on the
   unrelated `runtime-server` timeout above; root `bun run build` was not run (the
   package build passed).
+
+## FB9 — 2026-11-15 (persistence, runtime-server wiring and the flake check)
+
+Same branch `fb9-connectors`, same PR (#38), on top of the commit recorded above.
+This commit turns the tested library into a durable loop a host actually runs:
+state is rows, the scheduler holds no live promise between ticks, and a nudge is
+delivered through the existing notifier. It also finishes the gates the first
+commit left out (root build) and settles whether `harness-acceptance` #10 is this
+branch's fault.
+
+### Migration `0012_ports` (P1 row claimed)
+
+`docs/MIGRATIONS.md` assigns P1 the number `0012`. No open PR touches
+`packages/runtime/src/migrations.ts`, so there is no collision and nothing was
+renumbered. Because `0010` (R1) and `0011` (M1) are still reservations only,
+`0012` was appended after the shipped `0009_notifications`; the ledger row is now
+`claimed, landed` and records that `0010`/`0011` must be appended **after**
+`0012` when they land (a database keeps an exact applied prefix, so a row is
+never inserted before a shipped one).
+
+`0012_ports` adds three tables, all created before the notifier is called:
+
+| Table | Purpose |
+|---|---|
+| `connector_nudges` | the inbox row itself (`status`, timestamps, source item ids, optional action); unique index on `dedupe_key`, secondary index on `(connector_id, created_at)` |
+| `connector_dedupe` | the claim-once ledger (`key` primary key, `expires_at`); an expired key is reusable |
+| `connector_cursors` | one opaque resume cursor per connector id |
+
+### Where the state lives
+
+- `packages/connectors` gains one port, `CursorStore` (`src/cursors.ts`), plus an
+  in-memory default. `ConnectorLoop` reads the cursor before a poll and writes the
+  result back asynchronously, so the loop keeps no cursor map of its own. The
+  package still ships no SQL: the same ports (`NudgeStore`, `DedupeStore`,
+  `CursorStore`) are implemented by the host.
+- `packages/runtime-server/src/connector-store.ts` implements all three over
+  `RuntimeDatabase`: `SqliteNudgeStore`, `SqliteConnectorDedupeStore`,
+  `SqliteConnectorCursorStore`. Statements are prepared per call and `finalize()`d
+  (Bun's SQLite driver otherwise pins the database file handle on Windows).
+- `connector-notifier.ts` adapts the package's `NudgeNotifier` onto contracts'
+  `NotificationPort` (`NotificationPortNudgeNotifier`): one message per nudge,
+  `dedupeKey` = nudge id, `kind: 'connector.nudge'` with placeholder
+  `taskId`/`botId`. The placeholders are documented at the constant and only route
+  the delivery ledger; the contract gap is already filed in
+  `docs/CONTRACT-REQUESTS.md`. If no channel accepts the message the adapter
+  throws, the nudge stays held, and a later `flushHeld()` retries.
+- `connector-service.ts` is the host-facing `ConnectorService`: `tick()` runs one
+  pass (poll, rules, claim, inbox row, deliver) with an in-flight guard so a slow
+  poll drops rather than stacks ticks; `inbox(filter)` reads the persisted rows.
+  Defaults are `MeetingPrepRule` + `AwaitingReplyRule`.
+
+### Wiring (behind the `connectors` flag)
+
+- `app.ts` builds the service on `activeRuntime.database` and a real
+  `NotificationService` whose only channel is `DesktopChannel` with the injected
+  `desktopToast`. Without a toast hook the channel list is empty, so nudges stay
+  held instead of silently disappearing.
+- The flag is read from injected `featureFlags` (default **off**); the
+  `connectorsTick` interval (`H1BOT_CONNECTORS_TICK_MS`, default 60 s, min 1 s) is
+  created only when it is enabled, is `unref()`d, and is cleared on shutdown and on
+  the boot error path. No promise is kept between ticks: the next tick re-reads
+  the database.
+- Two routes: `POST /api/connectors/tick` (one pass; returns
+  `{ enabled, ticked, reports, delivered }`) and `GET /api/connectors/inbox`
+  (filters `status`, `connectorId`, `since`, `limit` 1..500; an unknown status is
+  a 400). This is separate from the approval inbox at `/api/harness/inbox`.
+- `StartLocalServerOptions` gains `connectors`, `connectorRules`, `featureFlags`
+  and `desktopToast`; `LocalServerHandle` exposes `connectors`. Unset means "no
+  connectors registered", which is a no-op tick, not an error.
+
+### The restart test (drives the real path)
+
+`packages/runtime-server/test/connectors.test.ts` is the test the task asked for,
+and it uses no doubles for the durable path: a real server, a real SQLite file,
+the real notifier adapter and a toast sink.
+
+1. First server on a file-backed database: tick, one poll (cursor `null`), one
+   nudge, one delivery. The test asserts the toast, then reads the rows directly
+   (`connector_dedupe` has one claim, `connector_cursors` holds `page-2`), then
+   closes the server.
+2. Second server on the **same file** with the same input: the poll request
+   carries `cursor: 'page-2'` (no re-scan), the report is
+   `fetched 1 / nudges 0 / duplicates 1 / delivered 0`, the inbox still holds the
+   one row with its original `notifiedAt`, and the toast count is still 1 (no
+   re-delivery).
+
+Two more tests cover the flag-off no-op (nothing fetched, empty inbox, no toast)
+and the inbox route's `status` filter plus its 400 on `status=archived`.
+
+### Gates
+
+| Gate | Command | Result |
+|---|---|---|
+| Lint (root) | `bun run lint` (`--deny-warnings`) | **PASS** |
+| Typecheck (root) | `bun run typecheck` | **PASS** (13 workspaces) |
+| Build (root) | `bun run build` | **PASS** (all workspaces incl. both vite builds); the first commit had left this unrun |
+| Test, connectors | `bun test` in `packages/connectors` | **PASS** (98 pass, 0 fail) |
+| Test, runtime | `bun run --filter @h1bot/runtime test` | **PASS** (129 pass, 0 fail) |
+| Test, wired path | `bun test packages/runtime-server/test/connectors.test.ts` | **PASS** (3 pass, 0 fail) |
+| Test (root) | `bun run test` | **FAIL**, only `harness-acceptance` #10 (below); every other workspace passed |
+
+`connector-notifier.ts` hit `unicorn/no-useless-length-check` under
+`--deny-warnings`; the empty-list case is already covered because `every()`
+returns `true` on an empty array, so the check became
+`deliveries.every((item) => !item.ok)` with a comment saying why.
+
+### Test #10: measured on the branch and at base
+
+Three solo runs of
+`bun test packages/runtime-server/test/harness-acceptance.test.ts -t "10. the budget stops a 100-iteration loop and the ledger survives a restart"`
+(the 5 s per-test budget is the failure mode):
+
+| Run | This branch | Base `4f8cb61` (branch changes stashed) |
+|---|---|---|
+| 1 | **fail**, timed out at 5.84 s | **fail**, timed out at 8.45 s |
+| 2 | **fail**, timed out at 8.34 s | pass, 4.29 s |
+| 3 | pass, 4.99 s | pass, 3.63 s |
+
+Root runs: the first full `bun run test` passed; the second failed only on #10 at
+10.51 s (workspaces run in parallel and this test's 5 s budget is load-sensitive).
+
+Conclusion: #10 is a **pre-existing marginal 5 s-budget flake, not caused by this
+branch**. It fails alone at the base commit too, and its file was last touched by
+`517f072` (merged S10 run 5); it imports no connector code. It does **not** meet
+"passes three times alone on this branch", and that is recorded rather than
+glossed: the honest statement is "flaky at base and on the branch". No test was
+skipped, deleted, retried-till-green or made weaker.
+
+### Not verified
+
+- **Real Gmail/Calendar is unverified.** No OAuth/Google credential exists on
+  this machine (no `GOOGLE_*`/`GMAIL_*`/`CALENDAR_*`/`OAUTH_*` env vars, no
+  `~/.h1bot`), and `runtime-server` has no credential or MCP registry path, so a
+  production connector cannot even be constructed here. The round-trip was not
+  simulated and is not claimed.
+- **The flag needs a surface to turn on.** Only injected `featureFlags` enable
+  `connectors`; there is no settings UI yet and the desktop has no inbox view (the
+  route exists for it). A nudge reaches a channel only when the host passes a
+  `desktopToast`.

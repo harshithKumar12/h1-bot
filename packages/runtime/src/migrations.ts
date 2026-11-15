@@ -421,4 +421,46 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       CREATE INDEX IF NOT EXISTS sandbox_snapshots_sandbox_idx ON sandbox_snapshots(sandbox_id);
     `,
   },
+  {
+    // Port bookkeeping 0012 (P1/FB9): the connector inbox, the claim-once nudge
+    // ledger and each connector's resume cursor. All three are written before
+    // the notifier is called, so a restart replays nothing and re-scans nothing.
+    name: '0012_ports',
+    sql: `
+      CREATE TABLE IF NOT EXISTS connector_nudges (
+        id TEXT PRIMARY KEY,
+        connector_id TEXT NOT NULL,
+        rule_id TEXT NOT NULL,
+        dedupe_key TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL,
+        source_item_ids TEXT NOT NULL,
+        action TEXT,
+        created_at INTEGER NOT NULL,
+        notified_at INTEGER,
+        read_at INTEGER,
+        dismissed_at INTEGER,
+        decided_at INTEGER,
+        decided_by TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS connector_nudges_dedupe_idx
+        ON connector_nudges(dedupe_key);
+      CREATE INDEX IF NOT EXISTS connector_nudges_connector_idx
+        ON connector_nudges(connector_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS connector_dedupe (
+        key TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS connector_dedupe_expiry_idx ON connector_dedupe(expires_at);
+
+      CREATE TABLE IF NOT EXISTS connector_cursors (
+        connector_id TEXT PRIMARY KEY,
+        cursor TEXT,
+        updated_at INTEGER NOT NULL
+      );
+    `,
+  },
 ])

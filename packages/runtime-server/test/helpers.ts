@@ -5,6 +5,8 @@ import {
   makeEvent,
   SECRET_KEYS,
   type EventEnvelope,
+  type FeatureFlagName,
+  type NotificationMessage,
   type HarnessPort,
   type HarnessRun,
   type HarnessStartOptions,
@@ -18,6 +20,7 @@ import {
   type RuntimePort,
   type SecretsPort,
 } from '@h1bot/contracts'
+import type { Connector, NudgeRule } from '../../connectors/src/index.js'
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from '@h1bot/harness-adapter'
 import { DurableRuntime } from '@h1bot/runtime'
 import { InMemorySecretStore } from '@h1bot/safety'
@@ -137,6 +140,12 @@ export interface TestServerOptions {
    * exercise the "no model yet" path.
    */
   readonly configureModel?: boolean
+  /** Connectors the loop may poll; the `connectors` flag still defaults off. */
+  readonly connectors?: readonly Connector[]
+  readonly connectorRules?: readonly NudgeRule[]
+  readonly featureFlags?: Partial<Record<FeatureFlagName, boolean>>
+  /** The desktop's toast; the only notifier channel the server can reach alone. */
+  readonly desktopToast?: (message: NotificationMessage) => Promise<void> | void
 }
 
 /** The endpoint and model name a configured test install uses. */
@@ -224,6 +233,10 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     logger: () => undefined,
     now: () => now,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.connectors === undefined ? {} : { connectors: options.connectors }),
+    ...(options.connectorRules === undefined ? {} : { connectorRules: options.connectorRules }),
+    ...(options.featureFlags === undefined ? {} : { featureFlags: options.featureFlags }),
+    ...(options.desktopToast === undefined ? {} : { desktopToast: options.desktopToast }),
   })
 
   const token = handle.token

@@ -55,6 +55,8 @@ export interface ServerConfig {
    * escalate (HX3/HX4). A plain interval keeps the retry loop durable.
    */
   readonly approvalTickMs: number
+  /** How often the connector loop runs while the `connectors` flag is on. */
+  readonly connectorsTickMs: number
   readonly version: string
 }
 
@@ -148,6 +150,7 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     maxConcurrency: readInt(env.H1BOT_MAX_CONCURRENCY, 4, 1),
     automationTickMs: readInt(env.H1BOT_AUTOMATION_TICK_MS, 30_000, 1_000),
     approvalTickMs: readInt(env.H1BOT_APPROVAL_TICK_MS, 30_000, 1_000),
+    connectorsTickMs: readInt(env.H1BOT_CONNECTORS_TICK_MS, 60_000, 1_000),
     version: readString(env.H1BOT_VERSION) ?? '0.0.0',
   }
 }

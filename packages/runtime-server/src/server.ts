@@ -34,10 +34,15 @@ import {
 import type { SecretsPort } from '@h1bot/contracts'
 import { SECRET_KEYS } from '@h1bot/contracts'
 import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
+import {
+  NUDGE_STATUSES,
+  type NudgeStatus,
+} from '../../connectors/src/index.js'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
 import { CheckpointService } from './checkpoints.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
+import type { ConnectorService } from './connector-service.js'
 import { ControlPlaneError } from './control-plane.js'
 import { buildDiagnostics } from './diagnostics.js'
 import { EntitlementService } from './entitlement.js'
@@ -78,6 +83,7 @@ export interface LocalServerOptions {
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
   readonly automation: AutomationService
+  readonly connectors: ConnectorService
   readonly workspaceStore: BotWorkspaceStore
   readonly pairing: DevicePairingService
   readonly settings: SettingsStore
@@ -1297,6 +1303,49 @@ export function createRequestHandler(
       const body = await readBodyText(req)
       sendJson(res, 200, await options.automation.handleWebhook(route[2] as string, { body, headers }))
       return
+    }
+
+    // ------------------------------------------------------------- connectors
+    if (route[0] === 'connectors') {
+      if (route.length === 2 && route[1] === 'tick' && method === 'POST') {
+        sendJson(res, 200, await options.connectors.tick())
+        return
+      }
+      if (route.length === 2 && route[1] === 'inbox' && method === 'GET') {
+        const filter: {
+          connectorId?: string
+          status?: NudgeStatus
+          since?: number
+          limit?: number
+        } = {}
+        const connectorId = str(query.get('connectorId'))
+        if (connectorId !== null) filter.connectorId = connectorId
+        const status = str(query.get('status'))
+        if (status !== null) {
+          if (!NUDGE_STATUSES.includes(status as NudgeStatus)) {
+            throw badRequest('invalid_status', 'That nudge status is not recognised.')
+          }
+          filter.status = status as NudgeStatus
+        }
+        const since = query.get('since')
+        if (since !== null) {
+          const parsed = Number.parseInt(since, 10)
+          if (!Number.isSafeInteger(parsed) || parsed < 0) {
+            throw badRequest('invalid_since', '`since` must be a non-negative epoch in ms.')
+          }
+          filter.since = parsed
+        }
+        const limit = query.get('limit')
+        if (limit !== null) {
+          const parsed = Number.parseInt(limit, 10)
+          if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > 500) {
+            throw badRequest('invalid_limit', '`limit` must be 1..500.')
+          }
+          filter.limit = parsed
+        }
+        sendJson(res, 200, await options.connectors.inbox(filter))
+        return
+      }
     }
 
     // ---------------------------------------------------------------- harness

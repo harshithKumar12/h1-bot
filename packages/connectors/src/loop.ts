@@ -4,6 +4,7 @@ import {
   InMemoryDedupeStore,
   type DedupeStore,
 } from './dedupe.js'
+import { InMemoryCursorStore, type CursorStore } from './cursors.js'
 import { ConnectorError, failureLabel } from './errors.js'
 import { connectorLoopEnabled } from './flags.js'
 import { NudgeInbox } from './inbox.js'
@@ -55,6 +56,7 @@ export interface ConnectorLoopOptions {
   readonly rules?: readonly NudgeRule[]
   readonly inbox?: NudgeInbox
   readonly dedupe?: DedupeStore
+  readonly cursors?: CursorStore
   readonly notifier?: NudgeNotifier
   readonly quietHours?: Partial<QuietHoursConfig>
   readonly tierPolicy?: NudgeTierPolicy | NudgeTierPolicyOptions
@@ -107,7 +109,7 @@ function emptyReport(
 export class ConnectorLoop {
   private readonly connectors = new Map<string, Connector>()
   private readonly ratePolicies = new Map<string, RateLimitPolicy>()
-  private readonly cursors = new Map<string, string | null>()
+  private readonly cursors: CursorStore
   private readonly window = new Map<string, ConnectorItem>()
   private readonly ruleEngine: NudgeRuleEngine
   private readonly inboxService: NudgeInbox
@@ -133,6 +135,7 @@ export class ConnectorLoop {
     this.flags = options.flags ?? {}
     this.inboxService = options.inbox ?? new NudgeInbox({ now: this.now })
     this.dedupe = options.dedupe ?? new InMemoryDedupeStore(this.now)
+    this.cursors = options.cursors ?? new InMemoryCursorStore()
     this.notifier = options.notifier ?? NOOP_NUDGE_NOTIFIER
     this.quietHours = normalizeQuietHours(options.quietHours ?? DEFAULT_QUIET_HOURS)
     this.policy =
@@ -403,14 +406,15 @@ export class ConnectorLoop {
     }
 
     try {
+      const cursor = await this.cursors.get(connector.id)
       const result = await connector.poll({
-        cursor: this.cursors.get(connector.id) ?? null,
+        cursor: cursor ?? null,
         limit: this.maxItemsPerPoll,
         since: now - this.windowMaxAgeMs,
         now,
       })
       const ingested = await this.ingest(connector, result.items, now)
-      this.cursors.set(connector.id, result.cursor)
+      await this.cursors.set(connector.id, result.cursor)
       return {
         report: {
           connectorId: connector.id,

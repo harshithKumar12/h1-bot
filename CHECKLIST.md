@@ -189,7 +189,7 @@ Verification run on `harness-adapt` after the HX wiring (code at `2b09105`, the 
 - Still not done, and not claimed: notification delivery is at-most-once with no retry/backoff beyond `tick`; phone approval is design-only (`apps/api/docs/APPROVAL-RELAY.md`); HX6 has no containers or VMs
 
 ## Feature build (FB1–FB9)
-These rows are gated by the feature flags added in this PR and each flag defaults to off; none of them is wired into a production path yet.
+These rows are gated by the feature flags added in this PR and each flag defaults to off. FB9 is the only one wired into a runtime path (`packages/runtime-server`, behind the `connectors` flag); the rest are not wired yet.
 
 - [ ] FB1 feedback page and API
 - [ ] FB2 waitlist form and API
@@ -199,6 +199,6 @@ These rows are gated by the feature flags added in this PR and each flag default
 - [ ] FB6 approval by email link
 - [ ] FB7 browser control and live view
 - [ ] FB8 per-bot memory
-- [ ] FB9 proactive monitoring — loop library behind the flag in `packages/connectors`; runtime/desktop wiring, a real MCP round-trip and inbox persistence are still missing (see `docs/PROGRESS.md`, FB9)
+- [x] FB9 proactive monitoring — `packages/connectors` loop (read-only Gmail/Calendar, scopes, rate limits, dedupe, quiet hours, rules, approvals) wired into `packages/runtime-server` behind the `connectors` flag: `ConnectorService.tick()` on an interval, `POST /api/connectors/tick`, `GET /api/connectors/inbox`, delivery through contracts' `NotificationPort`, and SQLite persistence in migration `0012_ports` (inbox, dedupe ledger, resume cursors). The restart test drives tick → inbox → notifier against a real database file. Still open: a real MCP/Gmail round-trip is unverified (no OAuth credential on this box), the flag has no settings UI (defaults off), and the desktop has no inbox view (see `docs/PROGRESS.md`, FB9)
 - [ ] FB10 voice input
 - [ ] FB11 computer use

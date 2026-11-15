@@ -333,9 +333,12 @@ from this backlog to make room for it.
   inventing ids for a task that was never started.
 - **Current workaround:** `NudgeNotifier` and `NudgeInbox` in
   `packages/connectors/src/{notifier,inbox}.ts`. The notifier port carries only
-  `id`, `ruleId`, `connectorId`, `priority`, `title` and `body`; the host adapts
-  it to its toast/webhook channel. Nudges are recorded in a package-local
-  `NudgeStore` (in memory today), not the `ApprovalInboxPort` queue.
+  `id`, `ruleId`, `connectorId`, `priority`, `title` and `body`.
+  `packages/runtime-server` adapts it onto `NotificationPort.send` with
+  `kind: 'connector.nudge'` (cast) and the placeholder `taskId`
+  `connector-nudges` / `botId` `system`, which route the delivery ledger only.
+  Nudges are recorded in a `NudgeStore` backed by runtime SQLite (`0012_ports`,
+  table `connector_nudges`), not the `ApprovalInboxPort` queue.
 - **Breaking?** No. Additive kind plus optional fields; the approval kinds keep
   their required ids and every existing message stays valid.
 

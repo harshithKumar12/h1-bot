@@ -77,6 +77,23 @@ export {
 export { BotWorkspaceStore } from './workspace-store.js'
 export { SqliteAutomationStore } from './automation-store.js'
 export {
+  ConnectorService,
+  type ConnectorInboxView,
+  type ConnectorServiceOptions,
+  type ConnectorTickResult,
+} from './connector-service.js'
+export {
+  NotificationPortNudgeNotifier,
+  NUDGE_NOTIFICATION_BOT_ID,
+  NUDGE_NOTIFICATION_KIND,
+  NUDGE_NOTIFICATION_TASK_ID,
+} from './connector-notifier.js'
+export {
+  SqliteConnectorCursorStore,
+  SqliteConnectorDedupeStore,
+  SqliteNudgeStore,
+} from './connector-store.js'
+export {
   CheckpointService,
   type CheckpointDiff,
   type CheckpointFileChange,

@@ -2,9 +2,18 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import type { HarnessPort, PermissionPort, PolicyPort, SecretsPort } from '@h1bot/contracts'
+import type {
+  FeatureFlagName,
+  HarnessPort,
+  NotificationMessage,
+  PermissionPort,
+  PolicyPort,
+  SecretsPort,
+} from '@h1bot/contracts'
 import { DurableRuntime, type RecoveryReport } from '@h1bot/runtime'
 import { SqliteTriggerDedupeStore } from '@h1bot/automation'
+import type { Connector, NudgeRule } from '../../connectors/src/index.js'
+import { DesktopChannel, NotificationService } from '../../notifier/src/index.js'
 import {
   ProviderRegistry,
   createHarnessAdapter,
@@ -26,6 +35,7 @@ import {
 } from '../../sandbox/src/index.js'
 import { ApprovalBroker } from './approvals.js'
 import { wireHarness, type HarnessBridge } from './bridge.js'
+import { ConnectorService } from './connector-service.js'
 import { AutomationService } from './automation.js'
 import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
@@ -80,6 +90,21 @@ export interface StartLocalServerOptions {
   readonly redactor?: Redactor
   /** Inject a pre-opened runtime (tests). The caller then owns closing it. */
   readonly runtime?: DurableRuntime
+  /**
+   * Connectors the connector loop may poll (FB9). The flag stays off unless
+   * `featureFlags` turns on `connectors`; with no connectors registered and the
+   * flag on, a tick is simply a no-op.
+   */
+  readonly connectors?: readonly Connector[]
+  /** Defaults to the two shipped proactive rules (meeting prep, awaiting reply). */
+  readonly connectorRules?: readonly NudgeRule[]
+  /** Explicit feature-flag overrides for this boot; all default to off. */
+  readonly featureFlags?: Partial<Record<FeatureFlagName, boolean>>
+  /**
+   * The desktop's toast function. It is the only delivery channel the server
+   * can reach on its own; without it a nudge stays held in the inbox.
+   */
+  readonly desktopToast?: (message: NotificationMessage) => Promise<void> | void
   readonly host?: string
   readonly port?: number
   readonly autoResume?: boolean
@@ -102,6 +127,7 @@ export interface LocalServerHandle {
   readonly approvals: ApprovalBroker
   readonly harness: HarnessBridge
   readonly automation: AutomationService
+  readonly connectors: ConnectorService
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
   readonly startedAt: number
@@ -184,6 +210,7 @@ export async function startLocalServer(
   let heartbeat: ReturnType<typeof setInterval> | null = null
   let approvalTick: ReturnType<typeof setInterval> | null = null
   let approvalTicking = false
+  let connectorTick: ReturnType<typeof setInterval> | null = null
   let automation: AutomationService | null = null
   let settings: SettingsStore | null = null
   let closed = false
@@ -347,6 +374,25 @@ export async function startLocalServer(
     })
     automation = automationService
 
+    // FB9: the connector loop reads and writes the same SQLite file. Every
+    // nudge is recorded before delivery, so a restart resumes instead of
+    // replaying; deliveries go through the existing notifier port. The
+    // `connectors` flag (default off) gates every fetch, rule and delivery.
+    const connectorService = new ConnectorService({
+      database: activeRuntime.database,
+      notifications: new NotificationService({
+        channels:
+          options.desktopToast === undefined
+            ? []
+            : [new DesktopChannel({ toast: options.desktopToast, now })],
+        now,
+      }),
+      flags: options.featureFlags ?? {},
+      now,
+      ...(options.connectors === undefined ? {} : { connectors: options.connectors }),
+      ...(options.connectorRules === undefined ? {} : { rules: options.connectorRules }),
+    })
+
     const requestedPort = options.port ?? config.port
     const requestedHost = options.host ?? config.host
     let handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void =
@@ -375,6 +421,7 @@ export async function startLocalServer(
       approvals,
       harness: harnessBridge,
       automation,
+      connectors: connectorService,
       workspaceStore,
       pairing,
       settings: settingsStore,
@@ -419,6 +466,18 @@ export async function startLocalServer(
     // entitlement gate and creates its work through the durable runner.
     automation.start()
 
+    // FB9: one connector pass per interval when the flag is on. The service
+    // owns the in-flight guard and keeps no promise between ticks: the work
+    // state is rows, so a restart simply resumes ticking.
+    if (connectorService.enabled()) {
+      connectorTick = setInterval(() => {
+        void connectorService.tick().catch((error: unknown) => {
+          logger(`connector tick failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+      }, config.connectorsTickMs)
+      if (typeof connectorTick.unref === 'function') connectorTick.unref()
+    }
+
     // HX3/HX4: notify a new ask, then remind and escalate on later ticks. A
     // plain interval is the whole scheduler — the state is durable rows, so a
     // restart simply resumes ticking.
@@ -449,6 +508,7 @@ export async function startLocalServer(
       closed = true
       if (heartbeat !== null) clearInterval(heartbeat)
       if (approvalTick !== null) clearInterval(approvalTick)
+      if (connectorTick !== null) clearInterval(connectorTick)
       automationService.close()
       approvals.close()
       await harnessBridge.close()
@@ -482,6 +542,7 @@ export async function startLocalServer(
       approvals,
       harness: harnessBridge,
       automation,
+      connectors: connectorService,
       recovery,
       descriptorPath,
       startedAt,
@@ -490,6 +551,7 @@ export async function startLocalServer(
   } catch (error) {
     if (heartbeat !== null) clearInterval(heartbeat)
     if (approvalTick !== null) clearInterval(approvalTick)
+    if (connectorTick !== null) clearInterval(connectorTick)
     automation?.close()
     approvals.close()
     if (server !== null) {
