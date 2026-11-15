@@ -74,6 +74,13 @@
         "@h1bot/contracts": "workspace:*",
       },
     },
+    "packages/connectors": {
+      "name": "@h1bot/connectors",
+      "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
+      },
+    },
     "packages/contracts": {
       "name": "@h1bot/contracts",
       "version": "0.0.0",
@@ -183,6 +190,8 @@
     "@h1bot/api": ["@h1bot/api@workspace:apps/api"],
 
     "@h1bot/automation": ["@h1bot/automation@workspace:packages/automation"],
+
+    "@h1bot/connectors": ["@h1bot/connectors@workspace:packages/connectors"],
 
     "@h1bot/contracts": ["@h1bot/contracts@workspace:packages/contracts"],
 

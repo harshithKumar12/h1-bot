@@ -199,6 +199,6 @@ These rows are gated by the feature flags added in this PR and each flag default
 - [ ] FB6 approval by email link
 - [ ] FB7 browser control and live view
 - [ ] FB8 per-bot memory
-- [ ] FB9 proactive monitoring
+- [ ] FB9 proactive monitoring — loop library behind the flag in `packages/connectors`; runtime/desktop wiring, a real MCP round-trip and inbox persistence are still missing (see `docs/PROGRESS.md`, FB9)
 - [ ] FB10 voice input
 - [ ] FB11 computer use

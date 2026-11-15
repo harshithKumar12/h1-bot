@@ -17,6 +17,7 @@ file a contract request); do not edit it yourself.
 | `packages/safety` | S6 | `s6-safety` | Permissions, workspace bounds, secrets, local API guard. |
 | `packages/runtime-server` | S7 | `s7-integration` | Loopback HTTP/SSE server wiring. |
 | `packages/automation` | S8 | `s8-automation` | Triggers, workflows, MCP, templates. |
+| `packages/connectors` | FB9 | `fb9-connectors` | Connector-driven nudge loop. Read-only Gmail/Calendar over `ConnectorPort`; behind the `connectors` flag. |
 | `packages/opencode-core` | **S0** (patches) / S5 (consumption) | `s0-foundation` | Vendored harness. Only S0 re-vendors or patches it; S5 reads through `HarnessPort`. |
 | `assets/brand` | S0 | `s0-foundation` | Logo and wordmark. Read-only for others. |
 | `docs/` | S0 (structure) / each session (own notes) | — | Each session edits only its own `PROGRESS.md` row/notes. |

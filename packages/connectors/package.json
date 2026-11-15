@@ -1,0 +1,27 @@
+{
+  "name": "@h1bot/connectors",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Connector-driven nudge loop: poll/push connectors, read-only Gmail and Calendar over ConnectorPort (MCP), scopes, rate limits, quiet hours, dedupe, rules and approval tiers. Behind the `connectors` flag.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "lint": "oxlint src test"
+  },
+  "dependencies": {
+    "@h1bot/contracts": "workspace:*"
+  },
+  "h1bot": {
+    "owner": "FB9",
+    "items": "FB9 (connector-driven proactive monitoring; library only, not wired)"
+  }
+}
