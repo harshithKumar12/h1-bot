@@ -22,5 +22,5 @@ export const api: WebApi = configuredBaseUrl
 
 export const usingMockApi = api.kind === 'mock'
 
-export { ApiError } from './client'
-export type { WebApi } from './client'
+export { ApiError, FEEDBACK_CATEGORIES } from './client'
+export type { FeedbackCategory, WebApi } from './client'

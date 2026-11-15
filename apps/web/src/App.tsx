@@ -14,7 +14,10 @@ import { AccountPage } from './pages/AccountPage'
 import { BillingPage } from './pages/BillingPage'
 import { ChangePlanPage } from './pages/ChangePlanPage'
 import { DevicePage } from './pages/DevicePage'
+import { FeedbackPage } from './pages/FeedbackPage'
+import { WaitlistPage } from './pages/WaitlistPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { FEEDBACK_ENABLED } from './config/feedback'
 
 function renderRoute(route: Route) {
   switch (route.name) {
@@ -44,6 +47,12 @@ function renderRoute(route: Route) {
       return <ChangePlanPage />
     case 'device':
       return <DevicePage {...(route.params.code ? { code: route.params.code } : {})} />
+    // S11: both pages exist only while the feature flag is on, so a build
+    // without the flag answers as it did before this feature landed.
+    case 'feedback':
+      return FEEDBACK_ENABLED ? <FeedbackPage /> : <NotFoundPage />
+    case 'waitlist':
+      return FEEDBACK_ENABLED ? <WaitlistPage /> : <NotFoundPage />
     case 'not-found':
       return <NotFoundPage />
   }

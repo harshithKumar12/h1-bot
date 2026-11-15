@@ -55,7 +55,58 @@ export interface WebApi {
   /** Opens the provider's hosted page for changing plan or cancelling. */
   createPortalSession(): Promise<PortalSession>
   getDownloads(): Promise<Downloads>
+  /** Public feedback and waitlist forms (S11); not part of the frozen contract. */
+  submitFeedback(body: FeedbackRequest): Promise<FeedbackAccepted>
+  joinWaitlist(body: WaitlistRequest): Promise<WaitlistAccepted>
+  removeFromWaitlist(body: RemovalRequest): Promise<RemovalAccepted>
 }
+
+export const FEEDBACK_CATEGORIES = ['bug', 'idea', 'praise', 'other'] as const
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number]
+
+export interface FeedbackRequest {
+  readonly category: FeedbackCategory
+  readonly message: string
+  readonly email?: string
+  readonly appVersion?: string
+  /** Honeypot: a real person leaves this empty. */
+  readonly website?: string
+}
+
+export interface FeedbackAccepted {
+  readonly status: 'received'
+}
+
+export interface WaitlistRequest {
+  readonly email: string
+  readonly note?: string
+  readonly website?: string
+}
+
+export interface WaitlistAccepted {
+  /** `already_joined` is a success response: the address is on the list once. */
+  readonly status: 'joined' | 'already_joined'
+}
+
+export interface RemovalRequest {
+  readonly email: string
+  readonly website?: string
+}
+
+export interface RemovalAccepted {
+  readonly status: 'ok'
+}
+
+/**
+ * Endpoints added by S11 that are not in the frozen contract yet (see
+ * `docs/CONTRACT-REQUESTS.md`), so they cannot come from the generated
+ * operations table like everything else in this file.
+ */
+const PUBLIC_PATHS = {
+  feedback: '/feedback',
+  waitlist: '/waitlist',
+  waitlistRemoval: '/waitlist/remove',
+} as const
 
 /** Builds a contract path, filling `{param}` segments and rejecting unknown keys. */
 export function buildPath(
@@ -111,6 +162,24 @@ export function createHttpApi(options: HttpApiOptions): WebApi {
     return (await response.json()) as T
   }
 
+  /**
+   * Same error handling as `request`, for the S11 public endpoints that the
+   * generated operations table does not know about yet. No bearer token: the
+   * forms work signed out.
+   */
+  async function postPublic<T>(path: string, body: unknown): Promise<T> {
+    const response = await doFetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      const payload = await readError(response)
+      throw new ApiError(payload.code, payload.message, response.status)
+    }
+    return (await response.json()) as T
+  }
+
   return {
     kind: 'http',
     signup: (body) => request<AuthSession>('postAccountSignup', { body }),
@@ -128,6 +197,10 @@ export function createHttpApi(options: HttpApiOptions): WebApi {
       request<CheckoutSession>('postBillingCheckoutSessions', { body }),
     createPortalSession: () => request<PortalSession>('postBillingPortalSessions'),
     getDownloads: () => request<Downloads>('getDownloads'),
+    submitFeedback: (body) => postPublic<FeedbackAccepted>(PUBLIC_PATHS.feedback, body),
+    joinWaitlist: (body) => postPublic<WaitlistAccepted>(PUBLIC_PATHS.waitlist, body),
+    removeFromWaitlist: (body) =>
+      postPublic<RemovalAccepted>(PUBLIC_PATHS.waitlistRemoval, body),
   }
 }
 
@@ -178,6 +251,7 @@ export function createMockApi(options: MockApiOptions = {}): WebApi {
   let session: AuthSession | null = null
   let nextId = 1
   let nextCheckout = 1
+  const waitlist = new Map<string, WaitlistRequest>()
 
   function requireAccount(): { accountId: string; account: MockAccount } {
     if (!session) throw new ApiError('unauthorized', 'Sign in to continue.', 401)
@@ -373,6 +447,46 @@ export function createMockApi(options: MockApiOptions = {}): WebApi {
       // S9 publishes the installers. Until a release URL exists the site says so
       // instead of linking a file that is not there.
       return {}
+    },
+
+    async submitFeedback(body) {
+      if (body.website !== undefined && body.website.trim() !== '') {
+        return { status: 'received' }
+      }
+      if (!(FEEDBACK_CATEGORIES as readonly string[]).includes(body.category)) {
+        throw new ApiError('invalid_category', 'Choose what kind of feedback this is.', 400)
+      }
+      const message = body.message.trim()
+      if (message === '') throw new ApiError('invalid_message', 'Write a message.', 400)
+      if (message.length > 4000) {
+        throw new ApiError('invalid_message', 'Keep the message under 4000 characters.', 400)
+      }
+      const email = body.email?.trim().toLowerCase()
+      if (email !== undefined && email !== '' && !isEmail(email)) {
+        throw new ApiError('invalid_email', 'Enter a valid email address.', 400)
+      }
+      return { status: 'received' }
+    },
+
+    async joinWaitlist(body) {
+      if (body.website !== undefined && body.website.trim() !== '') {
+        return { status: 'joined' }
+      }
+      const email = body.email.trim().toLowerCase()
+      if (!isEmail(email)) throw new ApiError('invalid_email', 'Enter a valid email address.', 400)
+      const note = body.note?.trim()
+      if (note !== undefined && note.length > 1000) {
+        throw new ApiError('invalid_note', 'Keep the note under 1000 characters.', 400)
+      }
+      if (waitlist.has(email)) return { status: 'already_joined' }
+      waitlist.set(email, { email, ...(note ? { note } : {}) })
+      return { status: 'joined' }
+    },
+
+    async removeFromWaitlist(body) {
+      // The answer never says whether the address was on the list.
+      waitlist.delete(body.email.trim().toLowerCase())
+      return { status: 'ok' }
     },
   }
 }

@@ -1,6 +1,7 @@
 import { Pool } from 'pg'
 import { createApi } from '../app.js'
 import { createPaymentProvider } from '../adapters/payment/index.js'
+import { PostgresFeedbackStore } from '../adapters/postgres/feedback-store.js'
 import { PostgresStore } from '../adapters/postgres/pg-store.js'
 import { loadConfig } from '../config.js'
 
@@ -29,6 +30,7 @@ const api = createApi({
   store: PostgresStore.fromPool(pool),
   payment: createPaymentProvider(config.payment),
   config,
+  feedbackStore: new PostgresFeedbackStore(pool),
   peerAddress: (request) => requestIp?.(request) ?? null,
 })
 

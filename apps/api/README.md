@@ -45,6 +45,11 @@ run the real handlers with no socket and no database.
 | POST | `/billing/checkout-sessions` | bearer | 201 `{ url, expiresAt }` for `monthly` / `yearly`; writes nothing |
 | POST | `/billing/portal-sessions` | bearer | 201 `{ url, expiresAt }` for the provider's hosted billing portal; writes nothing |
 | GET | `/downloads` | – | Signed `.dmg` / `.exe` URLs |
+| POST | `/feedback` | – | S11, flag-gated: `{ category, message, email?, appVersion? }` |
+| POST | `/waitlist` | – | S11, flag-gated: `{ email, note? }`; deduped, 200 when already joined |
+| POST | `/waitlist/remove` | – | S11, flag-gated: always `{ status: "ok" }` |
+| GET | `/admin/feedback.csv` | admin bearer | S11, flag-gated CSV export |
+| GET | `/admin/waitlist.csv` | admin bearer | S11, flag-gated CSV export |
 
 All timestamps are **epoch milliseconds**. Errors are `{ code, message }`.
 
@@ -119,6 +124,16 @@ ignores the header): with `N` hops the resolver takes the `N`-th entry from the
 right of the chain, which is the address the outermost trusted proxy appended.
 Values that are not plain non-negative integers fall back to `0`. See
 `src/http/client-ip.ts`.
+
+## Feedback and waitlist (S11)
+
+Both features are off by default. Set `H1BOT_FEEDBACK_ENABLED=true` to mount the
+five routes above; the page flag on the website is `VITE_FEEDBACK=true`. Production
+refuses to start with the flag on when `H1BOT_FEEDBACK_ADMIN_TOKEN` is empty (the
+token is read from the environment only and never logged). Rate limits are
+process-local like the pairing limits: 5 requests / 10 minutes per IP on the three
+public forms and 30 / minute on the export. Storage is the `FeedbackStore` port
+(`src/feedback/store.ts`), with the Postgres adapter wired in `bin/serve.ts`.
 
 ## Migrations
 

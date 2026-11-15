@@ -2,7 +2,9 @@ import { Hero } from '../components/Hero'
 import { HowItWorks } from '../components/HowItWorks'
 import { RecoverBand } from '../components/RecoverBand'
 import { PlanPanel } from '../components/PlanPanel'
+import { WaitlistSection } from '../components/WaitlistSection'
 import { SiteFooter } from '../components/SiteFooter'
+import { FEEDBACK_ENABLED } from '../config/feedback'
 
 /**
  * W1: the landing page. The hero is its own full-viewport stage; everything
@@ -18,6 +20,7 @@ export function HomePage() {
         <div className="below-hero__inner">
           <HowItWorks />
           <RecoverBand />
+          {FEEDBACK_ENABLED ? <WaitlistSection /> : null}
           <PlanPanel />
           <SiteFooter />
         </div>
