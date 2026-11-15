@@ -2263,7 +2263,8 @@ no-op rather than a failure.
 
 **Final gates on `main` = `9f9eaf4`.** `bun install` root: exit 0 (454 packages, no changes,
 lockfile untouched). `bun run check`: exit 0, 266.5 s, 1667 pass / 0 fail / 3 skip and no
-lint warnings. `bun install` in `packages/opencode-core`: exit 0; its lockfile churn was reverted.
+lint warnings. `bun run build`: exit 0, 50.4 s (generated web files reverted afterwards). `bun install` in
+`packages/opencode-core`: exit 0; its lockfile churn was reverted.
 `bun run smoke:real` with the repo-root `.env`: **PASS**, exit code 0, 48.6 s (script 48.0 s), 15/15
 checks (bound folder; approval asked once; parked when killed; stale lease taken over; fresh
 approval after restart; approval asked once again; resumed step; done; executed once; report.md in
