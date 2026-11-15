@@ -366,15 +366,19 @@ from this backlog to make room for it.
 - **Date:** 2026-11-15
 - **Contract:** `packages/contracts/openapi/api.yaml`, line 375
   (`GET /approval-links/{linkId}`, `200` description).
-- **Change:** the line was
+- **Change:** a one-line YAML repair. The exact diff on
+  `packages/contracts/openapi/api.yaml` (`git diff c0-contracts --stat` is one
+  file, one line):
 
-  ```
-  description: Approval summary, including `status: expired` after the deadline
+  ```diff
+  -          description: Approval summary, including `status: expired` after the deadline
+  +          description: 'Approval summary, including `status: expired` after the deadline'
   ```
 
   YAML parses the second backticked colon as a nested mapping, so the whole
   document fails with `YAMLParseError: Nested mappings are not allowed in compact
-  mappings`. It is now a single-quoted scalar with doubled backticks.
+  mappings`. The repair is a single-quoted YAML scalar; the text is byte-for-byte
+  the same and no endpoint, field, schema or behaviour is added or changed.
 - **Why:** `bun run generate:api` in `apps/web` could not read the contract at
   all, which blocks the web build for every session, not just A1.
 - **Current workaround:** none; this is a one-line syntax fix with no semantic

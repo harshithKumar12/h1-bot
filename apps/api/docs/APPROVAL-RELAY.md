@@ -252,6 +252,34 @@ exists yet; it is kept so the email channel does not quietly become the design.
 | Relay down or laptop asleep | local channels keep working; the link is retried each tick; a queued decision lands on the next poll |
 | A decision races the local UI | one durable resolve wins; the other gets "already decided" and the UI shows the final state |
 
+## Live verification
+
+A1 was asked to prove the whole path with a real email provider, a browser sign-in
+and a running desktop build. **It was not run: this machine has no real email
+provider credentials.** The only `.env` on disk in this workspace belongs to an
+unrelated worktree and holds a model-provider key only; there are no
+`H1BOT_EMAIL_*`, relay signing key or control-plane credentials. No PASS is
+claimed, and `docs/qa/screens/approval-relay` was not created.
+
+| Step | Status |
+|---|---|
+| 1. Start `apps/api` against PGlite or Postgres | NOT RUN |
+| 2. Configure the real email provider | NOT RUN |
+| 3. Trigger one approval from a running desktop build | NOT RUN |
+| 4. Receive the email | NOT RUN |
+| 5. Open the link in a browser | NOT RUN |
+| 6. Sign in as the account | NOT RUN |
+| 7. Decide (approve) | NOT RUN |
+| 8. Confirm the desktop polls, verifies and executes exactly once via the scoped token | NOT RUN |
+| 9. Repeat with an expired link | NOT RUN |
+| 10. Repeat with a replayed link | NOT RUN |
+| 11. Screenshot each step into `docs/qa/screens/approval-relay` | NOT RUN |
+
+The fake-provider tests in `apps/api/test/approval-links.test.ts` and
+`packages/runtime-server/test/approval-relay*.test.ts` are the only executed
+evidence; see `docs/PROGRESS.md` (C1). HX17 is unticked until this table can be
+run.
+
 ## What this deliberately does not do
 
 - No phone app, push provider, SMS or hosted decision API beyond the routes

@@ -34,6 +34,8 @@ Thumbs.db
 *.log
 coverage/
 .turbo/
+junit*.xml
+*.apitest.txt
 
 # Local runtime data (SQLite lives in the user profile at runtime, never in-repo)
 *.sqlite

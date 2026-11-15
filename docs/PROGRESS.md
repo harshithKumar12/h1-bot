@@ -2165,11 +2165,12 @@ on. Every new surface is named behind a flag that defaults to **off**
 **Owner: C1. Branch `c1-approval-links`, based on `c0-contracts` (`5d7efbe`) because the
 relay port, feature flag and migration reservations are not on `main` (`7b030a5`).**
 
-The email channel of the approval relay is built end to end behind the
-`approval-link-relay` flag (off by default). With the flag off, no relay route exists.
-The web page, the desktop settings section and the desktop verifier are wired. The
-phone/push half of `apps/api/docs/APPROVAL-RELAY.md` is still design only; SMS is not
-implemented.
+The email channel of the approval relay is implemented end to end in code behind the
+`approval-link-relay` flag (off by default), with tests against the fake email
+adapter. With the flag off, no relay route exists. The web page, the desktop settings
+section and the desktop verifier are wired. The phone/push half of
+`apps/api/docs/APPROVAL-RELAY.md` is still design only; SMS is not implemented. The
+real-provider live run was requested but not executed (see Honest limits).
 
 ### What was added
 
@@ -2256,10 +2257,18 @@ replay, retry after a failed send, byte-stable canonical payload) and 3 route te
 
 ### Honest limits
 
-- No live control plane, real email provider or installed build was exercised. Every
-  relay test uses the in-memory store and the fake email adapter, and the desktop
-  verifier is tested against a generated Ed25519 key pair with a scripted transport.
-  The HTTP email adapter has unit coverage only (no vendor endpoint was called).
+- Every relay test uses the in-memory store and the fake email adapter, and the
+  desktop verifier is tested against a generated Ed25519 key pair with a scripted
+  transport. The HTTP email adapter has unit coverage only (no vendor endpoint was
+  called).
+- **Live verification was not run.** This machine has no real email provider
+  credentials: the only `.env` in the workspace belongs to an unrelated worktree and
+  holds a model-provider key only, and no `H1BOT_EMAIL_*`, relay signing key or
+  control-plane credentials are present. The requested start → email → browser sign-in
+  → decide → desktop execute run, the expired-link repeat and the replayed-link repeat
+  are all recorded as **NOT RUN** per step in `apps/api/docs/APPROVAL-RELAY.md`;
+  `docs/qa/screens/approval-relay` was not created. **HX17 is unticked** until that
+  table runs.
 - The email channel trusts the relay to authenticate the account (session plus CSRF)
   and then signs the decision. The desktop refuses forged decisions for requests it
   never registered, another install, changed arguments, an expired link and replays,
@@ -2270,9 +2279,12 @@ replay, retry after a failed send, byte-stable canonical payload) and 3 route te
 - The capability deliberately carries no expiry (install, request and args hash only)
   because the API may clamp a requested link expiry; link expiry is enforced from the
   stored binding. This is recorded in `docs/CONTRACT-REQUESTS.md`.
-- `packages/contracts/openapi/api.yaml` needed a one-character-class YAML fix (an
-  unquoted backticked colon) or `generate:api` could not parse the contract at all.
-  It is recorded in the contract request; `packages/contracts` is otherwise untouched.
+- `packages/contracts/openapi/api.yaml` is frozen but C0 left it syntactically invalid
+  (an unquoted backticked colon), which blocked `generate:api` for the web build. The
+  kept repair is exactly one file and one changed line, adds no endpoint, field or
+  behaviour, and is recorded in `docs/CONTRACT-REQUESTS.md` with the diff quoted; the
+  package is otherwise untouched. If the reviewer prefers no edit at all, revert that
+  commit hunk and the web build will need the same repair from S0 first.
 - Migration `005` landed before F1's `004`; the Postgres runner refuses back-filling,
   so F1 must take `006` in any database where `005` has already run. See
   `docs/MIGRATIONS.md`.
