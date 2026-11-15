@@ -19,6 +19,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
+| S11 | Skills catalog and four role-delegated runbooks | 5 | s11-skills-runbooks | in review | 2026-11-15 | Vendored `agency-agents@8ae6164` (engineering + examples, MIT, 71 files, the one nexus example excluded) and generated a typed 66-role catalog; four runbooks (Startup MVP, Enterprise feature, Marketing campaign, Incident response) plan one delegated child per step through `DelegationService`, so the gate and allow-list narrow the tools, never the prompt; catalog/start/status/checkpoint/resume/cancel routes behind `H1BOT_RUNBOOKS` (default off); 21 package tests + 5 runtime-server runbook tests including a fake-model Startup MVP run (9 children, 4 approvals), a denied shell call and a cancel at an open checkpoint; PR #36 open, not merged |
 
 ## Notes per session
 ### S0
@@ -2095,3 +2096,87 @@ keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`,
 tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and no acceptance run was started in this round; S10 owns run 6.
+
+### S11 - skills catalog and four runbooks (PR #36, branch `s11-skills-runbooks`, 2026-11-15)
+
+Opened as https://github.com/harshithKumar12/h1-bot/pull/36 against `main` (`7b030a5`), 106 files,
++29475/-5. Not merged here.
+
+- **Vendored snapshot.** `packages/skills-agency/vendor/agency-agents/` is
+  `msitarzewski/agency-agents@8ae6164602c95ca78828b148b9052460ee426885` (MIT, upstream
+  `LICENSE` verbatim). Scope is `engineering/**/*.md` + `examples/**/*.md`: 71 markdown files
+  (66 roles, 5 examples) copied byte for byte. `examples/nexus-spatial-discovery.md` is the one
+  exclusion and is recorded in `MANIFEST.json` next to a SHA-256 and byte count per file. All
+  72 committed blobs (`LICENSE` plus the 71 markdown files) hash identically to the upstream
+  commit's blobs, checked with `git ls-files -s` against `git rev-parse <upstream>:<path>`. A
+  package-local `.gitattributes` marks `vendor/** -text` because the catalog test hashes file
+  bytes and this machine has `core.autocrlf=true`. No upstream item named nexus remains in the
+  tree. Root `NOTICE` carries the "Open source licenses" entry; nothing is fetched at build or
+  run time except by the human-run vendor script.
+- **Catalog.** `scripts/build-catalog.ts` turns the markdown into `AGENCY_CATALOG` in
+  `src/generated/catalog.ts` (66 roles, 5 examples): front matter, name/description, the full
+  prompt text embedded as data, H2 sections as `skills`, and `toolNeeds` inferred
+  deterministically from the prompt with the evidence line kept per need. `build` runs
+  `build-catalog --check` before `tsc`, so a hand edit or a stale generated file fails the gate.
+- **Runbooks.** `RUNBOOKS` defines Startup MVP Build, Enterprise Feature Build, Multi-Channel
+  Marketing Campaign and Incident Response. Each asks one goal question, then names a role and
+  an executable tool need per step across 4+ phases that each end at a checkpoint.
+  `validateRunbooks` runs when `RunbookService` is constructed, so an unknown role, a tool the
+  role never declared, a dropped `{{goal}}` or a duplicate step id fails at boot.
+- **Delegation is the narrowing.** `RunbookService` (`packages/runtime-server/src/runbooks.ts`)
+  creates one parent container task that never calls a tool, then one real child task per step
+  through `DelegationService`, with the plan's exact `allowedTools` and risk cap.
+  `DurableRuntime.gateToolCall` refuses a call outside the child's allow-list
+  (`delegation_tool_denied`) before policy is consulted, so a role prompt cannot widen its own
+  grant. The risk cap follows the tier the policy table gives the granted family, so the
+  delegation never silently refuses work it just allowed: read-only steps are floored at
+  `tier1` because `DelegationSpec` in the frozen contracts excludes `tier0`, writers cap at
+  `tier2` (below deletes, credentials and out-of-workspace paths), and shell/network/browser
+  steps cap at `tier3`, where a call always asks the parent's human and `tier4` stays out of
+  reach. The only runtime change is an additive `attachDelegation(source)` so the service can
+  attach the delegation policy after `DurableRuntime.open`.
+- **Feature flag.** `H1BOT_RUNBOOKS` (default off) becomes `ServerConfig.runbooks`; the service
+  is only constructed when it is on and the catalog/runbook routes are only registered when the
+  service exists, so an existing install has no new route and no changed behaviour. Every route
+  is behind the same account gate as automation.
+- **Checkpoints and approvals.** A phase ends at `awaiting_checkpoint` and continues only after
+  `POST /api/runbooks/runs/:runId/checkpoints/:phaseId/approve`; `reject` cancels the parent.
+  A child that stalls on a tool approval parks the run as `waiting_approval` and the existing
+  approval routes decide it; `POST .../resume` then re-calls `runTask` on that child.
+  `POST .../cancel` settles the run as `cancelled`, cancels the child task in flight (so the
+  work stops rather than finishing behind a cancelled run) and marks the current phase and step
+  `cancelled` (their todos become `skipped`). No new
+  table and no migration: the run registry is in memory, while the work, approvals and child
+  tasks are the durable rows the rest of the app already owns.
+- **Verified** (`bun run --filter @h1bot/skills-agency build` / `lint` / `test`, from the repo
+  root): build exit 0 (`catalog is current: 66 roles, 5 examples`), lint exit 0, test exit 0,
+  21 pass / 0 fail / 917 expect() calls across 2 files. `packages/runtime-server`:
+  `bun test` exit 0, 131 pass / 0 fail (14 files), including the 5 new runbook tests; lint and
+  typecheck exit 0. `packages/runtime`: `bun test` exit 0, 129 pass / 0 fail. Root `bun run lint`
+  exit 0 (with `--deny-warnings`) and `bun run typecheck` exit 0 across 13 packages.
+- **Root `bun run test` is not claimed.** It was attempted once and failed on one pre-existing
+  timing-sensitive test: `harness-acceptance` test 10 (the budget loop, which never touches this
+  feature) exceeded bun's 5 s default at 7.2 s under the thirteen-package parallel load. The same
+  file also crossed 5 s (5.1-6.1 s) when run alone on this machine while the desktop suite was
+  winding down, and passes in 4.56 s in isolation with `--timeout 30000`; `bun test` in
+  `packages/runtime-server` then passed again at 130 / 0. Nothing in this branch changes budgets,
+  the policy evaluator or that test's path.
+- **Fake-model Startup MVP run.** `packages/runtime-server/test/runbooks.test.ts` runs the
+  Startup MVP definition against the fake harness: nine delegated children, four human-approved
+  checkpoints, every child `done`, the parent `done` with nine done todos, and a read-only
+  reviewer whose allow-list has no `write_file` or `shell`. A second run scripts the read-only
+  `scope` child to call `shell`: the run fails with the gate's refusal, the child task is
+  `failed`, and every later step is still `pending`. A third run cancels at the first open
+  checkpoint: the run stays `cancelled` (the phase loop does not wake up as a rejection), the
+  completed phase's steps stay `done`, the later phases stay `pending`, the parent task is
+  `cancelled`, and approving the abandoned checkpoint is refused with `409`. The same file
+  asserts both routes are 404 with the flag off.
+- **Scope of the shared edits.** Root `package.json` (workspaces + the lint package list),
+  `bun.lock`, `NOTICE`, `CHECKLIST.md` and this file; one additive runtime method. No migration
+  number was used (`docs/MIGRATIONS.md` does not exist on `main`) and `packages/contracts` is
+  untouched.
+- **Not done, and not claimed:** the run registry is in memory, so a restart loses a run's own
+  bookkeeping and any open checkpoint (child tasks and approvals stay durable); no renderer
+  screen consumes these routes yet; rejecting a checkpoint cancels the parent instead of
+  re-planning; and the four runbooks are validated as data, not measured for prompt quality.
+

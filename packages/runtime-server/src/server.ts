@@ -34,6 +34,13 @@ import {
 import type { SecretsPort } from '@h1bot/contracts'
 import { SECRET_KEYS } from '@h1bot/contracts'
 import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
+import {
+  AGENCY_CATALOG,
+  RUNBOOKS,
+  findRunbook,
+  planRunbook,
+  type RunbookDefinition,
+} from '@h1bot/skills-agency'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
 import { CheckpointService } from './checkpoints.js'
@@ -59,6 +66,7 @@ import {
 } from './views.js'
 import type { BotWorkspaceStore } from './workspace-store.js'
 import type { HarnessBridge } from './bridge.js'
+import type { RunbookService } from './runbooks.js'
 import { readWorkspaceTree } from './workspace-tree.js'
 
 /**
@@ -78,6 +86,8 @@ export interface LocalServerOptions {
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
   readonly automation: AutomationService
+  /** Skills catalog and runbook runs; absent when `H1BOT_RUNBOOKS` is off. */
+  readonly runbooks?: RunbookService
   readonly workspaceStore: BotWorkspaceStore
   readonly pairing: DevicePairingService
   readonly settings: SettingsStore
@@ -396,6 +406,68 @@ function readUiFile(root: string | null, pathname: string, method: string): { bo
     // An unknown path with no extension is a client-side route: hand it the SPA
     // shell. A missing asset stays a 404 instead of returning HTML for a script.
     return extname(decoded) === '' ? readUiFileBytes(join(directory, 'index.html')) : null
+  }
+}
+
+/**
+ * A runbook as the UI reads it: the definition plus the delegation plan every
+ * step will be given. `{{goal}}` stays in `detail`; it is replaced per run.
+ */
+function toRunbookView(runbook: RunbookDefinition): Record<string, unknown> {
+  const plan = new Map(planRunbook(runbook).map((entry) => [entry.stepId, entry]))
+  return {
+    id: runbook.id,
+    name: runbook.name,
+    goalPrompt: runbook.goalPrompt,
+    summary: runbook.summary,
+    phases: runbook.phases.map((phase) => ({
+      id: phase.id,
+      title: phase.title,
+      summary: phase.summary,
+      checkpoint: phase.checkpoint,
+      steps: phase.steps.map((step) => {
+        const entry = plan.get(step.id)
+        return {
+          id: step.id,
+          title: step.title,
+          detail: step.detail,
+          roleId: step.roleId,
+          roleName: entry?.roleName ?? step.roleId,
+          toolNeeds: [...step.toolNeeds],
+          permissionLevel: entry?.permissionLevel ?? 'read_only',
+          maxRiskTier: entry?.maxRiskTier ?? 'tier1',
+          allowedTools: entry?.allowedTools ?? [],
+        }
+      }),
+    })),
+  }
+}
+
+function catalogView(): Record<string, unknown> {
+  return {
+    source: AGENCY_CATALOG.source,
+    roles: AGENCY_CATALOG.roles.map((role) => ({
+      id: role.id,
+      division: role.division,
+      name: role.name,
+      description: role.description,
+      ...(role.color === undefined ? {} : { color: role.color }),
+      ...(role.emoji === undefined ? {} : { emoji: role.emoji }),
+      ...(role.vibe === undefined ? {} : { vibe: role.vibe }),
+      file: role.file,
+      skills: role.skills,
+      toolNeeds: role.toolNeeds,
+      sha256: role.sha256,
+    })),
+    examples: AGENCY_CATALOG.examples.map((example) => ({
+      id: example.id,
+      kind: example.kind,
+      title: example.title,
+      file: example.file,
+      roleIds: example.roleIds,
+      sha256: example.sha256,
+    })),
+    runbooks: RUNBOOKS.map((runbook) => toRunbookView(runbook)),
   }
 }
 
@@ -1140,6 +1212,112 @@ export function createRequestHandler(
         }),
       )
       return
+    }
+
+    // ----------------------------------------------------------- skills/runbooks
+    if (options.runbooks !== undefined && route[0] === 'skills') {
+      if (route.length === 2 && route[1] === 'catalog' && method === 'GET') {
+        sendJson(res, 200, catalogView())
+        return
+      }
+      throw notFound('unknown_route', 'That skills route does not exist.')
+    }
+    if (options.runbooks !== undefined && route[0] === 'runbooks') {
+      const service = options.runbooks
+      if (route.length === 1 && method === 'GET') {
+        sendJson(res, 200, RUNBOOKS.map((runbook) => toRunbookView(runbook)))
+        return
+      }
+      if (route.length === 2 && route[1] === 'runs' && method === 'GET') {
+        sendJson(res, 200, service.list(automationAccount()))
+        return
+      }
+      if (route.length === 2 && route[1] !== 'runs' && method === 'GET') {
+        const runbook = findRunbook(route[1] as string)
+        if (runbook === undefined) throw notFound('unknown_runbook', 'That runbook does not exist.')
+        sendJson(res, 200, toRunbookView(runbook))
+        return
+      }
+      if (route.length === 3 && route[1] !== 'runs' && route[2] === 'start' && method === 'POST') {
+        const runbook = findRunbook(route[1] as string)
+        if (runbook === undefined) throw notFound('unknown_runbook', 'That runbook does not exist.')
+        const accountId = automationAccount()
+        const body = await readJson(req)
+        const goal = str(body.goal)
+        if (goal === null) throw badRequest('invalid_goal', 'A runbook run needs a goal.')
+        const botId = str(body.botId)
+        if (botId === null) throw badRequest('invalid_bot', 'A runbook run needs a bot.')
+        const bot = await options.runtime.getBot(botId)
+        if (bot === null) throw notFound('unknown_bot', 'That bot does not exist.')
+        await requireWritableBot(botId)
+        const check = await options.entitlement.checkStartTask()
+        if (!check.allowed) {
+          throw planBlocked(check.code ?? 'plan_blocked', check.reason ?? 'Your plan has ended.')
+        }
+        const readiness = await checkModelReady(
+          options.settings,
+          options.secrets,
+          parseModel(body.model) ?? bot.model,
+        )
+        if (!readiness.ready) throw conflict(readiness.code, readiness.message)
+        sendJson(
+          res,
+          201,
+          await service.start({
+            runbookId: runbook.id,
+            goal,
+            botId,
+            accountId,
+            workspaceDir: str(body.workspaceDir) ?? workspaceDirFor(bot.id),
+            model: readiness.model,
+          }),
+        )
+        return
+      }
+      if (route.length === 3 && route[1] === 'runs' && method === 'GET') {
+        sendJson(res, 200, service.status(automationAccount(), route[2] as string))
+        return
+      }
+      if (
+        route.length === 4 &&
+        route[1] === 'runs' &&
+        route[3] === 'resume' &&
+        method === 'POST'
+      ) {
+        sendJson(res, 200, service.resume(automationAccount(), route[2] as string))
+        return
+      }
+      if (
+        route.length === 4 &&
+        route[1] === 'runs' &&
+        route[3] === 'cancel' &&
+        method === 'POST'
+      ) {
+        sendJson(res, 200, await service.cancel(automationAccount(), route[2] as string))
+        return
+      }
+      if (
+        route.length === 6 &&
+        route[1] === 'runs' &&
+        route[3] === 'checkpoints' &&
+        (route[5] === 'approve' || route[5] === 'reject') &&
+        method === 'POST'
+      ) {
+        const accountId = automationAccount()
+        const body = await readJson(req)
+        const by = str(body.by) ?? 'human'
+        const runId = route[2] as string
+        const phaseId = route[4] as string
+        sendJson(
+          res,
+          200,
+          route[5] === 'approve'
+            ? service.approveCheckpoint(accountId, runId, phaseId, by)
+            : service.rejectCheckpoint(accountId, runId, phaseId, by),
+        )
+        return
+      }
+      throw notFound('unknown_route', 'That runbook route does not exist.')
     }
 
     // ---------------------------------------------------------------- automation

@@ -22,7 +22,8 @@
     "@h1bot/contracts": "workspace:*",
     "@h1bot/harness-adapter": "workspace:*",
     "@h1bot/runtime": "workspace:*",
-    "@h1bot/safety": "workspace:*"
+    "@h1bot/safety": "workspace:*",
+    "@h1bot/skills-agency": "workspace:*"
   },
   "h1bot": {
     "owner": "S7",

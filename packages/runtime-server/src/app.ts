@@ -41,6 +41,7 @@ import { RuntimeEventHub } from './event-hub.js'
 import { InstanceLock } from './instance-lock.js'
 import { PolicyApprovalPermission } from './policy-permission.js'
 import { createRequestHandler, type LocalServerOptions } from './server.js'
+import { RunbookService } from './runbooks.js'
 import { BotWorkspaceStore } from './workspace-store.js'
 
 function startingHandler(
@@ -102,6 +103,8 @@ export interface LocalServerHandle {
   readonly approvals: ApprovalBroker
   readonly harness: HarnessBridge
   readonly automation: AutomationService
+  /** Skills catalog and runbook runs; null unless `H1BOT_RUNBOOKS` is on. */
+  readonly runbooks: RunbookService | null
   readonly recovery: RecoveryReport
   readonly descriptorPath: string
   readonly startedAt: number
@@ -347,6 +350,13 @@ export async function startLocalServer(
     })
     automation = automationService
 
+    // The skills catalog and the four runbooks. Built after the runtime because
+    // it attaches the delegation policy the child tasks are gated by; boot
+    // resumes no work until later, so nothing can run before it is attached.
+    const runbookService: RunbookService | null = config.runbooks
+      ? new RunbookService({ runtime: activeRuntime, now, logger })
+      : null
+
     const requestedPort = options.port ?? config.port
     const requestedHost = options.host ?? config.host
     let handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void =
@@ -375,6 +385,7 @@ export async function startLocalServer(
       approvals,
       harness: harnessBridge,
       automation,
+      ...(runbookService === null ? {} : { runbooks: runbookService }),
       workspaceStore,
       pairing,
       settings: settingsStore,
@@ -482,6 +493,7 @@ export async function startLocalServer(
       approvals,
       harness: harnessBridge,
       automation,
+      runbooks: runbookService,
       recovery,
       descriptorPath,
       startedAt,

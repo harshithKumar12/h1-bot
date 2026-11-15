@@ -1,0 +1,29 @@
+{
+  "name": "@h1bot/skills-agency",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pinned snapshot of the agency-agents engineering division and examples, parsed into a typed role catalog, plus four runbooks that delegate phases to role sub-agents.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "module": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "vendor": "bun run scripts/vendor.ts",
+    "build:catalog": "bun run scripts/build-catalog.ts",
+    "build": "bun run scripts/build-catalog.ts --check && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "lint": "oxlint src scripts test"
+  },
+  "dependencies": {
+    "@h1bot/contracts": "workspace:*"
+  },
+  "h1bot": {
+    "owner": "S11",
+    "items": "Skills catalog and runbooks"
+  }
+}

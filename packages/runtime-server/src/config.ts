@@ -51,6 +51,12 @@ export interface ServerConfig {
   /** How often scheduled automation triggers are checked. */
   readonly automationTickMs: number
   /**
+   * Serve the skills catalog and the runbook routes. Off by default: the
+   * feature is new, so an existing install behaves exactly as before until the
+   * operator opts in.
+   */
+  readonly runbooks: boolean
+  /**
    * How often open approval requests are swept: notify a new ask, remind, then
    * escalate (HX3/HX4). A plain interval keeps the retry loop durable.
    */
@@ -147,6 +153,7 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     autoResume: readBoolean(env.H1BOT_AUTO_RESUME, true),
     maxConcurrency: readInt(env.H1BOT_MAX_CONCURRENCY, 4, 1),
     automationTickMs: readInt(env.H1BOT_AUTOMATION_TICK_MS, 30_000, 1_000),
+    runbooks: readBoolean(env.H1BOT_RUNBOOKS, false),
     approvalTickMs: readInt(env.H1BOT_APPROVAL_TICK_MS, 30_000, 1_000),
     version: readString(env.H1BOT_VERSION) ?? '0.0.0',
   }

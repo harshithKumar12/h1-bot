@@ -19,7 +19,7 @@ import {
   type SecretsPort,
 } from '@h1bot/contracts'
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from '@h1bot/harness-adapter'
-import { DurableRuntime } from '@h1bot/runtime'
+import { DurableRuntime, type StepRunner } from '@h1bot/runtime'
 import { InMemorySecretStore } from '@h1bot/safety'
 import { loadServerConfig, startLocalServer, type LocalServerHandle } from '../src/index.js'
 
@@ -117,6 +117,11 @@ export interface TestServerOptions {
   readonly entitlement?: Partial<Entitlement> | null
   readonly now?: number
   readonly autoResume?: boolean
+  /**
+   * Script the steps the way a harness would, for tests that need a tool call.
+   * Defaults to the runtime's harness-backed runner.
+   */
+  readonly stepRunner?: StepRunner
   /** Reuse an on-disk database (defaults to `:memory:`). */
   readonly dbPath?: string
   /** Reuse an on-disk data dir (defaults to a throwaway temp dir). */
@@ -210,6 +215,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     secrets,
     snapshotDir: config.snapshotDir,
     ownerId: 'test-owner',
+    ...(options.stepRunner === undefined ? {} : { stepRunner: options.stepRunner }),
     ...(options.now === undefined ? {} : { now: () => now }),
   })
 
