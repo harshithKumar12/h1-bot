@@ -372,7 +372,7 @@ paths:
       security: []
       responses:
         '200':
-          description: Approval summary, including `status: expired` after the deadline
+          description: "Approval summary, including `status: expired` after the deadline"
           content:
             application/json:
               schema:

@@ -19,7 +19,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
-| C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
+| C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). OpenAPI line 375 is now double-quoted so strict YAML parses and the OpenAPI assertions run. `CHECKLIST.md` gains an appended `## Feature build (FB1–FB9)` section (FB1–FB11, all unticked, flags off). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
 
 ## Notes per session
 ### S0
@@ -2127,6 +2127,23 @@ on. Every new surface is named behind a flag that defaults to **off**
   - `TranscriptionPort` / `InMemoryTranscription` (empty clip = empty text, fatal bad
     MIME, scripted retryable failure).
   - `ApprovalLinkRelayPort` / `InMemoryApprovalLinkRelay` (create/summary/decide/poll).
+- **YAML fix**: the `GET /approval-links/{linkId}` 200 `description` held an unquoted
+  `` `status: expired` `` scalar; the colon-space made it invalid YAML for a strict
+  parser. Only that line changed — the value is now double-quoted and the whole
+  document parses (PyYAML 6.0.3, `openapi 3.1.0`, 19 paths, 27 schemas), which also
+  lets the OpenAPI assertions in `new-contracts.test.ts` run instead of being
+  short-circuited by a parse error. Because the document now parses, the `apps/web`
+  build regenerated its tracked contract client (`src/api/generated/{types,operations}.ts`),
+  which now carries the new feedback, waitlist and approval-link operations. That diff
+  is purely additive generated output; no web behaviour was changed by hand.
+
+### Checklist
+
+`CHECKLIST.md` gains a new appended section, `## Feature build (FB1–FB9)`, with one
+line noting the features are gated by this PR's flags and default off, then FB1–FB9
+plus FB10 voice input and FB11 computer use. All eleven rows are **unticked**: the
+flags are off and nothing is wired into a production path. No existing row was
+renamed, renumbered or reticked.
 - **Feature flags** (`src/flags/feature-flags.ts`): `feedback`, `waitlist`,
   `approval-link-relay`, `runbook-catalog`, `connectors`, `memory`, `browser-driver`,
   `computer-driver`, `transcription`; all default off.
@@ -2145,12 +2162,22 @@ on. Every new surface is named behind a flag that defaults to **off**
 | Typecheck | `bun run --filter @h1bot/contracts typecheck` | **PASS** (exit 0) |
 | Test | `bun test` in `packages/contracts` | **PASS** (83 pass, 0 fail, 392 expect calls, 4 files) |
 | Build | `bun run --filter @h1bot/contracts build` | **PASS** (exit 0) |
+| Root lint | `bun run lint` | **PASS** (exit 0) |
+| Root typecheck | `bun run typecheck` | **PASS** (exit 0, 12 workspaces) |
+| Root test | `bun run test` | **PASS** (exit 0; 1667 pass, 0 fail across 12 workspaces) |
+| Root build | `bun run build` | **PASS** (exit 0) |
+
+The first `bun run test` attempt exited 1 but its detail was lost to my output
+filter; the captured rerun is the recorded result above (per workspace: design-tokens
+4, contracts 83, notifier 44, harness-adapter 83, automation 291, web 98, api 121,
+safety 387, sandbox 27, runtime 129, runtime-server 126, desktop 274 — all 0 fail).
 
 ### Honest limits
 
 - Nothing is implemented in `apps/api`, `packages/runtime` or the desktop. The
   OpenAPI is the contract; F1/A1/R1/M1/P1 are **reserved numbers**, not migrations.
-  No checklist row matches this contract work, so none was ticked.
+  The new `## Feature build (FB1–FB9)` section records FB1–FB11, all unticked, so no
+  checklist row claims this contract work is done.
 - The relay double checks that a decision carries a signature, a nonce and the right
   scope; it does not verify cryptography. Signature verification against the paired
   device key, and the capability check, stay on the desktop as designed in

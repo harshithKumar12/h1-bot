@@ -187,3 +187,18 @@ Verification run on `harness-adapt` after the HX wiring (code at `2b09105`, the 
 - `bun run build` exit 0
 - `bun test test/harness-acceptance.test.ts` in `packages/runtime-server` exit 0, 14 pass / 0 fail / 260 expect() calls, 9.98 s — the 12 scenarios above plus task-start pre-flight (one bundle, the task keeps running, no re-dry-run after restart) and ten hours of independent work while an ask stays open
 - Still not done, and not claimed: notification delivery is at-most-once with no retry/backoff beyond `tick`; phone approval is design-only (`apps/api/docs/APPROVAL-RELAY.md`); HX6 has no containers or VMs
+
+## Feature build (FB1–FB9)
+These rows are gated by the feature flags added in this PR and each flag defaults to off; none of them is wired into a production path yet.
+
+- [ ] FB1 feedback page and API
+- [ ] FB2 waitlist form and API
+- [ ] FB3 skills catalog vendored and pinned
+- [ ] FB4 runbook engine and four runbooks
+- [ ] FB5 runbook UI in the sessions layout
+- [ ] FB6 approval by email link
+- [ ] FB7 browser control and live view
+- [ ] FB8 per-bot memory
+- [ ] FB9 proactive monitoring
+- [ ] FB10 voice input
+- [ ] FB11 computer use
