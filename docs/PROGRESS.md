@@ -2586,3 +2586,70 @@ with `Win32_Process`).
 **Not run / out of scope.** There is no Electron binary on this machine, so the packaged
 Electron-hosted Chromium adapter (designed over `webContents.debugger`) is documented, not claimed.
 Computer use, multiple tabs, downloads and file pickers are not implemented.
+
+### Merge captain - four-PR round (#40, #38, #39, #41), 2026-11-15
+
+A fresh clone from `main` at `ea869f5`; root and `packages/opencode-core` installs clean. Baseline on
+clean `main` before any merge: lint 0, typecheck 0, test 0 (1667 pass / 0 fail / 3 skip), build 0; the
+applied array ended at `0009_notifications`.
+
+Merged in order, each rebased onto the latest `main`, gates run on the branch, CI checked on the exact
+merged head (the only red accepted is `macOS universal .dmg`, which fails in 1 s on a bad runner label
+on every branch):
+
+| PR | Branch | Merge commit | lint | typecheck | test | build |
+|---|---|---|---|---|---|---|
+| #40 M1 | `s11-memory` | `3d9d0ea` | 0 | 0 | 0 (1696 pass / 0 fail / 3 skip) | 0 |
+| #39 V1 | `s3-voice` | `a018ff7` | 0 | 0 | 0 (1742 pass / 0 fail / 3 skip) | 0 |
+| #41 B1 | `fb7-browser` | `06f644a` | 0 | 0 | 0 (1788 pass / 0 fail / 5 skip) | 0 |
+
+**P1 (#38, `fb9-connectors`) not merged.** Its head `c240f77` still named the migration `0012_ports`,
+its array had no `0011_memory`, and its own `docs/MIGRATIONS.md` called the number "provisional until
+M1 merges (rule 6)". That is this round's stop condition: a branch still claiming `0012` or an earlier
+number, or not sitting after `0011_memory`, is reported rather than renumbered by the merge captain.
+It needs the author's rename to `0013_ports` with the ledger row updated in the same commit.
+
+**Migrations after this round.** The applied array ends `0009_notifications`, `0011_memory`. M1 wrote
+`0011`; V1 and B1 consumed no number, and `docs/MIGRATIONS.md` records FB7's zero-number decision.
+`0010_runbook_catalog` (R1) and `0012` (P1) remain reservations; the next free runtime number for a
+new branch is `0013` once P1 takes `0012`.
+
+**Conflict resolutions.** M1 needed none. V1 rebased over M1 with five union conflicts (`Icon.tsx`,
+`mock-workspace.ts`, `types.ts`, `app.ts`, test `helpers.ts`), all keeping both sides. B1 rebased over
+M1+V1 with seven (`CHECKLIST.md`, `SidePanel.tsx`, `types.ts`, `MIGRATIONS.md`, `PROGRESS.md` twice,
+`app.ts` twice, test `helpers.ts` twice), all keeping both sides; `app.ts` ends with one `features?`
+field plus `transcription?` and `browserBackend?`, and `CHECKLIST.md` keeps one FB7 row and one FB8
+row, both ticked. No feature code was edited beyond conflict resolution.
+
+**Lockfile.** No PR touches `bun.lock`. Regenerating it from scratch upgraded oxlint 1.91.0 to 1.93.0
+plus several transitive packages, which would change the lint toolchain between baseline and merge, so
+the merged tree keeps main's lock; `bun install` reports "no changes" on every branch.
+
+**Test surface, every change.** All new coverage is additive: M1 added four files and one expected
+migration name; V1 added four files and two optional test-server fields; B1 added eight files
+(automation 5, runtime-server 2, desktop 1) and two optional test-server fields. Nothing was deleted,
+renamed or skipped. Two desktop assertions changed wording, not strength: "No browser session yet"
+became "Browser control is not wired", because the placeholder now states the honest flag-off state.
+The two skips B1 adds are the opt-in real-Chromium suites, which run under `H1BOT_BROWSER_E2E=1` and
+pass there. One desktop test in `workspace-browser.test.tsx` failed once under full-suite load
+(assertion on the subscription callback) and passed 5/5 in isolation and in a clean full re-run; the
+file was not changed.
+
+**Checklist.** FB7 and FB8 are ticked; X4 stays unticked with "(browser half landed ...; computer use
+still pending)"; D15 is ticked on V1's scripted chain evidence (injected audio -> transcription route
+-> fake endpoint -> draft inserted, never sent) plus the ready/unauthorized/unsupported/unreachable
+probe tests.
+
+**Post-merge gates on `06f644a`.** `bun install` (no changes); `bun run lint` 0, `bun run typecheck`
+0, `bun run test` 0 (1788 pass / 0 fail / 5 skip), `bun run build` 0; `bun install` in
+`packages/opencode-core` 0 with its lock churn reverted. `bun run smoke:real` against the root `.env`:
+15/15 PASS (`bound folder`, `approval asked once`, `parked when killed`, `stale lease taken over`,
+`fresh approval after restart`, `approval asked once again`, `resumed step`, `done`, `executed once`,
+`report.md in bound folder`, `no sandbox for bound bot`, `draft waits`, `draft command`,
+`draft cancelled`, `logs clean`), elapsed 50.8 s, exit 0.
+
+**Secrets.** `git ls-files` filtered for `.env|.sqlite|.db|.pem|secret|key` gives 45 matches, one more
+than before the merge because B1 added `packages/runtime-server/test/browser-secret.test.ts`; no real
+`.env`, `.sqlite`, `.db` or `.pem` is tracked (the four `.env.example` files are templates). The
+approval signing key is still `approval.signingKey` in the OS credential store through `SecretsPort`,
+not a file in the tree. No installer was built and no acceptance run was attempted in this round.
