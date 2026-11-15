@@ -56,6 +56,18 @@ export {
   type PairingStatus,
 } from './pairing-service.js'
 export { SETTING_KEYS, SettingsStore, type RuntimeSettings } from './settings.js'
+export {
+  DEFAULT_TRANSCRIPTION_MAX_BYTES,
+  DEFAULT_TRANSCRIPTION_MODEL,
+  TranscriptionService,
+  silentWavProbe,
+  transcriptionEndpoint,
+  type TranscriptionCapability,
+  type TranscriptionInput,
+  type TranscriptionServiceOptions,
+  type TranscriptionSettings,
+  type TranscriptionStatus,
+} from './transcription.js'
 export { ApprovalBroker, type ApprovalBrokerOptions, type ApprovalView } from './approvals.js'
 export {
   HarnessApprovalService,

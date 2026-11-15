@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { assertLoopbackBind } from '@h1bot/safety'
+import { DEFAULT_TRANSCRIPTION_MODEL } from './transcription.js'
 
 /**
  * Runtime configuration for the local server (S7).
@@ -55,6 +56,14 @@ export interface ServerConfig {
    * escalate (HX3/HX4). A plain interval keeps the retry loop durable.
    */
   readonly approvalTickMs: number
+  /**
+   * Push-to-talk transcription (D15), the `transcription` feature flag. Off by
+   * default: the routes do not exist and the composer offers no microphone.
+   */
+  readonly transcription: boolean
+  /** Model sent to `<endpoint>/audio/transcriptions`; the OpenAI-compatible default. */
+  readonly transcriptionModel: string
+  readonly transcriptionTimeoutMs: number
   readonly version: string
 }
 
@@ -148,6 +157,11 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     maxConcurrency: readInt(env.H1BOT_MAX_CONCURRENCY, 4, 1),
     automationTickMs: readInt(env.H1BOT_AUTOMATION_TICK_MS, 30_000, 1_000),
     approvalTickMs: readInt(env.H1BOT_APPROVAL_TICK_MS, 30_000, 1_000),
+    // One switch for the contract's `transcription` feature flag. The renderer
+    // has its own half (`VITE_H1BOT_TRANSCRIPTION`); either side alone is inert.
+    transcription: readBoolean(env.H1BOT_TRANSCRIPTION, false),
+    transcriptionModel: readString(env.H1BOT_TRANSCRIPTION_MODEL) ?? DEFAULT_TRANSCRIPTION_MODEL,
+    transcriptionTimeoutMs: readInt(env.H1BOT_TRANSCRIPTION_TIMEOUT_MS, 30_000, 1_000),
     version: readString(env.H1BOT_VERSION) ?? '0.0.0',
   }
 }

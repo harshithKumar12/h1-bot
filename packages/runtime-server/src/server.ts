@@ -45,6 +45,7 @@ import { badRequest, conflict, LocalServerError, notFound, planBlocked } from '.
 import type { DevicePairingService, PairDeviceInput } from './pairing-service.js'
 import type { SettingsStore } from './settings.js'
 import { UNCONFIGURED_MODEL, checkModelReady, testModelConnection } from './settings.js'
+import type { TranscriptionService } from './transcription.js'
 import { RuntimeEventHub } from './event-hub.js'
 import { inspectLock } from './instance-lock.js'
 import { handleMemoryRoute } from './memory-routes.js'
@@ -93,6 +94,8 @@ export interface LocalServerOptions {
   readonly logger?: (line: string) => void
   /** Injected `fetch` for the Test connection call (tests); defaults to global. */
   readonly fetchImpl?: typeof fetch
+  /** Push-to-talk (D15); absent means the two routes do not exist. */
+  readonly transcription?: TranscriptionService | null
 }
 
 /**
@@ -173,6 +176,22 @@ function parseTodos(value: unknown): TodoInput[] | undefined {
     })
   }
   return todos
+}
+
+/**
+ * Decode the base64 audio the renderer sends. The loopback guard already caps
+ * the JSON body; this rejects anything that is not plain base64 before the
+ * bytes reach the provider.
+ */
+function decodeAudio(value: unknown): Uint8Array {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw badRequest('invalid_audio', 'A recording is required.')
+  }
+  const text = value.trim()
+  if (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
+    throw badRequest('invalid_audio', 'That recording is not valid base64 audio.')
+  }
+  return new Uint8Array(Buffer.from(text, 'base64'))
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -1078,6 +1097,41 @@ export function createRequestHandler(
       return
     }
 
+    // ----------------------------------------------------------- transcription
+    if (
+      route.length === 2 &&
+      route[0] === 'transcription' &&
+      route[1] === 'status' &&
+      method === 'GET'
+    ) {
+      const service = options.transcription
+      if (service === null || service === undefined) {
+        throw notFound('unknown_route', 'That route does not exist.')
+      }
+      sendJson(res, 200, await service.status({ fresh: query.get('fresh') === '1' }))
+      return
+    }
+    if (route.length === 1 && route[0] === 'transcription' && method === 'POST') {
+      const service = options.transcription
+      if (service === null || service === undefined) {
+        throw notFound('unknown_route', 'That route does not exist.')
+      }
+      const body = await readJson(req)
+      const mimeType = str(body.mimeType)
+      if (mimeType === null) throw badRequest('invalid_audio', 'A recording needs its audio type.')
+      const language = optionalStr(body.language)
+      sendJson(
+        res,
+        200,
+        await service.transcribe({
+          bytes: decodeAudio(body.audio),
+          mimeType,
+          ...(language === undefined ? {} : { language }),
+        }),
+      )
+      return
+    }
+
     // ---------------------------------------------------------------- pairing
     if (route.length === 1 && route[0] === 'pairing' && method === 'GET') {
       const accountId = options.entitlement.accountId
@@ -1120,6 +1174,8 @@ export function createRequestHandler(
     }
     if (route.length === 1 && route[0] === 'settings' && method === 'PATCH') {
       await options.settings.patch(await readJson(req))
+      // The endpoint or key may have changed; the transcription probe is stale.
+      options.transcription?.reset()
       // The patch answer carries `hasKey` too, so the dialog can update its
       // "a key is saved" state without a second round trip.
       sendJson(res, 200, await settingsView())

@@ -7,6 +7,7 @@ import {
   type LiveStep,
   type ThreadItem,
 } from '../../data/types'
+import type { VoiceInput } from '../../data/transcription'
 import { Icon } from '../ui/Icon'
 import { Avatar } from '../ui/Avatar'
 import { StatusPill } from '../ui/StatusPill'
@@ -25,6 +26,8 @@ export interface Props {
   readonly lockedReason: string | null
   /** Set when nothing is configured to run a model; blocks the composer (F4). */
   readonly modelProblem?: string | null
+  /** Push-to-talk (D15); absent unless the transcription flag is on. */
+  readonly voice?: VoiceInput
   readonly readOnly: boolean
   readonly decidingId: string | null
   /** True while a parked task whose ask can no longer be answered is restarting. */
@@ -125,6 +128,7 @@ export function Thread({
   onOpenSettings,
   onOpenHarness,
   onTogglePanel,
+  voice,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [atBottom, setAtBottom] = useState(true)
@@ -317,6 +321,7 @@ export function Thread({
             modelProblem={modelProblem}
             onSend={onSend}
             onOpenSettings={onOpenSettings}
+            {...(voice === undefined ? {} : { voice })}
           />
         </div>
       )}

@@ -1497,6 +1497,50 @@
   cursor: not-allowed;
 }
 
+/* Push-to-talk (D15). A recording is visible two ways: the button pulses and a
+   line of text says what is happening (theme.css already stills animation for
+   prefers-reduced-motion). */
+.composer__mic {
+  color: var(--text-soft);
+  flex: none;
+}
+
+.composer__mic:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.composer__mic--recording {
+  color: var(--danger);
+  animation: mic-recording 1.4s ease-in-out infinite;
+}
+
+@keyframes mic-recording {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.composer__voice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.composer__voice--muted {
+  color: var(--text-faint);
+}
+
+.composer__voice--error {
+  color: var(--danger);
+}
+
 .composer__attachments {
   padding: 0 4px;
 }

@@ -9,6 +9,7 @@ import type {
 import type { PairingClient } from './pairing-client'
 import type { HarnessClientPort, HarnessPreviewVariant } from './harness'
 import type { MemoryClient } from './memory'
+import type { VoiceInput } from './transcription'
 
 /**
  * Renderer-local view models. Bots, threads, routines and the account are not
@@ -315,6 +316,11 @@ export interface DesktopDeps {
   settings: SettingsClient
   /** Harness routes (approvals, budget, take-over); absent in the mock preview. */
   harness?: HarnessClientPort
+  /**
+   * Push-to-talk (D15). Absent unless `VITE_H1BOT_TRANSCRIPTION` is set and a
+   * live local server is attached; the composer then renders exactly as before.
+   */
+  voice?: VoiceInput
   /**
    * Dev-only: `?preview=harness*` attaches fixture harness routes and opens the
    * panel on launch so a screenshot can capture it. Never set by a live launch.

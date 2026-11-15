@@ -49,7 +49,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] D12 Settings: model key entry (write-only), permissions, account [S3]
 - [x] D13 Plans, trial and expiry banners; locked states for new bots and tasks [S3]
 - [x] D14 Approval prompts UI [S3]
-- [ ] D15 Voice input in composer [NEXT] [S3]
+- [x] D15 Voice input in composer [S3]
 
 ## Agent and task management
 - [x] G1 Create, edit, delete bots [S3, S4]

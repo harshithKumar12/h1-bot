@@ -22,6 +22,7 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from '@h1bot/harness-adapter'
 import { DurableRuntime } from '@h1bot/runtime'
 import { InMemorySecretStore } from '@h1bot/safety'
 import { loadServerConfig, startLocalServer, type LocalServerHandle } from '../src/index.js'
+import type { TranscriptionService } from '../src/index.js'
 
 /**
  * Test-only doubles. No network, no OS credential store, no real model key.
@@ -139,6 +140,10 @@ export interface TestServerOptions {
   readonly configureModel?: boolean
   /** Open the injected runtime with the `memory` feature flag on (M1/FB8). */
   readonly memory?: boolean
+  /** Push-to-talk service (D15); omit to exercise the flag-off routes. */
+  readonly transcription?: TranscriptionService | null
+  /** Receives the server's own log lines (already redacted); default discards them. */
+  readonly logger?: (line: string) => void
 }
 
 /** The endpoint and model name a configured test install uses. */
@@ -224,9 +229,10 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     runtime,
     autoResume: options.autoResume ?? false,
     writeDescriptor: false,
-    logger: () => undefined,
+    logger: options.logger ?? (() => undefined),
     now: () => now,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.transcription === undefined ? {} : { transcription: options.transcription }),
   })
 
   const token = handle.token

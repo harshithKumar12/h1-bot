@@ -7,7 +7,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S0 | Vendor OpenCode, rename, docs, contracts | 0 | s0-foundation | done | 2026-11-03 | Vendored `opencode@ce8ca308`, renamed to `@h1bot/*`, phone-home off; contracts and tokens frozen; wave 1 unblocked |
 | S1 | Website | 1 | s1-web | in review | 2026-11-04 | `apps/web` React 19 + Vite; W1–W4, W6, W8 ticked; W5/W7 wait on the real API (see below); 87 tests, build 86.9 kB JS / 7.2 kB CSS gzip |
 | S2 | Control-plane API | 1 | s2-api | done | 2026-11-04 | A1–A9 on Postgres with forward-only migrations; one-time pairing codes (hashed, single-use, rate-limited, transactional with device creation); account profile, checkout and billing-portal sessions; trusted-proxy-aware per-IP limits; 110 tests including real SQL on embedded Postgres |
-| S3 | Desktop UI and animation | 1 | s3-desktop-v2 | in review | 2026-11-08 | Calm three-pane renderer per `docs/design-desktop.md`: bots rail, thread with task strip, Bot tools pane; live-only boot with a blocking service-error page; neutral model settings; 153 desktop tests green; screenshots in `docs/qa/screens/desktop-v2`; PR open, not merged |
+| S3 | Desktop UI and animation | 1 | s3-desktop-v2, s3-voice | in review | 2026-11-15 | Calm three-pane renderer per `docs/design-desktop.md`: bots rail, thread with task strip, Bot tools pane; live-only boot with a blocking service-error page; neutral model settings; D15 push-to-talk voice input added on `s3-voice`; 300 desktop + 146 server tests green, including a scripted end-to-end voice test with no microphone; screenshots in `docs/qa/screens/desktop-v2`; PR open, not merged |
 | S7 | Local server, integration, observability | 2 | s7-integration | in review | 2026-11-05 | Loopback HTTP/SSE server, single-instance lock, cached entitlement + A7 gates, approvals, diagnostics and a real desktop bridge; 55 server + 88 desktop tests green; PR open; H7 waits on a real-model smoke run, D11/G1/G2/D13 on S9/real-app smoke |
 | S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
@@ -360,6 +360,80 @@ Each session edits only its own row and its own notes block. Status: not started
   pairing-status read. Recorded in `docs/CONTRACT-REQUESTS.md` and the README.
 - Checklist: nothing newly ticked. D11 still waits on S9's end-to-end deep link; G1/G2 and
   D13 still depend on S4/S7 persistence and real-entitlement smoke tests.
+
+#### Voice input (D15) — branch `s3-voice`, 2026-11-15
+
+- **Push-to-talk in the composer, behind two flags.** `H1BOT_TRANSCRIPTION=1` on the
+  loopback server and `VITE_H1BOT_TRANSCRIPTION=1` for the renderer. Either one alone is
+  inert: without the server flag `GET /api/transcription/status` and
+  `POST /api/transcription` answer `404 unknown_route` exactly as before, and without the
+  renderer flag `DesktopDeps.voice` is absent, so the composer renders the same DOM as
+  before (a test asserts the microphone and the voice lines are missing).
+- **The key never reaches the renderer.** `TranscriptionService`
+  (`packages/runtime-server/src/transcription.ts`) reads the endpoint and provider from
+  the persisted Settings (`modelEndpoint`, `model.provider`) and the key through
+  `SecretsPort` (`SECRET_KEYS.modelApiKey(provider)`), then posts multipart audio to
+  `<endpoint>/audio/transcriptions` and returns text only. Model `whisper-1`
+  (`H1BOT_TRANSCRIPTION_MODEL`), timeout 30 s (`H1BOT_TRANSCRIPTION_TIMEOUT_MS`). Both
+  settings are read on every call, so a change takes effect without a restart.
+- **Support is proven, not assumed.** The microphone appears only after a real probe: a
+  150 ms silent WAV POST. Only HTTP 200 is `ready`; 401/403 → `unauthorized`,
+  400/404/405/501 → `unsupported`, anything else or a network/timeout failure →
+  `unreachable`. The answer is cached for 10 minutes (`status({ fresh: true })` bypasses
+  it) and dropped by `PATCH /api/settings`, so changing the endpoint or key re-probes. Any
+  non-`ready` answer shows its reason instead of a microphone.
+- **Audio crosses as base64 JSON** (`{ audio, mimeType, language? }`) because the loopback
+  client and guard are JSON-only. 512 KB raw cap (413 `audio_too_large`), base64 validated
+  before the provider sees it, and the server's existing 8 MB body limit is untouched.
+  Provider bodies, the endpoint and the key are never echoed: every failure maps to a
+  fixed code and message (`transcription_unauthorized` 502, `transcription_unsupported`
+  409, `transcription_rate_limited` 429, `transcription_failed` 502,
+  `transcription_unreachable` 502, `transcription_not_configured`/
+  `transcription_key_missing` 409, `invalid_audio` 400).
+- **The transcript is a draft.** It is appended to the composer text (one space after an
+  existing draft), the textarea is focused and nothing is sent — sending stays an explicit
+  action. A denied microphone, a missing device, a busy device, an empty transcript and a
+  failed request each produce one fixed, actionable line; no device names, stack text or
+  provider text. A read-only plan replaces the whole composer with the existing notice, so
+  it offers no microphone either.
+- **The whole chain is tested without a microphone.** `apps/desktop/test/voice-e2e.test.tsx`
+  starts the real loopback server in a child Bun process (the durable runtime loads
+  `bun:sqlite` at import, so jsdom cannot host it) and points it at a fake
+  OpenAI-compatible endpoint on a second real port. A capture stub hands over a known audio
+  buffer; the real `HttpTranscriptionPort`/`LocalApiClient` post it; the composer receives
+  `summarise the build log` as a draft and never sends it. The same test asserts the
+  endpoint saw both the silent-WAV probe and the recording (its bytes arrive intact) with
+  `Bearer <key>`, that every renderer request carried the per-launch token and stayed on
+  the loopback URL, and that no renderer request, console line or server log line contains
+  the key. Only the device is replaced: the transport, routes, service, provider call and
+  draft insertion are the shipped ones. That is why D15 stays ticked.
+- **Every probe outcome has its own line.** Composer tests pin `ready` (microphone enabled,
+  no warning line) and one test each for `unauthorized`, `unsupported` and `unreachable`
+  (no microphone, that state's own actionable line). Server tests pin the cache itself: a
+  read at 9 minutes reuses the answer, `?fresh=1` re-probes immediately, a read after 11
+  minutes re-probes; and `PATCH /api/settings` drops a cached `unsupported`, so the next
+  `GET /api/transcription/status` re-probes and can flip to `ready`.
+- **Verified on this machine:** root `bun run lint` (`--deny-warnings`) exit 0; root
+  `bun run typecheck` (all 12 workspace packages) exit 0; runtime-server `bun test`
+  **146 pass / 0 fail** (126 before + 20 new); desktop `build` (two `tsc` projects +
+  `vite build`) exit 0 with renderer 385.61 kB JS / 42.93 kB CSS; desktop `vitest run`
+  **37 files / 300 tests pass** (274 before + 26 new). **Not verified:** a real microphone
+  against a real transcription provider (this box has neither), so the first live run stays
+  unverified; the device is the only replaced piece, and the rest of the chain — capture
+  contract, loopback routes, service, provider call, draft insertion — is exercised end to
+  end by `voice-e2e.test.tsx`.
+- CI on the code head (`0c7863a`): `Desktop checks` PASS (2m 41s) and the PR `checks` job
+  PASS. `QA release — macOS DMG` fails in 1 s with "The configuration
+  `macos-14-arm64-us-default` is not supported", a runner-label problem in that workflow
+  rather than anything in this change.
+- `packages/runtime-server` is S7-owned. D15 has to transcribe through the loopback server
+  or the key would reach the renderer, so that edit is additive (one module, two routes,
+  three config fields, one injection seam in `startLocalServer`) and inert unless
+  `H1BOT_TRANSCRIPTION=1`. No contract change was needed: `TranscriptionPort`,
+  `TranscriptionRequest`/`TranscriptionResult` and `InMemoryTranscription` already exist.
+  No migration: `docs/MIGRATIONS.md` records `TranscriptionPort` as intentionally
+  stateless (P1 covers the ports; there is no audio table).
+
 ### S4
 - Built `packages/runtime` on Bun's built-in `bun:sqlite` (no new runtime dependency;
   a local ambient declaration covers the driver because registry access was offline).
