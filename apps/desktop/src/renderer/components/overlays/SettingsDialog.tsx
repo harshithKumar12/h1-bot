@@ -35,6 +35,14 @@ function messageOf(error: unknown, fallback: string): string {
   return fallback
 }
 
+/** The local API's own status, when the error came from it. */
+function statusOf(error: unknown): number | null {
+  const status = (error as { status?: unknown } | null)?.status
+  return typeof status === 'number' ? status : null
+}
+
+type ApprovalState = 'loading' | 'off' | 'ready' | 'unpaired' | 'error'
+
 export function SettingsDialog({
   settings,
   secrets,
@@ -63,6 +71,11 @@ export function SettingsDialog({
   const [testMessage, setTestMessage] = useState<string | null>(null)
   const [confirmingSignOut, setConfirmingSignOut] = useState(false)
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [approvalState, setApprovalState] = useState<ApprovalState>('loading')
+  const [approvalAddress, setApprovalAddress] = useState('')
+  const [approvalSaving, setApprovalSaving] = useState(false)
+  const [approvalTesting, setApprovalTesting] = useState(false)
+  const [approvalMessage, setApprovalMessage] = useState<string | null>(null)
 
   // The endpoint, model name and "is a key saved" come from the runtime, which
   // stores them in its own database. Browser storage is never used (F4).
@@ -94,6 +107,36 @@ export function SettingsDialog({
       active = false
     }
   }, [])
+
+  // Approval email is optional infrastructure: the flag decides whether the
+  // local server has the routes at all, so a 404 hides the section instead of
+  // offering a control that cannot work.
+  useEffect(() => {
+    const client = settings.approvalEmail
+    if (client === undefined) {
+      setApprovalState('off')
+      return
+    }
+    let active = true
+    void client
+      .read()
+      .then((view) => {
+        if (!active) return
+        setApprovalAddress(view.address)
+        setApprovalState('ready')
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        const status = statusOf(error)
+        setApprovalState(status === 404 ? 'off' : status === 409 ? 'unpaired' : 'error')
+        if (status !== 404) {
+          setApprovalMessage(messageOf(error, 'Could not read the approval email setting.'))
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [settings])
 
   const applyView = (view: { modelEndpoint: string | null; model: { model: string } | null; hasKey: boolean }): void => {
     setEndpoint(view.modelEndpoint ?? '')
@@ -174,6 +217,40 @@ export function SettingsDialog({
       setTestMessage(messageOf(error, 'Could not test the connection. Try again.'))
     } finally {
       setTesting(false)
+    }
+  }
+
+  const saveApprovalAddress = async (): Promise<void> => {
+    const client = settings.approvalEmail
+    if (client === undefined) return
+    const address = approvalAddress.trim()
+    setApprovalSaving(true)
+    setApprovalMessage(null)
+    try {
+      const view = await client.save(address)
+      setApprovalAddress(view.address)
+      setApprovalState('ready')
+      setApprovalMessage('Saved. Approval requests will be emailed here.')
+      onToast('Approval email saved')
+    } catch (error) {
+      setApprovalMessage(messageOf(error, 'Could not save the approval address. Try again.'))
+    } finally {
+      setApprovalSaving(false)
+    }
+  }
+
+  const sendApprovalTest = async (): Promise<void> => {
+    const client = settings.approvalEmail
+    if (client === undefined) return
+    setApprovalTesting(true)
+    setApprovalMessage(null)
+    try {
+      const result = await client.test()
+      setApprovalMessage(`Test sent to ${result.to}. It has no approval link.`)
+    } catch (error) {
+      setApprovalMessage(messageOf(error, 'Could not send the test email. Try again.'))
+    } finally {
+      setApprovalTesting(false)
     }
   }
 
@@ -310,6 +387,65 @@ export function SettingsDialog({
                 : 'The bot can run commands, still bounded to its workspace folder.'}
           </p>
         </section>
+
+        {approvalState === 'off' ? null : (
+          <section className="settings__section" aria-labelledby="settings-approval-email">
+            <h3 id="settings-approval-email" className="settings__title">
+              Approval email
+            </h3>
+            <p className="settings__text">
+              Sensitive steps can wait for a decision in your inbox. H1bot emails a link with a redacted summary; the
+              link works once and expires, and opening it changes nothing. You approve or reject on the page while
+              signed in as {account.email}. This computer must be online for a decision to be carried out.
+            </p>
+
+            <div className="field-row">
+              <label className="field field--grow">
+                <span className="field__label">Send approvals to</span>
+                <input
+                  type="email"
+                  value={approvalAddress}
+                  onChange={(event) => setApprovalAddress(event.target.value)}
+                  placeholder={account.email}
+                  autoComplete="email"
+                  spellCheck={false}
+                  aria-label="Approval email address"
+                  disabled={approvalState !== 'ready'}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn--primary settings__inline-btn"
+                onClick={() => void saveApprovalAddress()}
+                disabled={
+                  approvalState !== 'ready' || approvalSaving || approvalAddress.trim() === ''
+                }
+              >
+                {approvalSaving ? 'Saving...' : 'Save address'}
+              </button>
+            </div>
+
+            <div className="settings__row">
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void sendApprovalTest()}
+                disabled={approvalState !== 'ready' || approvalTesting}
+              >
+                <Icon name="message" size={14} />
+                {approvalTesting ? 'Sending...' : 'Send test email'}
+              </button>
+              <span className="settings__status" role="status">
+                {approvalState === 'loading'
+                  ? 'Reading the approval email setting…'
+                  : approvalState === 'unpaired'
+                    ? 'Pair this computer with an account to use approval email.'
+                    : approvalMessage ??
+                      'A decision is only carried out while this computer is running H1bot.'}
+              </span>
+            </div>
+          </section>
+        )}
 
         {onExportDiagnostics === undefined ? null : (
           <section className="settings__section" aria-labelledby="settings-diagnostics">

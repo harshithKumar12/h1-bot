@@ -42,6 +42,7 @@ import { ControlPlaneError } from './control-plane.js'
 import { buildDiagnostics } from './diagnostics.js'
 import { EntitlementService } from './entitlement.js'
 import { badRequest, conflict, LocalServerError, notFound, planBlocked } from './errors.js'
+import type { ApprovalRelay } from './approval-relay.js'
 import type { DevicePairingService, PairDeviceInput } from './pairing-service.js'
 import type { SettingsStore } from './settings.js'
 import { UNCONFIGURED_MODEL, checkModelReady, testModelConnection } from './settings.js'
@@ -88,6 +89,8 @@ export interface LocalServerOptions {
   readonly redactor?: Redactor
   /** Durable approvals, budgets, take-over and sandbox (WP-H). */
   readonly harness?: HarnessBridge
+  /** Approval email (A1); present only when the relay flag is on. */
+  readonly approvalRelay?: ApprovalRelay
   readonly now?: () => number
   readonly logger?: (line: string) => void
   /** Injected `fetch` for the Test connection call (tests); defaults to global. */
@@ -1140,6 +1143,31 @@ export function createRequestHandler(
         }),
       )
       return
+    }
+
+    // ---------------------------------------------------------- approval email
+    // A1: the desktop has only a device credential (no browser session and no
+    // CSRF cookie), so these routes pass that credential to the control plane
+    // and nothing else. With the flag off the routes do not exist at all.
+    if (options.approvalRelay !== undefined) {
+      const relay = options.approvalRelay
+      if (route.length === 1 && route[0] === 'approval-email' && method === 'GET') {
+        sendJson(res, 200, await relay.readSettings())
+        return
+      }
+      if (route.length === 1 && route[0] === 'approval-email' && method === 'PUT') {
+        const body = await readJson(req)
+        const address = str(body.address)
+        if (address === null) {
+          throw badRequest('invalid_approval_email', 'Enter the email address that should receive approvals.')
+        }
+        sendJson(res, 200, await relay.saveAddress(address))
+        return
+      }
+      if (route.length === 2 && route[0] === 'approval-email' && route[1] === 'test' && method === 'POST') {
+        sendJson(res, 200, await relay.sendTest())
+        return
+      }
     }
 
     // ---------------------------------------------------------------- automation

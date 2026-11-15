@@ -25,6 +25,7 @@ import {
   SqliteSandboxStore,
 } from '../../sandbox/src/index.js'
 import { ApprovalBroker } from './approvals.js'
+import { ApprovalRelay } from './approval-relay.js'
 import { wireHarness, type HarnessBridge } from './bridge.js'
 import { AutomationService } from './automation.js'
 import { SqliteAutomationStore } from './automation-store.js'
@@ -103,6 +104,8 @@ export interface LocalServerHandle {
   readonly harness: HarnessBridge
   readonly automation: AutomationService
   readonly recovery: RecoveryReport
+  /** Present only when the approval-link relay flag is on and a key is pinned. */
+  readonly approvalRelay?: ApprovalRelay
   readonly descriptorPath: string
   readonly startedAt: number
   close(): Promise<void>
@@ -184,6 +187,7 @@ export async function startLocalServer(
   let heartbeat: ReturnType<typeof setInterval> | null = null
   let approvalTick: ReturnType<typeof setInterval> | null = null
   let approvalTicking = false
+  let approvalPoll: ReturnType<typeof setInterval> | null = null
   let automation: AutomationService | null = null
   let settings: SettingsStore | null = null
   let closed = false
@@ -309,6 +313,30 @@ export async function startLocalServer(
     // holds a promise, socket or thread open.
     const harnessBridge = wireHarness({ runtime: activeRuntime, sandbox, policy, now })
 
+    // A1: the approval-link relay is opt-in and never required for boot. A flag
+    // without a pinned key would email links nobody can verify, so it stays off
+    // and says so once.
+    let relay: ApprovalRelay | null = null
+    if (config.approvalLinkRelay) {
+      if (config.approvalRelayPublicKey === null) {
+        logger('approval link relay is enabled but H1BOT_APPROVAL_RELAY_PUBLIC_KEY is unset; email is off')
+      } else {
+        relay = new ApprovalRelay({
+          baseUrl: config.apiBaseUrl,
+          publicKey: config.approvalRelayPublicKey,
+          signingKey: harnessBridge.service.signingKey,
+          settings: settingsStore,
+          secrets,
+          approvals: harnessBridge.service,
+          now,
+          timeoutMs: config.controlPlaneTimeoutMs,
+          ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+          logger,
+        })
+        harnessBridge.service.setRelay(relay)
+      }
+    }
+
     const entitlement = new EntitlementService({
       accountId: config.accountId,
       client: null,
@@ -379,6 +407,7 @@ export async function startLocalServer(
       pairing,
       settings: settingsStore,
       recovery,
+      ...(relay === null ? {} : { approvalRelay: relay }),
       startedAt,
       getPort: () => actualPort,
       now,
@@ -436,6 +465,17 @@ export async function startLocalServer(
     }, config.approvalTickMs)
     if (typeof approvalTick.unref === 'function') approvalTick.unref()
 
+    // A1: claim queued email decisions on their own timer, and once at boot so
+    // a decision made while the computer was offline still lands promptly.
+    if (relay !== null) {
+      const linkRelay = relay
+      void linkRelay.pollOnce().catch(() => undefined)
+      approvalPoll = setInterval(() => {
+        void linkRelay.pollOnce().catch(() => undefined)
+      }, config.approvalRelayPollMs)
+      if (typeof approvalPoll.unref === 'function') approvalPoll.unref()
+    }
+
     if (options.autoResume ?? config.autoResume) {
       for (const taskId of recovery.resumable) {
         void activeRuntime.runTask(taskId).catch((error: unknown) => {
@@ -449,6 +489,8 @@ export async function startLocalServer(
       closed = true
       if (heartbeat !== null) clearInterval(heartbeat)
       if (approvalTick !== null) clearInterval(approvalTick)
+      if (approvalPoll !== null) clearInterval(approvalPoll)
+      harnessBridge.service.setRelay(null)
       automationService.close()
       approvals.close()
       await harnessBridge.close()
@@ -483,6 +525,7 @@ export async function startLocalServer(
       harness: harnessBridge,
       automation,
       recovery,
+      ...(relay === null ? {} : { approvalRelay: relay }),
       descriptorPath,
       startedAt,
       close,
@@ -490,6 +533,7 @@ export async function startLocalServer(
   } catch (error) {
     if (heartbeat !== null) clearInterval(heartbeat)
     if (approvalTick !== null) clearInterval(approvalTick)
+    if (approvalPoll !== null) clearInterval(approvalPoll)
     automation?.close()
     approvals.close()
     if (server !== null) {

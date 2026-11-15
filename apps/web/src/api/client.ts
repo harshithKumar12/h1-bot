@@ -131,6 +131,58 @@ export function createHttpApi(options: HttpApiOptions): WebApi {
   }
 }
 
+/** The platform's network function, named once so other modules can type it. */
+export type FetchLike = typeof globalThis.fetch
+
+export interface JsonRequestInit {
+  readonly method: string
+  readonly body?: unknown
+  /** Send the stored bearer token; defaults to true. */
+  readonly auth?: boolean
+  /** Value for the relay's CSRF header. */
+  readonly csrf?: string
+  /** Query parameters, already decoded. */
+  readonly search?: Readonly<Record<string, string>>
+}
+
+/**
+ * JSON transport for endpoints that are additive to the generated contract.
+ * Network access stays in this module so the website has exactly one place that
+ * talks to the API.
+ */
+export function createJsonRequester(options: HttpApiOptions) {
+  const doFetch = options.fetchImpl ?? globalThis.fetch
+  const base = options.baseUrl.replace(/\/$/, '')
+
+  return async function requestJson<T>(path: string, init: JsonRequestInit): Promise<T> {
+    const query =
+      init.search === undefined
+        ? ''
+        : `?${new URLSearchParams(init.search).toString()}`
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+    if (init.csrf !== undefined) headers['x-h1bot-csrf'] = init.csrf
+    if (init.auth !== false) {
+      const token = options.getToken?.() ?? null
+      if (!token) throw new ApiError('unauthorized', 'Sign in to continue.', 401)
+      headers.Authorization = `Bearer ${token}`
+    }
+
+    const response = await doFetch(`${base}${path}${query}`, {
+      method: init.method,
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    })
+
+    if (!response.ok) {
+      const payload = await readError(response)
+      throw new ApiError(payload.code, payload.message, response.status)
+    }
+    if (response.status === 204) return undefined as T
+    return (await response.json()) as T
+  }
+}
+
 async function readError(response: Response): Promise<{ code: string; message: string }> {
   try {
     const parsed: unknown = await response.json()

@@ -30,6 +30,10 @@ export function conflict(code: string, message: string): ApiError {
   return new ApiError(409, code, message)
 }
 
+export function forbidden(code: string, message: string): ApiError {
+  return new ApiError(403, code, message)
+}
+
 export function rateLimited(retryAfterMs: number): ApiError {
   const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000))
   return new ApiError(429, 'rate_limited', 'Too many attempts. Try again shortly.', {

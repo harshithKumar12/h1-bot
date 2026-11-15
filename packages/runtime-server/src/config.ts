@@ -55,6 +55,18 @@ export interface ServerConfig {
    * escalate (HX3/HX4). A plain interval keeps the retry loop durable.
    */
   readonly approvalTickMs: number
+  /**
+   * Approval-link relay (A1): off unless the build turns it on. Email is the
+   * only channel that ships; SMS stays behind the same interface.
+   */
+  readonly approvalLinkRelay: boolean
+  /** How often the desktop claims queued email decisions. */
+  readonly approvalRelayPollMs: number
+  /**
+   * Base64 SPKI DER Ed25519 public key the relay signs decisions with. `null`
+   * when unset, which disables decisions rather than trusting anything.
+   */
+  readonly approvalRelayPublicKey: string | null
   readonly version: string
 }
 
@@ -148,6 +160,9 @@ export function loadServerConfig(env: Record<string, string | undefined> = proce
     maxConcurrency: readInt(env.H1BOT_MAX_CONCURRENCY, 4, 1),
     automationTickMs: readInt(env.H1BOT_AUTOMATION_TICK_MS, 30_000, 1_000),
     approvalTickMs: readInt(env.H1BOT_APPROVAL_TICK_MS, 30_000, 1_000),
+    approvalLinkRelay: readBoolean(env.H1BOT_FEATURE_APPROVAL_LINK_RELAY, false),
+    approvalRelayPollMs: readInt(env.H1BOT_APPROVAL_RELAY_POLL_MS, 15_000, 1_000),
+    approvalRelayPublicKey: readString(env.H1BOT_APPROVAL_RELAY_PUBLIC_KEY),
     version: readString(env.H1BOT_VERSION) ?? '0.0.0',
   }
 }

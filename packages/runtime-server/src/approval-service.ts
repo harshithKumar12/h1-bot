@@ -65,6 +65,15 @@ export interface PreflightBundleResult {
   readonly bundleId?: string
 }
 
+/**
+ * The approval-link relay, seen from the scheduler. It registers a link for an
+ * open request and owns retries; a failure here must never stop a tick, because
+ * the local notification path is independent of email.
+ */
+export interface ApprovalRelayHook {
+  sweep(open: readonly ApprovalRequestRecord[]): Promise<void>
+}
+
 export interface HarnessApprovalServiceOptions {
   readonly runtime: DurableRuntime
   /** Toast/webhook/email fan-out. Omit when only the inbox is used. */
@@ -121,6 +130,8 @@ export class HarnessApprovalService {
   private readonly now: () => number
   private readonly decisionUrlFor: (requestId: string, action: DecisionAction) => string
   private readonly autonomyFor: (botId: string) => AutonomyLevel
+  /** Attached after boot (the relay needs this service); absent when the flag is off. */
+  private relay: ApprovalRelayHook | null = null
 
   constructor(options: HarnessApprovalServiceOptions) {
     this.runtime = options.runtime
@@ -278,7 +289,17 @@ export class HarnessApprovalService {
     for (const request of sweep.escalations) {
       if (await this.notifyOnce(request, 'escalation', now)) escalations.push(request)
     }
+    if (this.relay !== null) {
+      // Registration is idempotent and retried here, so a relay outage delays
+      // the email instead of losing it. The hook never throws.
+      await this.relay.sweep(open)
+    }
     return { notified, reminders, escalations, expired: sweep.expired }
+  }
+
+  /** Connects the approval-link relay (null detaches it). */
+  setRelay(hook: ApprovalRelayHook | null): void {
+    this.relay = hook
   }
 
   /** Rejects every still-open request for a task; used by cancel and shutdown. */

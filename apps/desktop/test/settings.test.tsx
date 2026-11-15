@@ -163,8 +163,57 @@ describe('settings (D12)', () => {
     expect(within(dialog).getByText('The bot can read files but cannot change them.')).toBeInTheDocument()
   })
 
-  it('confirms sign out and keeps local history', async () => {
+  it('manages the approval email address and sends a test', async () => {
     const deps = await makeDeps()
+    const client = deps.settings.approvalEmail
+    expect(client).toBeDefined()
+    if (client === undefined) return
+    const save = vi.spyOn(client, 'save')
+    const test = vi.spyOn(client, 'test')
+    renderWorkspace(deps)
+
+    const dialog = openSettings()
+    const input = await within(dialog).findByLabelText('Approval email address')
+    await waitFor(() => expect(input).toBeEnabled())
+    expect(input).toHaveValue('preview@local')
+    expect(
+      within(dialog).getByText(/This computer must be online for a decision to be carried out/),
+    ).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'owner@example.test' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save address' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith('owner@example.test'))
+    expect(
+      await within(dialog).findByText('Saved. Approval requests will be emailed here.'),
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send test email' }))
+    await waitFor(() => expect(test).toHaveBeenCalledTimes(1))
+    expect(
+      await within(dialog).findByText('Test sent to owner@example.test. It has no approval link.'),
+    ).toBeInTheDocument()
+  })
+
+  it('hides approval email when the build has no relay client', async () => {
+    const base = (await makeDeps()).settings
+    // A build without the feature flag has the three methods absent.
+    const deps = await makeDeps({
+      settings: {
+        read: () => base.read(),
+        save: (patch) => base.save(patch),
+        test: (values) => base.test(values),
+      },
+    })
+    renderWorkspace(deps)
+
+    const dialog = openSettings()
+    await loaded(dialog)
+    expect(within(dialog).queryByRole('heading', { name: 'Approval email' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('Approval email address')).not.toBeInTheDocument()
+  })
+
+  it('confirms sign out and keeps local history', async () => {    const deps = await makeDeps()
     const { onSignOut } = renderWorkspace(deps)
 
     const dialog = openSettings()

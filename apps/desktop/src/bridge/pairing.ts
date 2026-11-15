@@ -1,5 +1,8 @@
 import type { ModelRef, PairingCode } from '@h1bot/contracts'
 import type {
+  ApprovalEmailClient,
+  ApprovalEmailTestResult,
+  ApprovalEmailView,
   ConnectionTestResult,
   ModelSettingsView,
   SettingsPatch,
@@ -112,6 +115,16 @@ export class HttpSettingsClient {
 
   read(): Promise<RuntimeSettingsView> {
     return this.client.get<RuntimeSettingsView>('/api/settings')
+  }
+
+  /**
+   * Approval email (A1). These three calls are device-authenticated by the
+   * local server; the renderer never holds the device credential itself.
+   */
+  readonly approvalEmail: ApprovalEmailClient = {
+    read: () => this.client.get<ApprovalEmailView>('/api/approval-email'),
+    save: (address: string) => this.client.put<ApprovalEmailView>('/api/approval-email', { address }),
+    test: () => this.client.post<ApprovalEmailTestResult>('/api/approval-email/test'),
   }
 
   save(patch: SettingsPatch): Promise<RuntimeSettingsView> {

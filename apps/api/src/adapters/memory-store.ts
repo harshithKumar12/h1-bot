@@ -1,9 +1,15 @@
 import {
   AccountNotFoundError,
+  DuplicateApprovalLinkError,
   DuplicateEmailError,
   type AccountProfilePatch,
   type AccountRecord,
   type ApiStore,
+  type ApprovalAuditRecord,
+  type ApprovalDecisionRecord,
+  type ApprovalEmailSettingsRecord,
+  type ApprovalLinkRecord,
+  type ApprovalLinkRefresh,
   type DeviceRecord,
   type EntitlementRecord,
   type PairingCodeRecord,
@@ -37,6 +43,10 @@ export class MemoryStore implements ApiStore {
   private readonly subscriptions = new Map<string, SubscriptionRecord>()
   private readonly webhookEvents = new Set<string>()
   private readonly pairingCodes = new Map<string, PairingCodeRecord>()
+  private readonly approvalLinks = new Map<string, ApprovalLinkRecord>()
+  private readonly approvalDecisions = new Map<string, ApprovalDecisionRecord>()
+  private readonly approvalEmailSettings = new Map<string, ApprovalEmailSettingsRecord>()
+  private readonly approvalAudits = new Map<string, ApprovalAuditRecord>()
 
   async transaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
     // Snapshot every collection so a thrown error discards partial writes, like
@@ -51,6 +61,10 @@ export class MemoryStore implements ApiStore {
       subscriptions: new Map(this.subscriptions),
       webhookEvents: new Set(this.webhookEvents),
       pairingCodes: new Map(this.pairingCodes),
+      approvalLinks: new Map(this.approvalLinks),
+      approvalDecisions: new Map(this.approvalDecisions),
+      approvalEmailSettings: new Map(this.approvalEmailSettings),
+      approvalAudits: new Map(this.approvalAudits),
     }
 
     try {
@@ -64,6 +78,10 @@ export class MemoryStore implements ApiStore {
       restoreMap(this.subscriptions, state.subscriptions)
       restoreSet(this.webhookEvents, state.webhookEvents)
       restoreMap(this.pairingCodes, state.pairingCodes)
+      restoreMap(this.approvalLinks, state.approvalLinks)
+      restoreMap(this.approvalDecisions, state.approvalDecisions)
+      restoreMap(this.approvalEmailSettings, state.approvalEmailSettings)
+      restoreMap(this.approvalAudits, state.approvalAudits)
       throw error
     }
   }
@@ -227,5 +245,108 @@ export class MemoryStore implements ApiStore {
       return consumed
     }
     return null
+  }
+
+  async createApprovalLink(record: ApprovalLinkRecord): Promise<void> {
+    for (const existing of this.approvalLinks.values()) {
+      if (existing.installId === record.installId && existing.requestId === record.requestId) {
+        throw new DuplicateApprovalLinkError(record.installId, record.requestId)
+      }
+    }
+    this.approvalLinks.set(record.id, record)
+  }
+
+  async findApprovalLinkById(id: string): Promise<ApprovalLinkRecord | null> {
+    return this.approvalLinks.get(id) ?? null
+  }
+
+  async findApprovalLinkByInstallRequest(
+    installId: string,
+    requestId: string,
+  ): Promise<ApprovalLinkRecord | null> {
+    for (const record of this.approvalLinks.values()) {
+      if (record.installId === installId && record.requestId === requestId) return record
+    }
+    return null
+  }
+
+  async refreshApprovalLink(input: ApprovalLinkRefresh): Promise<ApprovalLinkRecord | null> {
+    const current = this.approvalLinks.get(input.id)
+    if (current === undefined || current.status === 'approved' || current.status === 'rejected') return null
+    const updated: ApprovalLinkRecord = {
+      ...current,
+      tokenHash: input.tokenHash,
+      argsHash: input.argsHash,
+      title: input.title,
+      body: input.body,
+      tool: input.tool,
+      keyArgs: input.keyArgs,
+      riskSummary: input.riskSummary,
+      recipient: input.recipient,
+      expiresAt: input.expiresAt,
+      status: 'pending',
+      decidedAt: null,
+      decidedBy: null,
+    }
+    this.approvalLinks.set(input.id, updated)
+    return updated
+  }
+
+  async recordApprovalDecision(record: ApprovalDecisionRecord): Promise<boolean> {
+    for (const existing of this.approvalDecisions.values()) {
+      if (existing.linkId === record.linkId) return false
+    }
+    this.approvalDecisions.set(record.id, record)
+    return true
+  }
+
+  async markApprovalLinkDecided(
+    id: string,
+    status: 'approved' | 'rejected' | 'expired',
+    decidedAt: number,
+    decidedBy: string,
+  ): Promise<boolean> {
+    const current = this.approvalLinks.get(id)
+    if (current === undefined || current.status !== 'pending') return false
+    this.approvalLinks.set(id, { ...current, status, decidedAt, decidedBy })
+    return true
+  }
+
+  async claimApprovalDecisions(
+    installId: string,
+    accountId: string,
+    at: number,
+  ): Promise<ApprovalDecisionRecord[]> {
+    const claimed: ApprovalDecisionRecord[] = []
+    for (const [id, record] of this.approvalDecisions) {
+      if (record.installId !== installId || record.accountId !== accountId || record.deliveredAt !== null) continue
+      const delivered: ApprovalDecisionRecord = { ...record, deliveredAt: at }
+      this.approvalDecisions.set(id, delivered)
+      claimed.push(delivered)
+    }
+    return claimed.toSorted((a, b) => a.createdAt - b.createdAt)
+  }
+
+  async getApprovalEmailSettings(accountId: string): Promise<ApprovalEmailSettingsRecord | null> {
+    return this.approvalEmailSettings.get(accountId) ?? null
+  }
+
+  async saveApprovalEmailSettings(record: ApprovalEmailSettingsRecord): Promise<void> {
+    this.approvalEmailSettings.set(record.accountId, record)
+  }
+
+  async appendApprovalAudit(record: ApprovalAuditRecord): Promise<void> {
+    // Audit is append-only; the row id is unique per event.
+    if (this.approvalAudits.has(record.id)) return
+    this.approvalAudits.set(record.id, record)
+  }
+
+  /**
+   * Test-only view of the audit trail. The port has no read method because no
+   * production caller needs one; assertions in `test/approval-links.test.ts`
+   * use this to check that no event carries a token or a capability.
+   */
+  get auditLog(): readonly ApprovalAuditRecord[] {
+    return [...this.approvalAudits.values()]
   }
 }

@@ -1,8 +1,10 @@
 import { expect } from 'bun:test'
 import {
   AccountNotFoundError,
+  DuplicateApprovalLinkError,
   DuplicateEmailError,
   type ApiStore,
+  type ApprovalLinkRecord,
   type EntitlementRecord,
   type SubscriptionRecord,
 } from '../../src/ports/store.js'
@@ -204,4 +206,129 @@ export async function exerciseStore(store: ApiStore, suffix: string): Promise<vo
   })
   expect(await store.consumePairingCode('acc-2', `hash-4-${suffix}`, STORE_NOW + 10)).toBe(false)
   expect(await store.consumePairingCode('acc-2', `hash-4-${suffix}`, STORE_NOW + 9)).toBe(true)
+
+  // Approval links: one row per (installId, requestId), a rotatable secret hash,
+  // and exactly one decision per link.
+  const link: ApprovalLinkRecord = {
+    id: `link-1-${suffix}`,
+    accountId: 'acc-1',
+    installId: `install-${suffix}`,
+    requestId: 'req-1',
+    deviceId: `device-${suffix}`,
+    tokenHash: `token-hash-1-${suffix}`,
+    capability: 'capability-opaque',
+    argsHash: 'args-hash-1',
+    title: 'Title',
+    body: 'Body',
+    tool: 'email.send',
+    keyArgs: { recipient: 'customer@example.test' },
+    riskSummary: 'Leaves the machine',
+    recipient: 'approver@example.test',
+    status: 'pending',
+    createdAt: STORE_NOW,
+    expiresAt: STORE_NOW + 60_000,
+    decidedAt: null,
+    decidedBy: null,
+  }
+  await store.createApprovalLink(link)
+  await expect(store.createApprovalLink({ ...link, id: `link-duplicate-${suffix}` })).rejects.toThrow(
+    DuplicateApprovalLinkError,
+  )
+  expect(await store.findApprovalLinkById(link.id)).toMatchObject({
+    tokenHash: link.tokenHash,
+    argsHash: 'args-hash-1',
+    keyArgs: { recipient: 'customer@example.test' },
+  })
+  expect((await store.findApprovalLinkByInstallRequest(link.installId, 'req-1'))?.id).toBe(link.id)
+  expect(await store.findApprovalLinkByInstallRequest(link.installId, 'missing')).toBeNull()
+
+  const refreshed = await store.refreshApprovalLink({
+    id: link.id,
+    tokenHash: `token-hash-2-${suffix}`,
+    argsHash: 'args-hash-2',
+    title: 'Title v2',
+    body: 'Body v2',
+    tool: null,
+    keyArgs: null,
+    riskSummary: null,
+    recipient: null,
+    expiresAt: STORE_NOW + 120_000,
+  })
+  expect(refreshed?.tokenHash).toBe(`token-hash-2-${suffix}`)
+  expect(await store.findApprovalLinkById(link.id)).toMatchObject({ title: 'Title v2', tool: null, keyArgs: null })
+
+  const decision = {
+    id: `decision-1-${suffix}`,
+    linkId: link.id,
+    accountId: 'acc-1',
+    installId: link.installId,
+    requestId: 'req-1',
+    envelope: { action: 'approve', nonce: 'nonce-1' },
+    nonce: 'nonce-1',
+    createdAt: STORE_NOW + 1,
+    deliveredAt: null,
+  }
+  expect(await store.recordApprovalDecision(decision)).toBe(true)
+  // The unique link id wins over the unique decision id.
+  expect(await store.recordApprovalDecision({ ...decision, id: `decision-2-${suffix}` })).toBe(false)
+  expect(await store.markApprovalLinkDecided(link.id, 'approved', STORE_NOW + 2, 'acc-1')).toBe(true)
+  expect(await store.markApprovalLinkDecided(link.id, 'rejected', STORE_NOW + 3, 'acc-1')).toBe(false)
+  expect(
+    await store.refreshApprovalLink({
+      id: link.id,
+      tokenHash: `token-hash-3-${suffix}`,
+      argsHash: 'args-hash-3',
+      title: 'Too late',
+      body: 'Too late',
+      tool: null,
+      keyArgs: null,
+      riskSummary: null,
+      recipient: null,
+      expiresAt: STORE_NOW + 180_000,
+    }),
+  ).toBeNull()
+
+  expect(await store.claimApprovalDecisions('other-install', 'acc-1', STORE_NOW + 4)).toHaveLength(0)
+  expect(await store.claimApprovalDecisions(link.installId, 'acc-2', STORE_NOW + 4)).toHaveLength(0)
+  const claimed = await store.claimApprovalDecisions(link.installId, 'acc-1', STORE_NOW + 5)
+  expect(claimed).toHaveLength(1)
+  expect(claimed[0]?.envelope).toEqual({ action: 'approve', nonce: 'nonce-1' })
+  expect(await store.claimApprovalDecisions(link.installId, 'acc-1', STORE_NOW + 6)).toHaveLength(0)
+
+  expect(await store.getApprovalEmailSettings('acc-1')).toBeNull()
+  await store.saveApprovalEmailSettings({
+    accountId: 'acc-1',
+    address: 'approvals@example.test',
+    channel: 'email',
+    updatedAt: STORE_NOW,
+  })
+  await store.saveApprovalEmailSettings({
+    accountId: 'acc-1',
+    address: 'next@example.test',
+    channel: 'email',
+    updatedAt: STORE_NOW + 1,
+  })
+  expect(await store.getApprovalEmailSettings('acc-1')).toMatchObject({
+    address: 'next@example.test',
+    updatedAt: STORE_NOW + 1,
+  })
+
+  const auditId = `audit-1-${suffix}`
+  await store.appendApprovalAudit({
+    id: auditId,
+    linkId: link.id,
+    accountId: 'acc-1',
+    event: 'link.created',
+    at: STORE_NOW,
+    detail: { outcome: 'pending' },
+  })
+  // Append-only and idempotent on the row id: a retry must not throw.
+  await store.appendApprovalAudit({
+    id: auditId,
+    linkId: link.id,
+    accountId: 'acc-1',
+    event: 'link.created',
+    at: STORE_NOW,
+    detail: { outcome: 'pending' },
+  })
 }
