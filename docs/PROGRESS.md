@@ -2186,3 +2186,93 @@ safety 387, sandbox 27, runtime 129, runtime-server 126, desktop 274 — all 0 f
   long-poll timing is the server's job.
 - `TranscriptionPort` is stateless by design: no audio is persisted, so P1 does not
   reserve a transcription table.
+
+### Merge round: #33 (C0 contracts) into `main` (2026-11-15)
+
+Six PRs were open when this round started; only #33 (`c0-contracts`) was merged. Left untouched:
+#32 `s10-5-targeted-retest`, #34 `s11-feedback`, #35 `runbook-section`, #36 `s11-skills-runbooks`,
+#37 `c1-approval-links`.
+
+| PR | Branch | Merge commit | Gates on the PR head | `smoke:real` after merge | State |
+|---|---|---|---|---|---|
+| #33 (C0) | `c0-contracts` | `9f9eaf4` | lint 0, typecheck 0, test 0, build 0 | PASS, 15/15 | MERGED |
+
+**Scope.** 22 files, +2540/-0 on the branch: `packages/contracts` (OpenAPI, seven ports, seven
+in-memory doubles, flags, one new test file, README, index) plus `docs/CONTRACT-REQUESTS.md`,
+`docs/MIGRATIONS.md`, `docs/PROGRESS.md`. The head commit `aaef9f7` also added the CHECKLIST
+section and the regenerated, additive `apps/web` contract client. No `apps/api`, runtime or desktop
+feature code, no dependency or lockfile change.
+
+**Rebase.** `pr33` was already based on `7b030a5` (`origin/main`), so the rebase was a no-op with no
+conflicts; no `bun.lock` regeneration was needed because the PR does not touch it, and `main` was
+never force-pushed.
+
+**OpenAPI parses.** `packages/contracts/openapi/api.yaml` parses with PyYAML 6.0.3:
+`YAML OK`, `openapi 3.1.0`, `H1BOT Control Plane API`, 19 paths including `/feedback`, `/waitlist`,
+`/approval-links`, `/approval-links/{linkId}`, `/approval-links/{linkId}/decisions` and
+`/approval-decisions`. Line 375 is now `description: "Approval summary, including \`status:
+expired\` after the deadline"`; the fix commit `aaef9f7` changes exactly that one line in the file
+(`git show aaef9f7 -- packages/contracts/openapi/api.yaml` shows one `-`/`+` pair and nothing else),
+and the branch adds 398 lines to the file with 0 removals.
+
+`bun test` in `packages/contracts`: **exit 0**, `83 pass`, `0 fail`, `392 expect() calls`, 4 files.
+The OpenAPI assertions execute rather than short-circuit: the `OpenAPI additions` describe in
+`test/new-contracts.test.ts` runs 5 tests (45 expect calls, `-t OpenAPI`) and the `OpenAPI` describe
+in `test/contracts.test.ts` runs 11 matched tests (44 expect calls). The previous head short-circuited
+both with 67 pass / 0 fail / 2 errors; the 16 tests that now execute are exactly that difference.
+
+**CHECKLIST.md.** `git diff origin/main...pr33 -- CHECKLIST.md` is **15 added lines, 0 removed**.
+The section is appended at the end of the file after the old last line (`- Still not done, and not
+claimed: ...`): heading `## Feature build (FB1-FB9)`, a note line stating the flags default to off,
+then eleven unticked rows. First new row: `- [ ] FB1 feedback page and API`; last new row:
+`- [ ] FB11 computer use` (FB10 is `voice input`). No existing row was renamed, renumbered,
+reticked or removed.
+
+**docs/MIGRATIONS.md.** Written from the real sequences:
+
+- `apps/api/src/adapters/postgres/migrations/` holds `001_init.sql`, `002_account_profile_name.sql`,
+  `003_pairing_codes.sql`; the ledger reserves F1 `004` and A1 `005`. **Next free for `apps/api`:
+  `006`.**
+- `packages/runtime/src/migrations.ts` holds `0001_initial` ... `0009_notifications`; the ledger
+  reserves R1 `0010`, M1 `0011`, P1 `0012`. **Next free for `packages/runtime`: `0013`.**
+
+Both headers in the ledger state the same numbers, and the "Applied today" list matches the files.
+
+**Flags.** Nine names (`feedback`, `waitlist`, `approval-link-relay`, `runbook-catalog`,
+`connectors`, `memory`, `browser-driver`, `computer-driver`, `transcription`) and all nine entries of
+`DEFAULT_FEATURE_FLAGS` are `false`; `isFeatureEnabled` returns the explicit override or `false`.
+
+**Ports.** Seven new port modules, each with an in-memory double, all added (none modified):
+`approval-relay`/`mock-approval-relay`, `browser-driver`/`mock-browser-driver`,
+`computer-driver`/`mock-computer-driver`, `connectors`/`mock-connectors`, `memory`/`mock-memory`,
+`runbook`/`mock-runbook`, `transcription`/`mock-transcription`. Each pair is exported from
+`packages/contracts/src/index.ts`. `new-contracts.test.ts` exercises every double.
+
+**Test surface.** No test file was deleted, renamed, skipped or loosened: the only test change is one
+new file (`packages/contracts/test/new-contracts.test.ts`, 663 added lines, 0 removed), with no
+`.skip`/`.only` and no removed `test`/`it`/`describe`. No approval gate was required.
+
+**Gates on `pr33` = `aaef9f7`.** `bun run lint` exit 0 (1.3 s, no warnings; baseline on clean `main`
+was also 0); `bun run typecheck` exit 0 (35.8 s, 12 packages); `bun run test` exit 0 (211.2 s, 1667
+pass / 0 fail / 3 skip; contracts 83, desktop 274 through Vitest); `bun run build` exit 0 (29 s).
+Generated web files were reverted after the build.
+
+**GitHub CI.** Desktop checks **SUCCESS** on `aaef9f7`. The "QA release - macOS DMG" job is
+cancelled within 1 s on every PR run in this repo, as in the previous rounds, so it is a pre-existing
+no-op rather than a failure.
+
+**Final gates on `main` = `9f9eaf4`.** `bun install` root: exit 0 (454 packages, no changes,
+lockfile untouched). `bun run check`: exit 0, 266.5 s, 1667 pass / 0 fail / 3 skip and no
+lint warnings. `bun install` in `packages/opencode-core`: exit 0; its lockfile churn was reverted.
+`bun run smoke:real` with the repo-root `.env`: **PASS**, exit code 0, 48.6 s (script 48.0 s), 15/15
+checks (bound folder; approval asked once; parked when killed; stale lease taken over; fresh
+approval after restart; approval asked once again; resumed step; done; executed once; report.md in
+bound folder; no sandbox for bound bot; draft waits; draft command; draft cancelled; logs clean).
+
+**Secret scan.** `git ls-files | grep -Ei '\.env|\.sqlite|\.db$|\.pem|secret|key'` returns the same 44
+matches before and after the merge (`.env.example` files, secrets source and tests, keyboard/keybind
+sources, icons and QA screens); no real `.env`, `.sqlite`, `.db` or `.pem` is tracked and the local
+`.env` stays gitignored.
+
+No installer was built and no acceptance run was started in this round. Next free migration numbers
+after this merge: **api `006`**, **runtime `0013`**.
