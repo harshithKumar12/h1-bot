@@ -3113,3 +3113,239 @@
     gap: 2px;
   }
 }
+
+/* ---------- RUNBOOK section in the sessions panel (DESIGN(2).md) ---------- */
+
+.runbooks {
+  margin-top: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.runbooks__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.runbooks__toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.runbooks__toggle:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+}
+
+.runbooks__title {
+  flex: 1;
+}
+
+.runbooks__count {
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-soft);
+  font-size: 10.5px;
+}
+
+.runbooks__chevron {
+  color: var(--text-soft);
+  transition: transform 120ms ease;
+}
+
+.runbooks__toggle[aria-expanded='true'] .runbooks__chevron {
+  transform: rotate(180deg);
+}
+
+.runbooks__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 11px 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.runbooks__body[hidden] {
+  display: none;
+}
+
+.runbooks__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.runbook {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.runbook:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.runbook--active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.runbook:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+.runbook__meta {
+  color: var(--text-soft);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.runbooks__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+
+.runbooks__label {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.runbooks__goal {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.runbooks__roles {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.runbooks__phase-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.runbooks__phase-count {
+  color: var(--text-soft);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.runbooks__progress {
+  display: flex;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.runbooks__segment {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.runbooks__segment--current {
+  background: #ffffff;
+}
+
+.runbooks__phases {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.runbooks__phase {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+
+.runbooks__phase[aria-current='step'] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.runbooks__phase-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.4);
+  flex: none;
+}
+
+.runbooks__phase[aria-current='step'] .runbooks__phase-dot {
+  background: var(--online);
+  box-shadow: 0 0 0 3px rgba(110, 231, 160, 0.18);
+}
+
+.runbooks__thread-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.45);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.runbooks__thread-link:hover {
+  text-decoration-color: #ffffff;
+}
+
+.runbooks__thread-link:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}

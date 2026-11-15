@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountRecord, BotRecord } from '../../data/types'
 import { relativeTime } from '../../lib/format'
+import { RunbookSection } from '../runbooks/RunbookSection'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
@@ -188,6 +189,8 @@ export function BotList(props: Props) {
             )
           })}
         </ul>
+
+        <RunbookSection />
       </div>
 
       <div className="rail__foot">

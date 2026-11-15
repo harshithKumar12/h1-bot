@@ -19,6 +19,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
+| RB | RUNBOOK section in the sessions layout (DESIGN(2).md) | 5 | runbook-section | in review | 2026-11-15 | One flagged element in the sessions panel: collapsible block with the four runbooks, goal prompt, role-agent chips, phase progress and a link into the bot's thread. Flag `runbook-catalog` off by default; local catalog mock until R1. Desktop gates PASS: lint, typecheck, test (283/283), build; screenshots in `docs/qa/screens/runbooks` — see notes |
 
 ## Notes per session
 ### S0
@@ -2095,3 +2096,47 @@ keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`,
 tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and no acceptance run was started in this round; S10 owns run 6.
+
+### RB: RUNBOOK section in the sessions layout (2026-11-15, branch `runbook-section`)
+
+**Scope.** `docs/DESIGN(2).md` did not exist in the repo (searched every ref; only
+`docs/design.md` and `docs/design-desktop.md` exist), and there is no `SessionsLayout`
+component — the sessions panel is `BotList` (`aria-label="Bots"`, `data-region="bots"`,
+`docs/design-desktop.md` §5). Two assumptions, recorded rather than silently picked:
+
+1. `docs/DESIGN(2).md` is created as the sessions-layout addendum named in the brief; it
+   documents the RUNBOOK section only.
+2. "Mount it in the sessions layout" = one `<RunbookSection />` inside `BotList`'s scroll
+   area, after the bot list and before Plugins/profile.
+
+**What changed.**
+
+- `apps/desktop/src/renderer/components/runbooks/RunbookSection.tsx` — new.
+- `apps/desktop/src/renderer/data/runbook-catalog.mock.ts` — new: four runbooks shaped
+  like `RunbookCatalogPort` (R1) while that port is off `main`.
+- `apps/desktop/src/renderer/dev/feature-flags.ts` — new: `runbook-catalog`, off by
+  default, mirroring the contracts flag names on the C0 branch.
+- `apps/desktop/src/renderer/components/workspace/BotList.tsx` — import + one element.
+- `apps/desktop/src/renderer/styles/app.css` — appended the section's styles.
+- `apps/desktop/test/runbooks.test.tsx` — 9 tests.
+- `apps/desktop/scripts/capture-runbooks.mjs` — repeatable screenshot run.
+- `docs/DESIGN(2).md`, this row/notes, `docs/qa/screens/runbooks/*.png`.
+
+**Not touched.** `packages/contracts` (no request needed), root config, lockfiles,
+`CHECKLIST.md` (no item exists for this section, so nothing was ticked), migration files
+(`0010_runbook_catalog` stays S4's reservation).
+
+**Gates (Windows, this machine).**
+
+- `bun run lint` (root): **PASS**
+- `bun run typecheck` in `apps/desktop`: **PASS**
+- `bun run test` in `apps/desktop`: **PASS** — 35 files, 283/283 tests
+- `bun run build` in `apps/desktop`: **PASS** (renderer 383.06 kB / 110.14 kB gzip)
+- Screenshots: **PASS** — `runbooks-expanded.png`, `runbooks-collapsed.png`,
+  `runbooks-audit-dependencies.png` captured at 1280x800 from the dev server run with
+  `VITE_RUNBOOK_CATALOG=1`.
+
+**Not run / unverified.** No full-repo `bun run check` (only the desktop package gates),
+no installed-app run, and no real runtime path: R1's catalog and `0010` migration are not
+on `main`, so the section reads the local mock. Flag-off rendering is covered by a test
+(`[data-runbook-section]` absent, sessions panel unchanged).
