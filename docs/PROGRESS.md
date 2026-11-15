@@ -2279,7 +2279,7 @@ sources, icons and QA screens); no real `.env`, `.sqlite`, `.db` or `.pem` is tr
 No installer was built and no acceptance run was started in this round. Next free migration numbers
 after this merge: **api `006`**, **runtime `0013`**.
 
-### S11 — per-bot memory (FB8/M1), branch `s11-memory`
+### S11 — per-bot memory (FB8/M1), branch `s11-memory`, PR #40
 
 **What shipped.** The `MemoryPort` contract from C0 now has a real local implementation,
 one context read and one automatic write:
