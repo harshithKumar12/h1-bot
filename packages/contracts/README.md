@@ -23,7 +23,20 @@ use a local mock until S0 lands it.
 - **Billing sessions** — `CheckoutSession` / `PortalSession` shapes and the
   `InMemoryCheckout` double for `POST /billing/checkout-sessions` and
   `POST /billing/portal-sessions`.
+- **Feedback and waitlist** — `FeedbackRequest`/`FeedbackReceipt` and
+  `WaitlistRequest`/`WaitlistEntry` for the public `POST /feedback` and
+  `POST /waitlist` endpoints (flag `feedback`, `waitlist`).
+- **Approval-link relay** — `ApprovalLinkRelayPort` (create link, summary,
+  signed decision, desktop long-poll) and `InMemoryApprovalLinkRelay`; the relay
+  is a pipe and can never forge an approval (flag `approval-link-relay`).
+- **Ports for planned work** — `RunbookCatalogPort`, `ConnectorPort`,
+  `MemoryPort`, `BrowserDriverPort`, `ComputerDriverPort`, `TranscriptionPort`,
+  each with an in-memory double.
+- **Feature flags** — `FEATURE_FLAGS`, `FEATURE_FLAG_NAMES`,
+  `DEFAULT_FEATURE_FLAGS` and `isFeatureEnabled`; every flag defaults off.
 - **OpenAPI** for `apps/api` — `openapi/api.yaml`.
+- **Migration reservations** — `docs/MIGRATIONS.md` (numbers, not files, are
+  reserved; a reservation is not a claim that the work is done).
 - **Table names** — SQLite (desktop) and Postgres (server) identifiers.
 - **In-memory mocks** for every port, so sessions ship in parallel without waiting.
 
