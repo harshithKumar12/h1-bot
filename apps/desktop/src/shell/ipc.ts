@@ -34,6 +34,10 @@ export const IPC = {
    * and the renderer only ever sees it through the preload bridge.
    */
   localServer: 'h1bot:local-server:target',
+  /** Main → renderer: the local server stopped, is restarting, or is ready. */
+  localServerStatus: 'h1bot:local-server:status',
+  /** Renderer → main: start a fresh local server after a stop/failure. */
+  localServerRestart: 'h1bot:local-server:restart',
   /** Error screen → main: write a diagnostics bundle to a file the user picks. */
   diagnosticsExport: 'h1bot:diagnostics:export',
   /** Error screen → main: the startup log lines, already redacted. */

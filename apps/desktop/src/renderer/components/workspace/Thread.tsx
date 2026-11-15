@@ -27,9 +27,13 @@ export interface Props {
   readonly modelProblem?: string | null
   readonly readOnly: boolean
   readonly decidingId: string | null
+  /** True while a parked task whose ask can no longer be answered is restarting. */
+  readonly resuming: boolean
   readonly panelOpen: boolean
   readonly hasToolActivity: boolean
   readonly onDecision: (row: Extract<ThreadItem, { kind: 'approval' }>, outcome: ApprovalOutcome) => void
+  /** Continues a task that is waiting on an ask nobody can answer any more (S10 D2). */
+  readonly onResume: () => void
   readonly onSend: (input: SendInput) => Promise<boolean>
   readonly onEditBot: () => void
   readonly onDeleteBot: () => void
@@ -41,7 +45,10 @@ export interface Props {
 
 /** One-line status for the thread header (design-desktop §5). */
 function statusLine(bot: BotRecord, task: Task | null, pending: number): string {
-  if (pending > 0 || task?.state === 'waiting_approval') return 'Waiting for approval'
+  if (pending > 0) return 'Waiting for approval'
+  // A parked task with no open ask cannot be decided: it is waiting to resume,
+  // not waiting for a human (S10 D2).
+  if (task?.state === 'waiting_approval') return 'Paused'
   if (task?.state === 'running' || bot.status === 'running') return 'Working'
   if (task?.state === 'queued') return 'Queued'
   if (task?.state === 'paused' || bot.status === 'paused') return 'Paused'
@@ -106,9 +113,11 @@ export function Thread({
   modelProblem = null,
   readOnly,
   decidingId,
+  resuming,
   panelOpen,
   hasToolActivity,
   onDecision,
+  onResume,
   onSend,
   onEditBot,
   onDeleteBot,
@@ -175,6 +184,17 @@ export function Thread({
                 <button type="button" className="chip chip--needs chip--interactive" onClick={jumpToApproval}>
                   <Icon name="alert" size={13} />
                   {pendingApprovals === 1 ? '1 approval needed' : `${pendingApprovals} approvals needed`}
+                </button>
+              ) : null}
+              {task?.state === 'waiting_approval' && pendingApprovals === 0 ? (
+                <button
+                  type="button"
+                  className="chip chip--needs chip--interactive"
+                  onClick={onResume}
+                  disabled={resuming}
+                >
+                  <Icon name="play" size={13} />
+                  {resuming ? 'Resuming…' : 'Resume task'}
                 </button>
               ) : null}
             </div>

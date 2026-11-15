@@ -371,7 +371,7 @@ describe('durable approvals (HX1/HX2/HX7)', () => {
     }
   })
 
-  test('a restart resumes a task parked on approval eight hours earlier', async () => {
+  test('a restart resumes a task parked on approval eight hours earlier, exactly once', async () => {
     const dir = makeTempDir('h1bot-approval-restart-')
     const workspace = makeWorkspace(dir)
     let clock = 1_700_000_000_000
@@ -416,10 +416,25 @@ describe('durable approvals (HX1/HX2/HX7)', () => {
         await second.approve(taskId!, request!.requestId, 'approved')
         const resumed = await second.runTask(taskId!)
         expect(resumed.status).toBe('done')
+        // The approval is settled and nothing is left waiting, so the relaunched
+        // window cannot offer a dead card (S10 D2).
         expect(attempts).toBe(2)
+        expect(
+          (await second.listApprovals(taskId!)).filter((row) => row.outcome === undefined),
+        ).toHaveLength(0)
+        // Resuming continued the same step; it did not run the task twice.
+        expect(await second.listSteps(taskId!)).toHaveLength(1)
 
         const history = await second.history(taskId!)
         expect(history.filter((event) => event.type === 'approval.request')).toHaveLength(1)
+        expect(history.filter((event) => event.type === 'approval.resolved')).toHaveLength(1)
+        // One fresh step, then the same step resumed after the approval: no
+        // second todo was created and nothing ran twice (S10 D2).
+        const starts = history.filter((event) => event.type === 'step.start')
+        expect(starts).toHaveLength(2)
+        expect(
+          starts.filter((event) => (event.payload as { resumed?: boolean }).resumed === true),
+        ).toHaveLength(1)
       } finally {
         await second.close()
       }

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DurableRuntime } from '@h1bot/runtime'
+import {
+  ApprovalService,
+  DurableApprovalStore,
+  DurableRuntime,
+  approvalDatabase,
+} from '@h1bot/runtime'
 import { InMemorySecretStore } from '@h1bot/safety'
 import {
   InstanceLockedError,
@@ -238,6 +243,25 @@ describe('server lifecycle (R11-R13, V1-V3)', () => {
       model: bot.model,
     })
     await runtime.transition(task.id, 'running')
+    // A waiting task is only reported as waiting when a durable request backs
+    // the pause; the in-memory gate dies with the process (S10 D2).
+    const db = approvalDatabase(runtime.database)
+    const store = new DurableApprovalStore({ db, signingKey: 'runtime-server-test-key' })
+    const service = new ApprovalService({ store, db })
+    const request = await service.request({
+      taskId: task.id,
+      botId: bot.id,
+      runId: `${task.id}:1`,
+      stepId: 'step-1',
+      tool: 'shell',
+      args: { cmd: 'ls' },
+      argsHash: 'waiting-args-hash',
+      tier: 'tier2',
+      riskSummary: 'reads the workspace',
+      proposedOutcome: 'Run shell with ls',
+      reason: 'needs a human',
+    })
+    service.pause(task.id, request.id, 'needs a human')
     await runtime.transition(task.id, 'waiting_approval')
 
     const { handle } = await boot(dir, { config, runtime, autoResume: true })

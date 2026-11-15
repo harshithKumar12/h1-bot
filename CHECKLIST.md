@@ -146,7 +146,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] Q5 Origin, token and browser-access attack tests against local API [S10]
 - [x] Q6 Migration upgrade and rollback test [S10]
 - [x] Q7 Full user journey from website to first completed task [S10]
-- [ ] Q8 Packaged six-step journey against a live control plane [L4]
+- [x] Q8 Packaged six-step journey against a live control plane [L4] (L12: the installed build walks website sign-up → pairing code → deep-link pairing → bot → model settings → task approval → kill the runtime mid-task → relaunch → approve → done; run 5 re-ran the journey on the D1/D2 fix build and closed both defects with every row passing — `docs/release/ACCEPTANCE.md` run 5)
 
 ## Harness adaptation (HX1 to HX16)
 Audit and design rule: `docs/HARNESS-ADAPTATION.md`, `docs/DECISIONS.md`. Ticked rows work end to end

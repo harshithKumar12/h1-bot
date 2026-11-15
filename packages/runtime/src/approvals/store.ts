@@ -416,6 +416,36 @@ export class DurableApprovalStore implements ApprovalPort {
     return open.map((request) => ({ ...request, status: 'expired', decidedAt: now, decidedBy: 'timeout' }))
   }
 
+  /**
+   * Settles every open row for one task regardless of its own clock: the task
+   * finished, was cancelled, paused or failed, so the ask is moot. `keepBundles`
+   * leaves unreached pre-flight rows in place for a resume.
+   */
+  async expireOpenForTask(
+    taskId: string,
+    now: number,
+    options: { readonly keepBundles?: boolean } = {},
+  ): Promise<readonly ApprovalRequestRecord[]> {
+    const open = (await this.list({ taskId })).filter(
+      (request) =>
+        OPEN_STATUSES.includes(request.status) &&
+        (options.keepBundles !== true || request.bundleId === undefined),
+    )
+    if (open.length === 0) return []
+    this.markExpired(
+      open.map((request) => request.id),
+      now,
+    )
+    return open.map(
+      (request): ApprovalRequestRecord => ({
+        ...request,
+        status: 'expired',
+        decidedAt: now,
+        decidedBy: 'timeout',
+      }),
+    )
+  }
+
   /** Bumps the escalation level and records why. Never approves. */
   async escalate(requestId: string, reason: string): Promise<ApprovalRequestRecord> {
     const row = this.requireRow(requestId)

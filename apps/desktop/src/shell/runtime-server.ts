@@ -73,6 +73,8 @@ export interface RuntimeServerOptions {
   readonly rendererDir?: string | null
   readonly allowedOrigins?: readonly string[]
   readonly logger?: (line: string) => void
+  /** Called when the running server exits, before any restart attempt. */
+  readonly onStopped?: (info: { readonly willRestart: boolean }) => void
   /** Called with the new target after a crash restart. */
   readonly onRestart?: (target: ServerTarget) => void
   /** Called once when recovery gives up; the shell then shows the error screen. */
@@ -189,8 +191,11 @@ export class RuntimeServer {
   private target: ServerTarget | null = null
   private stopping = false
   private starting: Promise<ServerTarget> | null = null
+  private manualRestart: Promise<ServerTarget> | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
   private restartAttempt = 0
+  /** Bumped by `stop()` so callbacks scheduled before it cannot start a server. */
+  private generation = 0
   private readonly lines: string[] = []
   private logText = ''
 
@@ -244,15 +249,41 @@ export class RuntimeServer {
     return this.starting
   }
 
+  /**
+   * Stop whatever is running and launch a fresh server (the Retry action, and
+   * a recovery path that does not depend on the supervisor's crash timer).
+   * Concurrent calls share one attempt.
+   *
+   * A start that is already in flight — the crash supervisor's own restart, or
+   * a second Retry — is joined rather than killed: a server killed while it is
+   * still coming up leaves its lease behind, and the replacement then spends
+   * its whole backoff losing the race to that stale lock.
+   */
+  restart(): Promise<ServerTarget> {
+    if (this.starting !== null) return this.starting
+    if (this.manualRestart !== null) return this.manualRestart
+    this.manualRestart = (async () => {
+      await this.stop()
+      this.restartAttempt = 0
+      this.starting = null
+      this.stopping = false
+      return this.start()
+    })().finally(() => {
+      this.manualRestart = null
+    })
+    return this.manualRestart
+  }
+
   private async launchWithRetry(): Promise<ServerTarget> {
     const backoff = this.options.backoffMs ?? DEFAULT_BACKOFF_MS
     this.recoverStaleDescriptor()
     let lastError: Error | null = null
-    for (let attempt = 0; attempt < backoff.length; attempt += 1) {
-      if (this.stopping) break
+    // `restartAttempt` counts every failed launch since the last success, so a
+    // crash restart and a manual Retry share one budget and the same give-up.
+    while (this.restartAttempt < backoff.length && !this.stopping) {
       try {
         const target = await this.launch()
-        this.restartAttempt = attempt
+        this.restartAttempt = 0
         this.starting = null
         return target
       } catch (error) {
@@ -262,7 +293,9 @@ export class RuntimeServer {
           this.starting = null
           return adopted
         }
-        if (attempt < backoff.length - 1) await this.deps.sleep(backoff[attempt] ?? 0)
+        const delay = backoff[this.restartAttempt] ?? 0
+        this.restartAttempt += 1
+        if (this.restartAttempt < backoff.length) await this.deps.sleep(delay)
       }
     }
     this.starting = null
@@ -270,6 +303,8 @@ export class RuntimeServer {
       lastError === null ? 'The local server did not start.' : lastError.message,
       this.log,
     )
+    // The last stop is final: the window must show Retry, not "restarting".
+    this.options.onStopped?.({ willRestart: false })
     this.options.onFatal?.(failure)
     throw failure
   }
@@ -331,6 +366,12 @@ export class RuntimeServer {
             failure = new Error('The local server started but published no descriptor.')
             continue
           }
+          if (child.pid !== undefined && descriptor.pid !== child.pid) {
+            // A descriptor left behind by an earlier child is not evidence that
+            // this one is listening; wait for the descriptor this child writes.
+            this.record(`ignoring a descriptor from pid ${descriptor.pid} while waiting for pid ${child.pid}`)
+            continue
+          }
           const target: ServerTarget = { url: descriptor.url, token: descriptor.token }
           this.target = target
           this.record(`local server ready on port ${descriptor.port} (pid ${descriptor.pid})`)
@@ -365,25 +406,30 @@ export class RuntimeServer {
     const backoff = this.options.backoffMs ?? DEFAULT_BACKOFF_MS
     const index = Math.min(this.restartAttempt, backoff.length - 1)
     if (this.restartAttempt >= backoff.length) {
+      this.options.onStopped?.({ willRestart: false })
       this.options.onFatal?.(new RuntimeServerError('The local server keeps stopping.', this.log))
       return
     }
+    this.options.onStopped?.({ willRestart: true })
     const delay = backoff[index] ?? 0
     this.restartAttempt += 1
+    const generation = this.generation
     this.record(`restarting the local server in ${delay} ms`)
     if (this.restartTimer !== null) clearTimeout(this.restartTimer)
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null
-      if (this.stopping) return
-      void this.launch().then(
+      if (this.stopping || generation !== this.generation) return
+      // Route the crash restart through `start()` so a Retry (or a second
+      // crash) joins the attempt instead of stopping a server that is still
+      // starting, and so the backoff lives in exactly one place.
+      void this.start().then(
         (target) => {
+          if (this.stopping || generation !== this.generation) return
           this.restartAttempt = 0
-          this.target = target
           this.options.onRestart?.(target)
         },
         (error: unknown) => {
-          this.record(`restart failed: ${error instanceof Error ? error.message : String(error)}`)
-          this.onUnexpectedExit(null)
+          this.record(`restart gave up: ${error instanceof Error ? error.message : String(error)}`)
         },
       )
     }, delay)
@@ -441,6 +487,7 @@ export class RuntimeServer {
   /** Stop the sidecar: polite on stdin, then a kill. Never throws. */
   async stop(): Promise<void> {
     this.stopping = true
+    this.generation += 1
     this.starting = null
     if (this.restartTimer !== null) clearTimeout(this.restartTimer)
     this.restartTimer = null

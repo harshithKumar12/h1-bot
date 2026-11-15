@@ -1962,3 +1962,42 @@ D1 (a stopped runtime leaves the renderer on a dead target with no blocking erro
 pending at kill time never settles in the UI) are failing rows. No code changed for them here.
 
 No installer was built and no acceptance run was started in this round.
+
+### S10 run 5 — runtime recovery and approval settlement (branch `l12-runtime-recovery`, 2026-11-15)
+
+Both run-4 defects are fixed and verified on a packaged, installed build; Q8 is ticked.
+Full evidence is in `docs/release/ACCEPTANCE.md` ("Run 5"), screenshots in
+`docs/qa/screens/installed-4/`, and the PR is open, not merged.
+
+**D1 (runtime stop).** `RuntimeServer` gained `onStopped`/`restart()`; the shell broadcasts
+`starting`/`ready`/`restarting`/`failed` over `IPC.localServerStatus`, `IPC.localServerRestart`
+is the Retry action, and the preload exposes live `h1bot.localServer.{get,status,restart}`.
+The renderer swaps the workspace for a blocking "Local service stopped, restarting" page with
+Retry and Export diagnostics, and reloads onto the restarted service's new loopback port.
+Re-verifying D1 exposed a supervisor race: `restart()` could kill a half-started server and
+leave a stale lease that made the replacement lose the lock race for the whole backoff
+("could not restart"). `restart()` now joins an in-flight start, crash restarts go through
+`start()`, the readiness handshake ignores a descriptor whose `pid` is not the spawned child,
+a `generation` counter drops callbacks scheduled before `stop()`, and `launchWithRetry`
+shares one `restartAttempt` budget and reports `onStopped({ willRestart: false })` when it
+gives up.
+
+**D2 (stale approvals).** `DurableApprovalStore.expireOpenForTask(taskId, at, { keepBundles })`
+expires open rows and unbacked `approval.request` events on `done`/`cancelled`/`failed`/`paused`,
+on `waiting_approval` → `running` (`{ onlyEvents: true }`) and in `failTask`; answering an
+event-only ask returns `approval_expired`. `recoverInterrupted` sweeps approvals and parks
+waiting tasks instead of reclassifying them, so a restart parks the work and an explicit
+resume asks afresh. The bridge settles expired and superseded rows and counts only live asks;
+the renderer settles the row on `approval_expired`/`unknown_approval` and offers `Resume task`
+for a parked task with no live ask. The revoked screen now says "This computer was removed …
+Sign in again" instead of dropping to the plain intake page.
+
+**Gates.** `bun run lint` 0, `bun run typecheck` 0, `bun run test` 0 (api 121 pass + 1 skip,
+runtime 129, runtime-server 126, desktop 274 in 34 files), `bun run build` 0, `bun run
+smoke:real` PASS 15/15 in 39.8 s. Installer: 170,499,641 bytes, SHA-256
+`54AD390508636D356756355F00EFF5996DA74B5CB1C47248CBBB0D7CE539C096`, `NotSigned`, silent `/S`
+exit 0, local control-plane/site URLs baked for the acceptance run. Run-5 journey on that
+build: revoked screen → re-pair → ask → kill the app → relaunch → stale ask settles as
+expired with 0 chips → Resume → fresh ask → approve → done with `tier2-once.txt` exactly
+1 byte → kill the runtime → blocking screen + Retry + Export diagnostics → reconnects on
+the new port. Every row passes.

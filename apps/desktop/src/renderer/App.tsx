@@ -102,6 +102,13 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
       .check()
       .then(async (status) => {
         if (!active) return
+        // A credential the control plane no longer accepts is not the same as
+        // a signed-out computer: say it was removed and offer a fresh sign-in.
+        if (status.state === 'revoked') {
+          setSignInState('revoked')
+          setScreen('signin')
+          return
+        }
         if (!status.paired) {
           setScreen('signin')
           return
@@ -149,12 +156,22 @@ export function App({ deps, initialScreen = 'signin', initialSignInState = 'idle
       if (payload.kind !== 'pair') return
       clearTimers()
       setNotice(null)
+      // The shell already redeemed the code with the runtime. A successful
+      // hand-off needs no confirmation screen: go straight to the workspace.
+      if (payload.pairing?.ok === true) {
+        setHandoffCode(null)
+        setPairing(null)
+        setDeviceState('approved')
+        void refreshSession()
+        setScreen('workspace')
+        return
+      }
       setHandoffCode(payload.code)
       setPairing(null)
       setDeviceState('waiting')
       setScreen('device')
     })
-  }, [])
+  }, [refreshSession])
 
   // The code is only redeemable until the server-side `expiresAt`.
   useEffect(() => {

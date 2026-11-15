@@ -65,6 +65,9 @@ export interface ApprovalRow {
   readonly ts: number
   readonly decidedAt?: number
   readonly outcome?: ApprovalOutcome
+  /** The ask timed out or was superseded by the task moving on. */
+  readonly expired?: boolean
+  readonly expiresAt?: number
 }
 
 export type ThreadItem = ChatMessage | ToolRow | CheckpointRow | ApprovalRow

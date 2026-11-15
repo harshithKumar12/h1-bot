@@ -1,6 +1,11 @@
 import { hostname } from 'node:os'
 import { describe, expect, test } from 'bun:test'
-import type { StepRunner } from '../src/index.js'
+import {
+  ApprovalService,
+  DurableApprovalStore,
+  approvalDatabase,
+  type StepRunner,
+} from '../src/index.js'
 import { fixture, openRuntime, seedTask, waitFor } from './helpers.js'
 
 describe('R12 lease ownership', () => {
@@ -53,8 +58,27 @@ describe('R12 lease ownership', () => {
   test('waiting_approval tasks are reported but not auto-resumed', async () => {
     const h = await fixture()
     try {
-      const { taskId } = await seedTask(h.runtime, h.workspace)
+      const { taskId, botId } = await seedTask(h.runtime, h.workspace)
       await h.runtime.transition(taskId, 'running')
+      // A real pause is backed by a durable request; without one the recovery
+      // sweep correctly treats the wait as stale (S10 D2).
+      const db = approvalDatabase(h.runtime.database)
+      const store = new DurableApprovalStore({ db, signingKey: 'lease-test-signing-key' })
+      const service = new ApprovalService({ store, db })
+      const request = await service.request({
+        taskId,
+        botId,
+        runId: `${taskId}:1`,
+        stepId: 'step-1',
+        tool: 'shell',
+        args: { cmd: 'ls' },
+        argsHash: 'lease-args-hash',
+        tier: 'tier2',
+        riskSummary: 'reads the workspace',
+        proposedOutcome: 'Run shell with ls',
+        reason: 'needs a human',
+      })
+      service.pause(taskId, request.id, 'needs a human')
       await h.runtime.transition(taskId, 'waiting_approval')
       const recovery = await h.runtime.recoverInterrupted()
       expect(recovery.waitingApproval).toContain(taskId)

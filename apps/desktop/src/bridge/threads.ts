@@ -11,9 +11,30 @@ import type { ThreadItem } from '../renderer/data/types.js'
 
 interface TaskHint {
   readonly workspaceDir: string
+  /** Durable task state; a finished task cannot still be waiting for a human. */
+  readonly state?: string
+  readonly updatedAt?: number
+  /**
+   * Request ids the live gate still holds. After a restart the gate is empty,
+   * and an old ask that it no longer holds is stale even if no expiry event
+   * was written before the crash.
+   */
+  readonly liveApprovalIds?: ReadonlySet<string>
 }
 
 export type TaskHints = Readonly<Record<string, TaskHint>>
+
+/** States in which an unresolved approval row cannot still be actionable. */
+const STALE_TASK_STATES: ReadonlySet<string> = new Set(['done', 'cancelled', 'failed'])
+
+function staleApproval(row: Extract<ThreadItem, { kind: 'approval' }>, hint: TaskHint): boolean {
+  if (hint.state !== undefined && STALE_TASK_STATES.has(hint.state)) return true
+  if (hint.liveApprovalIds === undefined) return false
+  if (hint.liveApprovalIds.has(row.requestId)) return false
+  // A running task may already hold a durable ask the in-memory gate does not
+  // know about, so leave `running` and `waiting_approval` alone.
+  return hint.state === 'paused' || hint.state === 'queued'
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
@@ -110,6 +131,7 @@ export function eventToThreadItem(
       const name = call === null ? 'Tool' : (stringField(call, 'name') ?? 'Tool')
       const input = call?.input
       const reason = stringField(event.payload, 'reason') ?? 'This step needs your approval.'
+      const expiresAt = payload?.expiresAt
       const row: Extract<ThreadItem, { kind: 'approval' }> = {
         kind: 'approval',
         id: event.id,
@@ -119,6 +141,7 @@ export function eventToThreadItem(
         workspaceDir: hints[event.taskId]?.workspaceDir ?? '',
         reason,
         ts: event.ts,
+        ...(typeof expiresAt === 'number' ? { expiresAt } : {}),
       }
       pending.set(requestId, row)
       return row
@@ -129,8 +152,23 @@ export function eventToThreadItem(
       if (requestId === null || outcome === null) return null
       const row = pending.get(requestId)
       if (row === undefined) return null
-      pending.set(requestId, { ...row, outcome, decidedAt: event.ts })
-      return { ...row, outcome, decidedAt: event.ts }
+      // The in-memory gate reports its own timeout as a rejection with
+      // `reason: 'expired'`; it is an expiry, not a human decision.
+      const settled: Extract<ThreadItem, { kind: 'approval' }> =
+        stringField(event.payload, 'reason') === 'expired'
+          ? { ...row, expired: true, decidedAt: event.ts }
+          : { ...row, outcome, decidedAt: event.ts }
+      pending.set(requestId, settled)
+      return settled
+    }
+    case 'approval.expired': {
+      const requestId = stringField(event.payload, 'requestId')
+      if (requestId === null) return null
+      const row = pending.get(requestId)
+      if (row === undefined) return null
+      const expired = { ...row, expired: true, decidedAt: event.ts }
+      pending.set(requestId, expired)
+      return expired
     }
     case 'error': {
       const message = stringField(event.payload, 'message')
@@ -174,6 +212,14 @@ export function eventsToThread(
       if (item === null) continue
       byKey.set(item.kind === 'approval' ? `${item.taskId}:${item.requestId}` : item.id, item)
     }
+  }
+  // A crash can leave an ask with no expiry event. Settle it from the durable
+  // task state (and the live gate) so a finished task never keeps a card.
+  for (const [key, item] of byKey) {
+    if (item.kind !== 'approval' || item.outcome !== undefined || item.expired === true) continue
+    const hint = hints[item.taskId]
+    if (hint === undefined || !staleApproval(item, hint)) continue
+    byKey.set(key, { ...item, expired: true, decidedAt: hint.updatedAt ?? item.ts })
   }
   // The spread already copies; the ES2022 lib target has no Array#toSorted.
   // oxlint-disable-next-line unicorn/no-array-sort
