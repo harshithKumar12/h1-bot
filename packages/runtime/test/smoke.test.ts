@@ -15,6 +15,7 @@ describe('@h1bot/runtime package surface', () => {
       '0007_audit_and_progress',
       '0008_triggers_and_delegation',
       '0009_notifications',
+      '0012_ports',
     ])
   })
 })

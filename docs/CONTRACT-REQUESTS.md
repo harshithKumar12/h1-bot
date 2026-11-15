@@ -313,3 +313,32 @@ from this backlog to make room for it.
   the reserved migrations when the work lands. Nothing above is a claim that
   those features run today.
 
+---
+
+## Task-less nudge notifications
+
+- **Requested by:** FB9
+- **Date:** 2026-11-15
+- **Contract:** `NotificationMessage` / `NOTIFICATION_KINDS` in
+  `packages/contracts/src/ports/notification.ts`
+- **Change:** add a nudge kind (for example `nudge.reminder` or
+  `connector.nudge`) to `NOTIFICATION_KINDS`, and make `taskId`/`botId` optional
+  for that kind — or add a sibling `NudgeNotification` message type with
+  `connectorId`/`ruleId`/`priority` and the same `NotificationPort.send`
+  channels.
+- **Why:** proactive monitoring raises a nudge *before* any task exists ("a
+  meeting starts in 45 minutes and there is no agenda"). `NotificationMessage`
+  requires a `TaskId` and a `BotId` and a closed kind list, so a nudge cannot go
+  through `NotificationPort` or the desktop inbox in `@h1bot/notifier` without
+  inventing ids for a task that was never started.
+- **Current workaround:** `NudgeNotifier` and `NudgeInbox` in
+  `packages/connectors/src/{notifier,inbox}.ts`. The notifier port carries only
+  `id`, `ruleId`, `connectorId`, `priority`, `title` and `body`.
+  `packages/runtime-server` adapts it onto `NotificationPort.send` with
+  `kind: 'connector.nudge'` (cast) and the placeholder `taskId`
+  `connector-nudges` / `botId` `system`, which route the delivery ledger only.
+  Nudges are recorded in a `NudgeStore` backed by runtime SQLite (`0012_ports`,
+  table `connector_nudges`), not the `ApprovalInboxPort` queue.
+- **Breaking?** No. Additive kind plus optional fields; the approval kinds keep
+  their required ids and every existing message stays valid.
+
