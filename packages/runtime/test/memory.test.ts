@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { join } from 'node:path'
 import {
   MemoryError,
   type StepRunner,
@@ -143,6 +145,60 @@ describe('per-bot memory (M1/FB8)', () => {
       const stored = JSON.stringify(entry)
       expect(stored).not.toContain('verysecretvalue12345')
       expect(stored).toContain('[redacted]')
+    } finally {
+      await h.close()
+    }
+  })
+
+  test('a secret-shaped value never appears in the stored row, an FTS result or an export', async () => {
+    const h = await fixture(MEMORY_ON)
+    try {
+      const { botId } = await seedTask(h.runtime, h.workspace)
+      const memory = h.runtime.memory
+      memory.setBotEnabled(botId, true)
+
+      // One registered secret plus two strings that only a Redactor pattern
+      // knows: an OpenAI-shaped key and an AWS access key id.
+      const registered = 'verysecretvalue12345'
+      const openai = 'sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX'
+      const aws = 'AKIAIOSFODNN7EXAMPLE'
+      const secrets = [registered, openai, aws]
+      h.runtime.rememberSecret('MEMORY_SECRET', registered)
+
+      const entry = await memory.remember({
+        scope: 'bot',
+        scopeId: botId,
+        key: `deploy ${registered}`,
+        value: { note: `tokens ${registered} ${openai} ${aws}`, nested: [openai, aws] },
+        tags: [`ops-${aws}`],
+      })
+
+      // 1. The row SQLite actually holds, read through a second connection.
+      const raw = new Database(join(h.dir, 'runtime.db'), { readonly: true })
+      try {
+        const row = raw
+          .query('SELECT key, value, tags FROM memory_entries WHERE id = ?')
+          .get(entry.id)
+        const rowText = JSON.stringify(row)
+        for (const secret of secrets) expect(rowText).not.toContain(secret)
+        expect(rowText).toContain('[redacted')
+
+        // 2. An FTS5 query result. The index is external-content, so a match
+        // returns the same redacted columns the search path reads.
+        const hits = raw
+          .query('SELECT key, value, tags FROM memory_entries_fts WHERE memory_entries_fts MATCH ?')
+          .all('deploy')
+        expect(hits).toHaveLength(1)
+        const hitText = JSON.stringify(hits)
+        for (const secret of secrets) expect(hitText).not.toContain(secret)
+      } finally {
+        raw.close()
+      }
+
+      // 3. The service's own search and export surfaces.
+      for (const secret of secrets) expect(memory.search(botId, { text: secret })).toEqual([])
+      const exported = JSON.stringify(memory.exportBot(botId))
+      for (const secret of secrets) expect(exported).not.toContain(secret)
     } finally {
       await h.close()
     }

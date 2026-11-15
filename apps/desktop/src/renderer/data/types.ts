@@ -8,6 +8,7 @@ import type {
 } from '@h1bot/contracts'
 import type { PairingClient } from './pairing-client'
 import type { HarnessClientPort, HarnessPreviewVariant } from './harness'
+import type { MemoryClient } from './memory'
 
 /**
  * Renderer-local view models. Bots, threads, routines and the account are not
@@ -288,6 +289,11 @@ export interface DesktopBackend {
   listMcpServers?(): Promise<McpServerSummary[]>
   /** Review → All files: the bot's read-only workspace tree (L6 route). */
   workspaceTree?(botId: string, query?: { readonly path?: string; readonly depth?: number }): Promise<WorkspaceTree>
+  /**
+   * Memory tab (M1/FB8). Absent in the mock; the live bridge supplies it, and
+   * the tab itself appears only when `status()` answers with the flag on.
+   */
+  memory?: MemoryClient
 }
 
 export interface DesktopDeps {

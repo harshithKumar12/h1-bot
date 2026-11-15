@@ -14,8 +14,9 @@ import type {
   WorkspaceTreeEntry,
 } from '../../data/types'
 import { Icon, type IconName } from '../ui/Icon'
+import { MemoryTab } from './MemoryTab'
 
-export type PanelTab = 'automation' | 'browser' | 'review' | 'terminal'
+export type PanelTab = 'automation' | 'browser' | 'review' | 'terminal' | 'memory'
 
 export const PANEL_TABS: readonly { readonly id: PanelTab; readonly label: string; readonly icon: IconName }[] = [
   { id: 'automation', label: 'Automation', icon: 'calendar' },
@@ -23,6 +24,12 @@ export const PANEL_TABS: readonly { readonly id: PanelTab; readonly label: strin
   { id: 'review', label: 'Review', icon: 'list-check' },
   { id: 'terminal', label: 'Terminal', icon: 'command' },
 ]
+
+/**
+ * The fifth tab exists only when the runtime reports memory on for the selected
+ * bot, so a build without the flag keeps exactly the four tabs above.
+ */
+const MEMORY_TAB = { id: 'memory', label: 'Memory', icon: 'bookmark' } as const
 
 export interface Props {
   readonly bot: BotRecord | null
@@ -35,6 +42,8 @@ export interface Props {
   readonly backend?: DesktopBackend
   /** Durable task backing the selected bot, when there is one. */
   readonly taskId?: string
+  /** Injected clock, so entry ages are deterministic in tests. */
+  readonly now: number
   readonly onTabChange: (tab: PanelTab) => void
   readonly onToggleRoutine: (routineId: string) => void
   readonly onManagePlan: () => void
@@ -180,6 +189,7 @@ export function SidePanel({
   activityDot,
   backend,
   taskId,
+  now,
   onTabChange,
   onToggleRoutine,
   onManagePlan,
@@ -203,6 +213,31 @@ export function SidePanel({
   const [treeFailed, setTreeFailed] = useState(false)
 
   const notify = (message: string, tone: 'success' | 'error' = 'success'): void => onNotify?.(message, tone)
+
+  // The memory tab is gated twice: the runtime flag and the bot's own opt-in.
+  // A route that does not answer (flag off) leaves the four-tab panel intact.
+  const memoryClient = backend?.memory
+  const memoryBotId = bot?.id
+  const [memoryOn, setMemoryOn] = useState(false)
+
+  useEffect(() => {
+    setMemoryOn(false)
+    if (memoryClient === undefined || memoryBotId === undefined) return
+    let active = true
+    memoryClient
+      .status(memoryBotId)
+      .then((view) => {
+        if (active) setMemoryOn(view.enabled)
+      })
+      .catch(() => {
+        if (active) setMemoryOn(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [memoryClient, memoryBotId])
+
+  const panels = memoryOn ? [...PANEL_TABS, MEMORY_TAB] : PANEL_TABS
 
   // The automation lists are runtime-wide, so they load when the tab is shown
   // and refresh each time the user comes back to it.
@@ -345,8 +380,8 @@ export function SidePanel({
   }
 
   const move = (delta: number): void => {
-    const index = PANEL_TABS.findIndex((entry) => entry.id === tab)
-    const next = PANEL_TABS[(index + delta + PANEL_TABS.length) % PANEL_TABS.length]
+    const index = panels.findIndex((entry) => entry.id === tab)
+    const next = panels[(index + delta + panels.length) % panels.length]
     if (next !== undefined) onTabChange(next.id)
   }
 
@@ -370,7 +405,7 @@ export function SidePanel({
           move(event.key === 'ArrowRight' ? 1 : -1)
         }}
       >
-        {PANEL_TABS.map((entry) => (
+        {panels.map((entry) => (
           <button
             key={entry.id}
             type="button"
@@ -686,6 +721,9 @@ export function SidePanel({
               ))}
             </div>
           )
+        ) : null}
+        {bot !== null && tab === 'memory' && memoryClient !== undefined && memoryOn ? (
+          <MemoryTab client={memoryClient} botId={bot.id} now={now} onNotify={onNotify} />
         ) : null}
       </div>
     </aside>

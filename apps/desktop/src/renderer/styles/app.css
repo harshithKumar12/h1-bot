@@ -1754,6 +1754,20 @@
   color: var(--text);
 }
 
+/* Memory tab (M1/FB8): the search field sits above a row of quiet actions. */
+.memory-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.memory-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .routines {
   list-style: none;
   margin: 0;

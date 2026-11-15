@@ -20,7 +20,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
 | C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). OpenAPI line 375 is now double-quoted so strict YAML parses and the OpenAPI assertions run. `CHECKLIST.md` gains an appended `## Feature build (FB1–FB9)` section (FB1–FB11, all unticked, flags off). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
-| S11 | Per-bot memory (M1/FB8) | 5 | s11-memory | in review | 2026-11-15 | Opt-in per-bot memory in SQLite: `0011_memory` (table + external-content FTS5 + sync triggers), `MemoryService` (summaries/facts/learned workflows, byte budgets, redaction through S6), one context call site, capture on `done`, and `/api/memory` routes. The server enables the flag; every bot defaults off. Gates PASS: runtime lint/typecheck/test (139 pass) /build; runtime-server lint/typecheck/test (131 pass) /build. No renderer screen yet — see notes |
+| S11 | Per-bot memory (M1/FB8) | 5 | s11-memory | in review | 2026-11-15 | Opt-in per-bot memory in SQLite: `0011_memory` (table + external-content FTS5 + sync triggers), `MemoryService` (summaries/facts/learned workflows, byte budgets, redaction through S6), one context call site, capture on `done`, `/api/memory` routes, and the desktop **Memory** work-panel tab (list/search/edit/delete/forget-all/export/workflow confirm-dismiss) behind the flag. Redaction proved against the stored row, FTS and export. Gates PASS: runtime 140, runtime-server 131, desktop 287, root check + build — see notes |
 
 ## Notes per session
 ### S0
@@ -2300,9 +2300,11 @@ one context read and one automatic write:
   context block; the entry and scope limits are checked on insert and edit, and
   the context builder stops at the byte limit instead of truncating mid-entry.
 - **Redaction.** Every value, key and tag goes through the shared S6 `Redactor`
-  before it is measured or written, so a registered secret or a credential-shaped
-  string never reaches SQLite. A test registers a value and asserts it is absent
-  from the stored row.
+  before it is measured or written. `packages/runtime/test/memory.test.ts` now
+  stores a registered secret plus an `sk-proj-…` key and an `AKIA…` access key
+  id, reopens the SQLite file on a second connection, and asserts none of the
+  three appears in the `memory_entries` row, in a `memory_entries_fts` MATCH
+  result, in `memory.search`, or in `memory.exportBot`.
 - **Context.** `DurableRuntime.buildStepContext` is the one call site: it appends
   a bounded `<memory>` block to the step instructions. Only confirmed workflows
   are injected; a proposal waits for the user. When the flag or bot is off the
@@ -2327,39 +2329,67 @@ must be `1` before any read or write does work, so existing bots behave exactly 
 they did. Turning a bot off deletes only the setting; `forgetBot` is the explicit
 destructive path.
 
-**Not shipped.** No renderer screen or bridge method was added, so the HTTP routes
-are the user surface in this branch. The desktop UI work for see/edit/export/
-forget is still open. No core context-window integration beyond the single
+**Desktop screen.** `apps/desktop` gains a fifth work-panel tab, **Memory**, that
+exists only when `GET /api/memory` answers with the flag on for the selected bot:
+`SidePanel` probes once per bot, and a route that fails (flag off →
+`unknown_route` 404) leaves the four existing tabs exactly as they were.
+`MemoryTab` lists every entry with its kind and age, searches through
+`/api/memory/search`, edits a value inline as JSON, deletes one entry and forgets
+everything behind the same two-click arm the checkpoint revert uses, exports the
+`/api/memory/export` bundle, and confirms or dismisses a learned workflow.
+`HttpMemoryClient` (`apps/desktop/src/bridge/memory.ts`) is the only new client;
+it is reached through the optional `DesktopBackend.memory`, which the mock
+backend leaves undefined so previews and existing tests keep four tabs. No other
+part of the workspace changed.
+
+**Still open.** No core context-window integration beyond the single
 `instructions` append was attempted.
 
 **Migration ordering.** `0011_memory` is the first entry after `0009_notifications`
-because R1's `0010_runbook_catalog` has not landed. The runner checks recorded
-history as an exact prefix, so a later branch cannot append `0010` after `0011`;
-R1 must take the next free number and update `docs/MIGRATIONS.md` before landing
-its SQL. This is recorded in the ledger rather than hidden.
+because R1's `0010_runbook_catalog` has not landed. The check is an exact-prefix
+check, not a numeric sort: `RuntimeDatabase.migrate()` in
+`packages/runtime/src/sqlite/database.ts` walks `applied[index]` against
+`this.migrations[index]`, comparing names position by position. Appending a
+number out of order therefore throws `FatalError` with code `migration_mismatch`
+(`Migration history mismatch at position N: database has 0011_memory, code
+expects 0010_runbook_catalog`) and the app refuses to open that database. R1 must
+take the next free number and update `docs/MIGRATIONS.md` before landing its SQL.
+That ledger now states the mechanism and the consequence: reservations are
+advisory only, and numbers in flight are renumbered at merge, because two
+branches cannot both hold consecutive numbers.
 
 **Contract request.** `memory_entries` is not in `SQLITE_TABLES` yet; a request is
 appended to `docs/CONTRACT-REQUESTS.md`. `verify()` only requires listed tables,
 so the extra table and the FTS shadow objects are inert until S0 adds the name.
 
-**Tests.** `packages/runtime/test/memory.test.ts` (10 tests) covers flag-off
+**Tests.** `packages/runtime/test/memory.test.ts` (11 tests) covers flag-off
 inertness, per-bot opt-in, upsert keeping its id, TTL visibility, FTS search and
-query-syntax safety, redaction, entry/scope budgets, capture and
-confirm/dismiss, context injection, no capture without opt-in, and
-edit/export/forget. `packages/runtime-server/test/memory.test.ts` (5 tests) covers
-the flag-off 404, opt-in, CRUD/search/export/delete, workflow confirm/dismiss and
-the 400 paths. `smoke.test.ts` now expects the appended migration name; no test
-was removed, skipped or weakened.
+query-syntax safety, the stored-row/FTS/export redaction proof, entry/scope
+budgets, capture and confirm/dismiss, context injection, no capture without
+opt-in, and edit/export/forget. `packages/runtime-server/test/memory.test.ts`
+(5 tests) covers the flag-off 404, opt-in, CRUD/search/export/delete, workflow
+confirm/dismiss and the 400 paths. `apps/desktop/test/memory-panel.test.tsx`
+(10 tests) drives the real panel through `Workspace`: four tabs without a memory
+client, no tab when the route fails, list with kind and age, opt-in, search and
+clear, inline edit, two-click delete and forget, export, and workflow
+confirm/dismiss. `apps/desktop/test/bridge-memory.test.ts` pins every
+`HttpMemoryClient` route, and the panel fixture used by `?preview=panel` supplies
+the same rows the screenshots show. `smoke.test.ts` now expects the appended
+migration name; no test was removed, skipped or weakened.
 
 **Gates (branch `s11-memory`).**
 
 | Package | lint | typecheck | test | build |
 |---|---|---|---|---|
-| `@h1bot/runtime` | PASS (0 warnings) | PASS | PASS: 139 pass / 0 fail, 25 files | PASS |
+| `@h1bot/runtime` | PASS (0 warnings) | PASS | PASS: 140 pass / 0 fail, 25 files | PASS |
 | `@h1bot/runtime-server` | PASS | PASS | PASS: 131 pass / 0 fail, 14 files | PASS |
+| `@h1bot/desktop-app` | PASS | PASS | PASS: 287 pass / 0 fail, 36 files | PASS |
+| root (`bun run check` = `lint` + `typecheck` + `test`, then `bun run build`) | PASS | PASS (all workspaces) | PASS (all workspaces) | PASS |
 
 The runtime-server full suite timed out twice on the 100-iteration budget
 acceptance test while other work was running on the machine; that test passes
 14/14 in isolation and the full suite passed 131/0 on a clean rerun. No test or
-assertion was changed for it.
+assertion was changed for it. The first desktop run hit a vitest worker-start
+timeout on `shell-window-chrome.test.ts` (35/35 files that did start passed); a
+clean rerun passed 36/36 files and 287/287 tests, and the root run did the same.
 

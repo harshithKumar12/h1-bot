@@ -10,8 +10,11 @@ Two independent, **forward-only** sequences:
 Rules:
 
 1. **Reserve before you write.** Pick the next free number in the sequence, add
-   a row here, then land the migration on your branch. Never reuse a number and
-   never renumber a reservation.
+   a row here, then land the migration on your branch. A reservation is
+   **advisory**: it records intent between branches, but it is not a lock. A
+   number that has not merged is renumbered at merge (see *Renumbering in
+   flight* below). Never reuse a number that has shipped and never renumber one
+   that is already in a database.
 2. **Never edit a shipped migration.** Both runners hash the history and refuse
    a database whose applied prefix does not match. Fix forward with a new file.
 3. **One feature per number.** A reservation is exclusive even if it ends up
@@ -59,10 +62,46 @@ with in-memory doubles in `src/mocks/`. `TranscriptionPort` is intentionally
 stateless: audio is passed in memory and never stored.
 
 **Ordering note.** M1 (`0011_memory`) landed before R1 (`0010_runbook_catalog`),
-so the applied array records it directly after `0009_notifications`. The runner
-checks the recorded history as an exact prefix, so a later branch cannot append
-`0010` after `0011`: R1 must take the next free number, update this table to
-reflect the renumbering, and only then land its SQL.
+so the applied array records it directly after `0009_notifications`.
+
+The check is an exact-prefix check, not a numeric sort. It lives in
+`packages/runtime/src/sqlite/database.ts`, in the private method
+`RuntimeDatabase.migrate()`. Its own comment states the rule:
+
+> `// Forward-only + tamper check: recorded history must be an exact prefix.`
+
+It walks `applied[index]` against `this.migrations[index]` and compares names
+position by position. Appending a number out of order therefore fails at the
+first position where the two differ, and the app refuses to open the database:
+
+> `Migration history mismatch at position ${index}: database has ${actual.name}, code expects ${expected.name}`
+
+raised as `FatalError` with code `migration_mismatch`. (Checksums are compared
+in the same loop; a changed body raises `migration_checksum_mismatch`.
+`RuntimeDatabase.verify()` reports the same fact without throwing as
+`migration order mismatch at ${index}: ${actual.name} != ${expected.name}`.)
+
+So a database that already applied `0011_memory` can never accept `0010`
+afterwards: R1 must take the next free number, update this table to reflect the
+renumbering, and only then land its SQL.
+
+## Renumbering in flight
+
+Two branches cannot both hold consecutive numbers. Reservations are advisory
+only, so the rule is mechanical:
+
+- A number reserved but **not merged** is renumbered at merge to the next free
+  number in the target sequence, and the table above is updated in the same
+  commit.
+- A number that is **already in a database** (shipped, or applied by any branch
+  that has merged) is never renumbered, never reused and never reordered. The
+  exact-prefix check above makes a renumber after that point unrecoverable for
+  existing installs.
+- Because the check compares names by position, landing a gap-filling number
+  later is not possible either. Renumber forward; do not backfill.
+
+The safe habit: when a reservation's merge is imminent, re-read this file on the
+target branch and take the number that is actually free at that moment.
 
 ## Claiming a number
 
