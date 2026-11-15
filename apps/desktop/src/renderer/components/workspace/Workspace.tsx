@@ -11,6 +11,7 @@ import type {
   ThreadItem,
 } from '../../data/types'
 import { DEFAULT_MODEL, isModelConfigured, modelLabel } from '../../data/types'
+import type { VoiceInput } from '../../data/transcription'
 import { useRuntimeTask } from '../../data/runtime-hooks'
 import { initialsOf, uid } from '../../lib/format'
 import {
@@ -43,6 +44,8 @@ export interface WorkspaceProps {
   readonly account?: AccountRecord
   readonly entitlement?: Entitlement
   readonly connectivity?: Connectivity
+  /** Push-to-talk (D15); defaults to `deps.voice`. */
+  readonly voice?: VoiceInput
   readonly onSignOut: () => void
   readonly initialBotId?: string
 }
@@ -110,6 +113,7 @@ export function Workspace({
   account = deps.account,
   entitlement = deps.entitlement,
   connectivity = deps.connectivity,
+  voice = deps.voice,
   onSignOut,
   initialBotId,
 }: WorkspaceProps) {
@@ -828,6 +832,7 @@ export function Workspace({
           hasToolActivity={hasToolActivity}
           onDecision={(row, outcome) => void decide(selected.id, row, outcome)}
           onResume={() => void resumeParked()}
+          {...(voice === undefined ? {} : { voice })}
           onSend={sendFromComposer}
           onEditBot={() => setOverlay({ kind: 'bot', bot: selected })}
           onDeleteBot={() => setOverlay({ kind: 'delete', bot: selected })}

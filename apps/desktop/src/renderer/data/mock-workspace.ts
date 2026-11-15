@@ -31,6 +31,7 @@ import {
   type MemoryEntryView,
   type MemoryUsageView,
 } from './memory'
+import type { VoiceInput } from './transcription'
 import type {
   HarnessApprovalDecisionInput,
   HarnessAuditRecord,
@@ -65,6 +66,8 @@ export interface DesktopDepsOptions {
   readonly pairing?: PairingClient
   /** Replace the in-memory settings client (tests for the unconfigured state). */
   readonly settings?: SettingsClient
+  /** Push-to-talk seam (D15); tests pass a fake, production passes the HTTP port. */
+  readonly voice?: VoiceInput
   /**
    * Dev-only: attach a fixture `DesktopBackend` that answers the work-panel
    * routes, so `?preview=panel` screenshots show the wired views with rows.
@@ -906,6 +909,7 @@ export async function createDesktopDeps(options: DesktopDepsOptions = {}): Promi
     settings: options.settings ?? mockSettingsClient(secrets),
     now: options.now === undefined ? () => Date.now() : () => now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
+    ...(options.voice === undefined ? {} : { voice: options.voice }),
     ...(options.harnessPreview === undefined
       ? {}
       : {

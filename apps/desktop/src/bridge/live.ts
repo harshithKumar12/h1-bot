@@ -18,6 +18,8 @@ import { HttpMemoryClient } from './memory.js'
 import { HttpPairingClient, HttpSettingsClient } from './pairing.js'
 import { HttpRuntimePort } from './runtime-port.js'
 import { HttpSecretsPort } from './secrets-port.js'
+import { HttpTranscriptionPort } from './transcribe.js'
+import { createMediaRecorderCapture } from '../renderer/lib/voice.js'
 import { eventsToThread, type TaskHints } from './threads.js'
 
 interface AccountView {
@@ -440,6 +442,8 @@ export interface LiveDesktopOptions {
   readonly now?: () => number
   readonly openExternal?: (url: string) => void
   readonly fetchImpl?: typeof fetch
+  /** Feature flag (D15); the renderer only attaches voice deps when this is true. */
+  readonly transcription?: boolean
 }
 
 /**
@@ -453,6 +457,8 @@ export async function createLiveDesktop(options: LiveDesktopOptions): Promise<Li
   const backend = new HttpDesktopBackend(client, DEFAULT_LINKS_FALLBACK, now)
   const snapshot = await backend.refresh()
   const runtime = new HttpRuntimePort(client)
+  // One port answers both sides of D15: the capability probe and the transcription.
+  const transcription = options.transcription === true ? new HttpTranscriptionPort(client, { now }) : null
   const deps: DesktopDeps = {
     runtime,
     secrets: new HttpSecretsPort(client),
@@ -469,6 +475,15 @@ export async function createLiveDesktop(options: LiveDesktopOptions): Promise<Li
     settings: new HttpSettingsClient(client),
     now,
     openExternal: options.openExternal ?? ((url) => globalThis.open(url, '_blank', 'noopener,noreferrer')),
+    ...(transcription === null
+      ? {}
+      : {
+          voice: {
+            transcription,
+            availability: transcription,
+            createCapture: () => createMediaRecorderCapture(),
+          },
+        }),
   }
   return { deps, backend, links: backend.links }
 }

@@ -5,6 +5,7 @@ import './styles/app.css'
 import { App } from './App'
 import type { DesktopDeps } from './data/types'
 import { configureLinks } from './config/links'
+import { transcriptionFlag } from './config/flags'
 import { WindowShell } from './components/window/WindowShell'
 import { ServiceErrorPage } from './components/system/ServiceErrorPage'
 import { getNativeBridge, type LocalServerState } from './shell/native-window'
@@ -159,7 +160,7 @@ async function start(): Promise<void> {
   }
 
   try {
-    const live = await createLiveDesktop({ target })
+    const live = await createLiveDesktop({ target, transcription: transcriptionFlag(import.meta.env.VITE_H1BOT_TRANSCRIPTION) })
     configureLinks(live.links)
     const deps: DesktopDeps = {
       ...live.deps,

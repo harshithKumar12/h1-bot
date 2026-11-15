@@ -31,6 +31,7 @@ import { SqliteAutomationStore } from './automation-store.js'
 import { loadServerConfig, type ServerConfig } from './config.js'
 import { DevicePairingService } from './pairing-service.js'
 import { SettingsStore, providerFromSettings } from './settings.js'
+import { TranscriptionService } from './transcription.js'
 import {
   DevEnvSecrets,
   createDevEnvSecrets,
@@ -93,6 +94,11 @@ export interface StartLocalServerOptions {
    * ships `memory` on; each bot still stays inert until the user opts it in.
    */
   readonly features?: Partial<Record<FeatureFlagName, boolean>>
+  /**
+   * Push-to-talk service (D15). Omitted builds one from Settings when
+   * `H1BOT_TRANSCRIPTION=1`; `null` keeps the routes unmounted.
+   */
+  readonly transcription?: TranscriptionService | null
 }
 
 export interface LocalServerHandle {
@@ -385,6 +391,20 @@ export async function startLocalServer(
       workspaceStore,
       pairing,
       settings: settingsStore,
+      transcription:
+        options.transcription !== undefined
+          ? options.transcription
+          : config.transcription
+            ? new TranscriptionService({
+                settings: settingsStore,
+                secrets,
+                model: config.transcriptionModel,
+                timeoutMs: config.transcriptionTimeoutMs,
+                now,
+                logger,
+                ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+              })
+            : null,
       recovery,
       startedAt,
       getPort: () => actualPort,
