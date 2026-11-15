@@ -2001,3 +2001,97 @@ build: revoked screen → re-pair → ask → kill the app → relaunch → stal
 expired with 0 chips → Resume → fresh ask → approve → done with `tier2-once.txt` exactly
 1 byte → kill the runtime → blocking screen + Retry + Export diagnostics → reconnects on
 the new port. Every row passes.
+
+### Merge round: #31 (L12 runtime recovery and stale approvals) into `main` (2026-11-15)
+
+One PR was open when this round started (`gh pr list --state open`) and only that one was merged.
+
+| PR | Branch | Merge commit | Gates on the rebased head | `smoke:real` after merge | State |
+|---|---|---|---|---|---|
+| #31 (L12) | `l12-runtime-recovery` | `7fdf927` | lint 0, typecheck 0, test 0, build 0 | PASS, 15/15, 32.8 s | MERGED |
+
+**Scope check before touching anything.** 40 files, +1346/-81: `apps/desktop/src/shell` (ipc, main,
+preload, runtime-server), `apps/desktop/src/bridge` (live, threads), the renderer connection-state
+screens (`main.tsx`, `ServiceErrorPage`, `SignInPage`, `runtime-status.ts`), the approvals
+reconciliation in `packages/runtime` (`approvals/store.ts`, `runtime.ts`), tests and run-5 evidence.
+It does **not** touch `packages/safety`, `packages/contracts`, root config, `bun.lock`, the approval
+signing-key path, or add a migration.
+
+**Rebase.** Already based on `daaac0d`, so the rebase was a no-op with no conflicts; `main` was never
+force-pushed and the PR branch needed no force update.
+
+**D1 - the window follows a restarted runtime.**
+
+- `runtime-server.ts` now reports `onStopped({ willRestart })` before retrying, keeps the backoff
+  attempt from being skipped, and ignores a descriptor that belongs to an earlier child.
+- `main.mjs` broadcasts `starting | ready | restarting | failed`, drops the dead target, and after a
+  crash restart adopts the new target and reloads the window at it (dev: the Vite URL with the live
+  target from preload; packaged: the sidecar's own origin).
+- `preload.cjs` exposes `localServer.get()` (a live synchronous read of the current target),
+  `localServer.status(listener)` and `localServer.restart()`; `readInjectedServer` prefers the live
+  getter over the global captured at preload time. No URL or query parameter can supply the base URL
+  or token - the only `location.search` use is the dev preview fixture, which returns sample data and
+  never a server target.
+- The renderer blocks with the heading "Local service stopped, restarting", recovers on the shell's
+  reload, and Retry asks the shell for a fresh start instead of reloading a dead origin.
+
+**D2 - stale approvals settle.**
+
+- `DurableApprovalStore.expireOpenForTask` settles open rows; `DurableRuntime.transition` calls it
+  (plus `approval.expired` events) on `done`, `cancelled`, `failed` and `paused`, `failTask` and
+  `cancel` do the same, and `recoverInterrupted` sweeps at boot. A resume only expires unbacked
+  events, so a durable ask that a human can still answer survives.
+- Approving an ask that only ever lived in the dead in-memory gate is rejected with
+  `approval_expired` (or `unknown_approval`) before any execution, and the renderer settles the card
+  locally with "This approval expired before it was answered."
+- The bot chip counts only `outcome === undefined && expired !== true`; `threads.ts` also settles any
+  unresolved row from durable task state and the live gate, so a finished task never keeps a card.
+
+**Rough edges.** A `h1bot://pair` hand-off the shell redeemed (`pairing.ok === true`) goes straight to
+the workspace with no "I approved it" step. A revoked device sets the `revoked` sign-in state:
+"This computer was removed", "This computer was removed from your account. Sign in again to keep
+using H1bot." and a **Sign in again** button.
+
+**Signing key.** `git diff origin/main...pr31 -- packages/safety packages/contracts` is empty, the 17
+key-path lines in `packages/runtime/src/runtime.ts` (constant, resolution order, migration, secure
+delete, WAL checkpoint) are byte-identical to `main`, and the key still lives only in the OS
+credential store under `approval.signingKey` via `SecretsPort`.
+
+**Test surface.** No test file was deleted or skipped and no assertion was weakened. Two test names
+changed: "a restart resumes a task parked on approval eight hours earlier" gained ", exactly once"
+with extra assertions (one step, one `approval.resolved`, two `step.start` events, one resumed), and
+"gives up after the backoff list is exhausted and reports it once" was split into "gives up when the
+crash uses the only backoff step" and "gives up when a replacement dies before it reports ready",
+which keeps the old scenario and adds `onStopped` assertions. One expectation was updated to the new
+cancel semantics: a cancelled task's ask is now `expired` with `decidedBy: 'timeout'` (and
+`aborted.rejected` 0) instead of `rejected` by the old reject pass - the row is still asserted settled
+and pending is still 0. Every other test change adds assertions.
+
+**Gates on the rebased head `517f072`.** `bun run lint` exit 0 (0.4 s, no warnings); `bun run
+typecheck` exit 0 (37.5 s, 12 packages); `bun run test` exit 0 (197.5 s, 1642 pass / 0 fail / 3 skip;
+desktop 274 in 34 files through Vitest); `bun run build` exit 0 (58.2 s).
+
+**GitHub CI.** Desktop checks **SUCCESS** on `517f072` (2 min 07 s). The "QA release - macOS DMG" job
+is cancelled within 1 s on every run of this repo's PRs, as in the previous rounds, so it is a
+pre-existing no-op rather than a failure.
+
+**Final gates on `main` = `7fdf927`.**
+
+- `bun install` root: exit 0 (454 packages, no changes).
+- `bun run check` (lint + typecheck + test): **exit 0, 176.3 s**, 1642 pass / 0 fail / 3 skip, no lint
+  warnings.
+- `bun run build`: exit 0, 39.3 s.
+- `bun install` in `packages/opencode-core`: exit 0 (1351 installs across 1552 packages); its lockfile
+  churn was reverted.
+- `bun run smoke:real` with the repo-root `.env`: **PASS**, exit 0, 32.8 s, 15/15 checks (bound folder,
+  approval asked once, parked when killed, stale lease taken over, fresh approval after restart,
+  approval asked once again, resumed step, done, executed once, report.md in bound folder, no sandbox
+  for bound bot, draft waits, draft command, draft cancelled, logs clean).
+- Generated web files were reverted after the build; the tree is clean.
+
+**Secret scan.** `git ls-files | grep -Ei '\.env|\.sqlite|\.db$|\.pem|secret|key'` returns the same 44
+matches before and after the merge: `.env.example` files, secrets source modules and tests,
+keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`, `.db` or `.pem` is
+tracked and the local `.env` is ignored by `.gitignore`.
+
+No installer was built and no acceptance run was started in this round; S10 owns run 6.
