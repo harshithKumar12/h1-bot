@@ -77,7 +77,7 @@ function downloadJson(value: unknown, filename: string): void {
 }
 
 function isPanelTab(value: string | null): value is PanelTab {
-  return value !== null && PANEL_TABS.some((entry) => entry.id === value)
+  return value !== null && (value === 'memory' || PANEL_TABS.some((entry) => entry.id === value))
 }
 
 /** The local server's error code, when the call came back as a `LocalApiError`. */
@@ -872,6 +872,7 @@ export function Workspace({
           activityDot={hasToolActivity}
           backend={deps.backend}
           taskId={task?.id}
+          now={now}
           onTabChange={setPanelTab}
           onToggleRoutine={toggleRoutine}
           onManagePlan={managePlan}

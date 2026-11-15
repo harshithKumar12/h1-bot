@@ -47,6 +47,7 @@ import type { SettingsStore } from './settings.js'
 import { UNCONFIGURED_MODEL, checkModelReady, testModelConnection } from './settings.js'
 import { RuntimeEventHub } from './event-hub.js'
 import { inspectLock } from './instance-lock.js'
+import { handleMemoryRoute } from './memory-routes.js'
 import {
   toAccountView,
   toBotView,
@@ -1523,6 +1524,21 @@ export function createRequestHandler(
         return
       }
       throw notFound('unknown_route', 'That harness route does not exist.')
+    }
+
+    // ------------------------------------------------------------------ memory
+    if (
+      await handleMemoryRoute({
+        runtime: options.runtime,
+        route,
+        method,
+        query,
+        req,
+        res,
+        readJson,
+      })
+    ) {
+      return
     }
 
     // ------------------------------------------------------------------ streams

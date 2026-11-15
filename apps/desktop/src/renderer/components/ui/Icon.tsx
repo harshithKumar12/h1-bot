@@ -39,6 +39,7 @@ export type IconName =
   | 'arrow-right'
   | 'panel'
   | 'restore'
+  | 'bookmark'
 
 const PATHS: Readonly<Record<IconName, ReactElement>> = {
   search: (
@@ -159,6 +160,7 @@ const PATHS: Readonly<Record<IconName, ReactElement>> = {
       <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
     </>
   ),
+  bookmark: <path d="M6 3h12v18l-6-4.5L6 21Z" />,
 }
 
 export interface Props {

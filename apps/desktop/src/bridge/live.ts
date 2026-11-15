@@ -14,6 +14,7 @@ import type {
 import type { LinkConfig } from '../renderer/config/links.js'
 import { HttpEntitlementPort } from './entitlement.js'
 import { LocalApiClient, parseSseJson, type LocalApiTarget } from './http.js'
+import { HttpMemoryClient } from './memory.js'
 import { HttpPairingClient, HttpSettingsClient } from './pairing.js'
 import { HttpRuntimePort } from './runtime-port.js'
 import { HttpSecretsPort } from './secrets-port.js'
@@ -248,6 +249,7 @@ function threadsFor(
  */
 export class HttpDesktopBackend implements DesktopBackend {
   readonly client: LocalApiClient
+  readonly memory: HttpMemoryClient
   private readonly entitlement: HttpEntitlementPort
   private readonly now: () => number
   private currentLinks: LinkConfig
@@ -255,6 +257,7 @@ export class HttpDesktopBackend implements DesktopBackend {
 
   constructor(client: LocalApiClient, links: LinkConfig, now: () => number) {
     this.client = client
+    this.memory = new HttpMemoryClient(client)
     this.entitlement = new HttpEntitlementPort(client, now)
     this.now = now
     this.currentLinks = links

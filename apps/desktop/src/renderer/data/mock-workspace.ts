@@ -25,6 +25,12 @@ import {
   type ThreadItem,
 } from './types'
 import { createMockPairingClient, type PairingClient } from './pairing-client'
+import {
+  memoryValuePreview,
+  type MemoryClient,
+  type MemoryEntryView,
+  type MemoryUsageView,
+} from './memory'
 import type {
   HarnessApprovalDecisionInput,
   HarnessAuditRecord,
@@ -618,6 +624,125 @@ function harnessPreviewClient(
  * real rows instead of their honest empty states. Nothing here reaches a live
  * launch — `main.tsx` only imports this module behind the dev preview flag.
  */
+/**
+ * Dev-only fixture for the Memory tab: the same shapes `/api/memory*` returns,
+ * kept in memory so `?preview=panel` screenshots show real rows. It never
+ * reaches a live launch.
+ */
+function memoryFixture(now: number): MemoryClient {
+  let botEnabled = true
+  const rows: MemoryEntryView[] = [
+    {
+      id: 'mem_tone',
+      key: 'tone',
+      kind: 'fact',
+      value: 'Plain sentences, no exclamation marks.',
+      tags: ['style'],
+      createdAt: now - 3 * DAY,
+      updatedAt: now - 2 * HOUR,
+    },
+    {
+      id: 'mem_summary',
+      key: 'task:task_ledger',
+      kind: 'summary',
+      value: { goal: 'Summarise the weekly notes', todos: ['Read inbox', 'Group by theme'] },
+      tags: ['summary', 'task'],
+      createdAt: now - 25 * MINUTE,
+      updatedAt: now - 25 * MINUTE,
+    },
+    {
+      id: 'mem_reports',
+      key: 'reports-folder',
+      kind: 'fact',
+      value: { path: 'reports/weekly' },
+      tags: ['paths'],
+      createdAt: now - 4 * DAY,
+      updatedAt: now - 4 * DAY,
+    },
+    {
+      id: 'mem_workflow_proposed',
+      key: 'workflow:task_ledger',
+      kind: 'workflow',
+      status: 'proposed',
+      value: { name: 'Weekly notes summary', goal: 'Summarise the weekly notes into one page.' },
+      tags: ['workflow', 'learned'],
+      createdAt: now - 25 * MINUTE,
+      updatedAt: now - 25 * MINUTE,
+    },
+    {
+      id: 'mem_workflow_confirmed',
+      key: 'workflow:task_triage',
+      kind: 'workflow',
+      status: 'confirmed',
+      value: { name: 'Nightly triage', goal: 'Sort new issues into the triage queue.' },
+      tags: ['workflow', 'learned'],
+      createdAt: now - 2 * DAY,
+      updatedAt: now - 2 * DAY,
+    },
+  ]
+
+  const usage = (): MemoryUsageView => ({
+    entries: rows.length,
+    bytes: rows.reduce((sum, row) => sum + memoryValuePreview(row.value, 4_000).length, 0),
+    budgetBytes: 262_144,
+  })
+
+  return {
+    status: (botId) =>
+      Promise.resolve({ enabled: true, botId, botEnabled, usage: usage(), entries: [...rows] }),
+    optIn: (botId, enabled) => {
+      botEnabled = enabled
+      return Promise.resolve({ botId, botEnabled })
+    },
+    search: (_botId, text) =>
+      Promise.resolve(
+        rows.filter((row) =>
+          `${row.key} ${memoryValuePreview(row.value, 4_000)}`
+            .toLowerCase()
+            .includes(text.trim().toLowerCase()),
+        ),
+      ),
+    update: (id, patch) => {
+      const row = rows.find((entry) => entry.id === id)
+      if (row === undefined) return Promise.reject(new Error('memory_not_found'))
+      const next: MemoryEntryView = {
+        ...row,
+        ...(patch.key === undefined ? {} : { key: patch.key }),
+        ...(patch.value === undefined ? {} : { value: patch.value }),
+        ...(patch.tags === undefined ? {} : { tags: [...patch.tags] }),
+        updatedAt: now,
+      }
+      rows.splice(rows.indexOf(row), 1, next)
+      return Promise.resolve(next)
+    },
+    remove: (id) => {
+      const index = rows.findIndex((entry) => entry.id === id)
+      if (index === -1) return Promise.resolve(false)
+      rows.splice(index, 1)
+      return Promise.resolve(true)
+    },
+    forgetAll: () => {
+      const deleted = rows.length
+      rows.splice(0, rows.length)
+      return Promise.resolve(deleted)
+    },
+    exportBot: (botId) =>
+      Promise.resolve({ version: 1, botId, exportedAt: now, usage: usage(), entries: [...rows] }),
+    workflows: () => Promise.resolve(rows.filter((row) => row.kind === 'workflow')),
+    setWorkflowStatus: (id, _botId, action) => {
+      const row = rows.find((entry) => entry.id === id)
+      if (row === undefined) return Promise.reject(new Error('memory_not_found'))
+      const next: MemoryEntryView = {
+        ...row,
+        status: action === 'confirm' ? 'confirmed' : 'dismissed',
+        updatedAt: now,
+      }
+      rows.splice(rows.indexOf(row), 1, next)
+      return Promise.resolve(next)
+    },
+  }
+}
+
 function panelFixtureBackend(deps: DesktopDeps): DesktopBackend {
   return {
     refresh: () =>
@@ -673,6 +798,7 @@ function panelFixtureBackend(deps: DesktopDeps): DesktopBackend {
           { path: 'README.md', name: 'README.md', type: 'file', size: 1_536, mtimeMs: 0, depth: 0 },
         ],
       }),
+    memory: memoryFixture(deps.now()),
   }
 }
 

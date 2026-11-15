@@ -4,9 +4,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import {
   assertTransition,
   canTransition,
+  FEATURE_FLAGS,
   FatalError,
   hashToolArgs,
   isAutonomyLevel,
+  isFeatureEnabled,
   isH1BotError,
   isRiskTier,
   isTerminal,
@@ -60,6 +62,7 @@ import { guardProgress, progressDigest } from './progress.js'
 import { DurableBudgetStore } from './budgets/durable-budget.js'
 import { HarnessStepRunner } from './harness-step-runner.js'
 import { MIGRATIONS } from './migrations.js'
+import { MemoryService } from './memory/service.js'
 import { TakeOverController, SqliteTakeOverStore } from './scheduler/take-over.js'
 import type { TakeOverDecision, TakeOverLeaseRecord } from './scheduler/take-over.js'
 import type { DelegationPolicySource } from './types.js'
@@ -368,6 +371,7 @@ export class DurableRuntime implements RuntimePort {
   private readonly budget: DurableBudgetStore
   private readonly takeOver: TakeOverController
   private readonly progressStore: SqliteProgressStore
+  private readonly memoryService: MemoryService
   private readonly budgetDefaults?: BudgetLimits
   private readonly autonomy: AutonomyLevel
   private sandbox?: SandboxPort
@@ -466,6 +470,14 @@ export class DurableRuntime implements RuntimePort {
     this.takeOver = new TakeOverController(new SqliteTakeOverStore(this.db))
     // The durable progress artifact is read and rewritten once per turn (HX9).
     this.progressStore = new SqliteProgressStore(this.db)
+    // M1/FB8: inert unless the feature flag is on; each bot opts in separately.
+    this.memoryService = new MemoryService({
+      db: this.db,
+      redactor: this.redactor,
+      enabled: isFeatureEnabled(FEATURE_FLAGS.memory, options.features),
+      now: this.now,
+      ...options.memory,
+    })
     this.budgetDefaults = options.budgetLimits
     this.autonomy = options.autonomy ?? 'act_within_limits'
   }
@@ -656,6 +668,14 @@ export class DurableRuntime implements RuntimePort {
    */
   get database(): RuntimeDatabase {
     return this.db
+  }
+
+  /**
+   * Per-bot memory (M1/FB8). Reads and writes are inert unless the runtime was
+   * opened with the `memory` flag and the bot has opted in.
+   */
+  get memory(): MemoryService {
+    return this.memoryService
   }
 
   verify(): VerifyReport {
@@ -2502,6 +2522,7 @@ export class DurableRuntime implements RuntimePort {
             return this.resultOf(parked, 'paused')
           }
           task = await this.transition(taskId, 'done')
+          this.captureSuccessfulRun(task)
           return this.resultOf(task, 'done')
         }
 
@@ -2948,7 +2969,16 @@ export class DurableRuntime implements RuntimePort {
     // HX9: read the durable artifact, fold in the todo list, write it back and
     // put the digest in front of every turn so compaction cannot drop it.
     const progress = await this.progressForTurn(task, baseInstructions)
-    const instructions = progress.instructions
+    // M1/FB8: the single context call site. The store returns a bounded block,
+    // or `''` when the feature/bot is off, so the assembled string is unchanged.
+    const memoryBlock = this.memoryService.contextFor(
+      task.botId,
+      [task.goal, todo.title, todo.detail ?? ''].filter((part) => part.trim() !== '').join(' '),
+    )
+    const instructions =
+      memoryBlock === ''
+        ? progress.instructions
+        : [progress.instructions, memoryBlock].filter((part) => part.trim() !== '').join('\n\n')
     const context: StepContext = {
       task,
       bot: this.requireBot(task.botId),
@@ -2977,6 +3007,29 @@ export class DurableRuntime implements RuntimePort {
       },
     }
     return context
+  }
+
+  /**
+   * M1/FB8: save a successful run as a summary plus a proposed workflow. This is
+   * best-effort — a full budget or an over-size entry must never turn a finished
+   * task into a failure — and it is a no-op unless the bot opted in.
+   */
+  private captureSuccessfulRun(task: RuntimeTask): void {
+    try {
+      this.memoryService.recordSuccessfulRun({
+        taskId: task.id,
+        botId: task.botId,
+        goal: task.goal,
+        ...(task.instructions === undefined ? {} : { instructions: task.instructions }),
+        todos: task.todos.map((todo) => ({
+          title: todo.title,
+          ...(todo.detail === undefined ? {} : { detail: todo.detail }),
+          ...(todo.tools === undefined ? {} : { tools: todo.tools }),
+        })),
+      })
+    } catch {
+      // Memory is advisory; the task outcome is already durable.
+    }
   }
 
   private safeBotInstructions(botId: string): string | undefined {

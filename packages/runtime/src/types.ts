@@ -2,6 +2,7 @@ import type {
   AutonomyLevel,
   BudgetLimits,
   CheckpointId,
+  FeatureFlagName,
   HarnessPort,
   ModelRef,
   PermissionLevel,
@@ -312,4 +313,16 @@ export interface RuntimeOptions {
   readonly delegation?: DelegationPolicySource
   /** Default hard limits applied to every run that does not set its own (HX12). */
   readonly budgetLimits?: BudgetLimits
+  /**
+   * Explicit feature-flag overrides. Everything defaults to off; the only flag
+   * this package reads today is `memory`, and the store stays inert unless it is
+   * on *and* the bot opted in.
+   */
+  readonly features?: Partial<Record<FeatureFlagName, boolean>>
+  /** Byte bounds for the per-bot memory store (M1/FB8). */
+  readonly memory?: {
+    readonly budgetBytes?: number
+    readonly maxEntryBytes?: number
+    readonly contextBytes?: number
+  }
 }
