@@ -422,9 +422,10 @@ Each session edits only its own row and its own notes block. Status: not started
   unverified; the device is the only replaced piece, and the rest of the chain — capture
   contract, loopback routes, service, provider call, draft insertion — is exercised end to
   end by `voice-e2e.test.tsx`.
-- CI on the pushed branch (`08eb89a`): `Desktop checks` PASS. `QA release — macOS DMG`
-  fails in 1 s with "The configuration `macos-14-arm64-us-default` is not supported",
-  a runner-label problem in that workflow rather than anything in this change.
+- CI on the code head (`0c7863a`): `Desktop checks` PASS (2m 41s) and the PR `checks` job
+  PASS. `QA release — macOS DMG` fails in 1 s with "The configuration
+  `macos-14-arm64-us-default` is not supported", a runner-label problem in that workflow
+  rather than anything in this change.
 - `packages/runtime-server` is S7-owned. D15 has to transcribe through the loopback server
   or the key would reach the renderer, so that edit is additive (one module, two routes,
   three config fields, one injection seam in `startLocalServer`) and inert unless
