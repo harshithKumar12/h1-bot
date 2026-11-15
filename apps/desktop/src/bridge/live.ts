@@ -30,7 +30,15 @@ interface TaskView {
   readonly id: string
   readonly botId: string
   readonly workspaceDir: string
+  readonly state?: string
+  readonly updatedAt?: number
   readonly todos?: readonly { readonly id: string; readonly title: string; readonly status: string }[]
+}
+
+/** The live gate's open approvals, as `GET /api/bootstrap` reports them. */
+interface BootstrapApprovalView {
+  readonly requestId?: string
+  readonly id?: string
 }
 
 interface BootstrapView {
@@ -49,6 +57,7 @@ interface BootstrapView {
   readonly bots: BotView[]
   readonly tasks: TaskView[]
   readonly events: Record<string, EventEnvelope[]>
+  readonly approvals?: readonly BootstrapApprovalView[]
   /** Present only when the plan includes automation (server-side gate). */
   readonly routines?: RoutineRecord[]
 }
@@ -198,8 +207,31 @@ function liveStepsFor(tasks: readonly TaskView[]): Record<string, LiveStep[]> {
   return out
 }
 
-function threadsFor(bots: readonly BotView[], tasks: readonly TaskView[], events: BootstrapView['events']): Record<string, ThreadItem[]> {
-  const hints: TaskHints = Object.fromEntries(tasks.map((task) => [task.id, { workspaceDir: task.workspaceDir }]))
+function threadsFor(
+  bots: readonly BotView[],
+  tasks: readonly TaskView[],
+  events: BootstrapView['events'],
+  approvals: readonly BootstrapApprovalView[] | undefined,
+): Record<string, ThreadItem[]> {
+  const liveApprovalIds =
+    approvals === undefined
+      ? undefined
+      : new Set(
+          approvals
+            .map((approval) => approval.requestId ?? approval.id)
+            .filter((id): id is string => typeof id === 'string' && id !== ''),
+        )
+  const hints: TaskHints = Object.fromEntries(
+    tasks.map((task) => [
+      task.id,
+      {
+        workspaceDir: task.workspaceDir,
+        ...(task.state === undefined ? {} : { state: task.state }),
+        ...(task.updatedAt === undefined ? {} : { updatedAt: task.updatedAt }),
+        ...(liveApprovalIds === undefined ? {} : { liveApprovalIds }),
+      },
+    ]),
+  )
   const byBot: Record<string, Record<string, EventEnvelope[]>> = {}
   for (const task of tasks) {
     const bucket = (byBot[task.botId] ??= {})
@@ -242,7 +274,7 @@ export class HttpDesktopBackend implements DesktopBackend {
       entitlement,
       connectivity: view.connectivity,
       bots: [...view.bots],
-      threads: threadsFor(view.bots, view.tasks, view.events),
+      threads: threadsFor(view.bots, view.tasks, view.events, view.approvals),
       liveSteps: liveStepsFor(view.tasks),
       ...(view.routines === undefined ? {} : { routines: [...view.routines] }),
     }
@@ -447,18 +479,37 @@ const DEFAULT_LINKS_FALLBACK: LinkConfig = {
   pairing: 'https://h1bot.app/device',
 }
 
+function safely(read: () => unknown): unknown {
+  try {
+    return read()
+  } catch {
+    return null
+  }
+}
+
 /**
  * The desktop shell exposes the running server on the renderer global. Only a
- * loopback URL with a plausible launch token is accepted; anything else falls
- * back to the mock workspace.
+ * loopback URL with a plausible launch token is accepted; anything else means
+ * there is no local service (never a mock workspace).
+ *
+ * The live getter is preferred over the global the preload captured: after a
+ * crash the supervisor replaces the server on a new port, and the global still
+ * names the dead one until the window reloads.
  */
 export function readInjectedServer(value?: unknown): LocalApiTarget | null {
   // The desktop shell injects this exact global name; it is part of the bridge contract.
   // oxlint-disable-next-line eslint/no-underscore-dangle
   const injected = (globalThis as { __H1BOT_LOCAL_SERVER__?: unknown }).__H1BOT_LOCAL_SERVER__
-  // oxlint-disable-next-line eslint/no-underscore-dangle
-  const fromBridge = (globalThis as { h1bot?: { localServer?: () => unknown } }).h1bot?.localServer
-  const candidate = value ?? injected ?? (typeof fromBridge === 'function' ? fromBridge() : null)
+  const fromBridge = (globalThis as {
+    h1bot?: { localServer?: (() => unknown) | { get?: () => unknown } }
+  }).h1bot?.localServer
+  const live =
+    typeof fromBridge === 'function'
+      ? safely(fromBridge)
+      : typeof fromBridge?.get === 'function'
+        ? safely(fromBridge.get.bind(fromBridge))
+        : null
+  const candidate = value ?? live ?? injected
   if (typeof candidate !== 'object' || candidate === null) return null
   const record = candidate as { url?: unknown; token?: unknown }
   if (typeof record.url !== 'string' || typeof record.token !== 'string') return null

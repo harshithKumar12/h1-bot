@@ -10,6 +10,15 @@ export interface Props {
 }
 
 export function ApprovalCard({ row, busy, onDecision }: Props) {
+  if (row.outcome === undefined && row.expired === true) {
+    return (
+      <div className="approval approval--settled approval--rejected" role="status">
+        <Icon name="close" size={15} />
+        <p>Expired at {formatTime(row.decidedAt ?? row.expiresAt ?? row.ts)}</p>
+      </div>
+    )
+  }
+
   if (row.outcome !== undefined) {
     const approved = row.outcome === 'approved'
     return (

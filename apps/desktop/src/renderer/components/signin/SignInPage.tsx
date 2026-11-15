@@ -12,6 +12,7 @@ export type SignInState =
   | 'device_limit'
   | 'trial_unavailable'
   | 'offline'
+  | 'revoked'
 
 export interface Props {
   readonly state: SignInState
@@ -38,6 +39,7 @@ const TITLE: Readonly<Record<SignInState, string>> = {
   device_limit: 'Too many computers',
   trial_unavailable: 'Trial already used',
   offline: 'You are offline',
+  revoked: 'This computer was removed',
 }
 
 const STATUS: Readonly<Record<SignInState, string>> = {
@@ -51,6 +53,7 @@ const STATUS: Readonly<Record<SignInState, string>> = {
   device_limit: 'This account already has the maximum number of computers. Remove one, then try again.',
   trial_unavailable: 'A trial was already used on this account. Choose a plan to continue.',
   offline: 'You are offline. Connect to the internet to sign in for the first time.',
+  revoked: 'This computer was removed from your account. Sign in again to keep using H1bot.',
 }
 
 const STRIP = ['Local-first', 'Bring your own key', 'Resumes after a crash', 'Asks before it acts'] as const
@@ -148,7 +151,7 @@ export function SignInPage(props: Props) {
             <div className="signin__panel-actions">
               {canContinue ? (
                 <button type="button" className="btn btn--primary" onClick={props.onContinue}>
-                  Continue in browser
+                  {state === 'revoked' ? 'Sign in again' : 'Continue in browser'}
                 </button>
               ) : null}
               {waiting || state === 'email_unverified' || state === 'browser_failed' ? (

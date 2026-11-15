@@ -7,10 +7,32 @@ import type { DeepLinkKind } from '../../shell/deep-link'
  * not a degraded mode.
  */
 
+/** Outcome of the shell redeeming a `h1bot://pair` code with the runtime. */
+export interface DeepLinkPairingResult {
+  readonly ok: boolean
+  readonly state: string
+  readonly code?: string
+  readonly message?: string
+}
+
 export interface DeepLinkPayload {
   readonly kind: DeepLinkKind
   readonly code: string
   readonly state: string | null
+  /** Present for `pair` links once the shell has tried to redeem the code. */
+  readonly pairing?: DeepLinkPairingResult
+}
+
+/** The shell's view of the local runtime server across a crash/restart. */
+export type LocalServerState = 'starting' | 'ready' | 'restarting' | 'failed'
+
+export interface LocalServerStatus {
+  readonly state: LocalServerState
+}
+
+export interface LocalServerRestartResult {
+  readonly ok: boolean
+  readonly message?: string
 }
 
 export interface UpdateStatus {
@@ -52,6 +74,18 @@ export interface NativeBridge {
     status(listener: (status: UpdateStatus) => void): Unsubscribe
     check(): Promise<{ state: string }>
     install(): void
+  }
+  /**
+   * The local server handle, read live: after a crash the supervisor starts a
+   * replacement on a new port, and the renderer must not keep the dead one.
+   */
+  readonly localServer?: {
+    get(): unknown
+    status(listener: (status: LocalServerStatus) => void): Unsubscribe
+    restart(): Promise<LocalServerRestartResult>
+  }
+  readonly diagnostics?: {
+    export(): Promise<{ saved: boolean; path?: string; error?: string }>
   }
   /**
    * Startup reporting: a packaged build that cannot reach the local server

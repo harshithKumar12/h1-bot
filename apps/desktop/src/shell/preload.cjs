@@ -112,6 +112,16 @@ contextBridge.exposeInMainWorld('h1bot', {
     check: () => ipcRenderer.invoke('h1bot:update:check'),
     install: () => ipcRenderer.send('h1bot:update:install'),
   },
+  /**
+   * The local server handle, read live rather than once at preload time: after a
+   * crash the supervisor starts a replacement on a new port, and the renderer
+   * must be able to ask for the current target instead of the dead one.
+   */
+  localServer: {
+    get: () => readServer(),
+    status: subscribe('h1bot:local-server:status'),
+    restart: () => ipcRenderer.invoke('h1bot:local-server:restart'),
+  },
   startup: {
     /** Redacted log lines from the last failed server start. */
     log: () => ipcRenderer.invoke('h1bot:startup:log'),

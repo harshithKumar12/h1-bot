@@ -160,12 +160,16 @@ describe('pre-flight approval bundle at task start (HX4)', () => {
 
       const rows = await f.runtime.listApprovals(taskId)
       expect(rows).toHaveLength(1)
-      expect(rows[0]?.outcome).toBeUndefined()
+      // The task finished without adopting the pre-flight row, so it is
+      // superseded: the runtime settles it rather than leaving "Approval
+      // needed" on a done task (S10 D2).
+      expect(rows[0]?.outcome).toBe('rejected')
 
       const events = await f.runtime.history(taskId)
       const types = events.map((event) => event.type)
       expect(types).toContain('preflight.planned')
       expect(types).toContain('approval.bundle')
+      expect(types).toContain('approval.expired')
       // One bundle, printed once, and no per-step request was raised.
       expect(types.filter((type) => type === 'approval.bundle')).toHaveLength(1)
       expect(types.filter((type) => type === 'approval.request')).toHaveLength(0)

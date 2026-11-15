@@ -126,6 +126,7 @@ export function Workspace({
   )
   const [defaultPermission, setDefaultPermission] = useState<PermissionLevel>('workspace_write')
   const [decidingId, setDecidingId] = useState<string | null>(null)
+  const [resumingId, setResumingId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<ToastItem[]>([])
   /**
    * The endpoint, model name and "is a key saved" live in the local server's
@@ -169,7 +170,9 @@ export function Workspace({
   const pendingByBot = useMemo(() => {
     const counts: Record<string, number> = {}
     for (const [botId, items] of Object.entries(threads)) {
-      const pending = items.filter((item) => item.kind === 'approval' && item.outcome === undefined).length
+      const pending = items.filter(
+        (item) => item.kind === 'approval' && item.outcome === undefined && item.expired !== true,
+      ).length
       if (pending > 0) counts[botId] = pending
     }
     return counts
@@ -485,10 +488,67 @@ export function Workspace({
         ),
       )
       pushToast(outcome === 'approved' ? 'Approved' : 'Rejected')
-    } catch {
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+      if (code === 'approval_expired' || code === 'unknown_approval') {
+        // The ask died with an earlier process or timed out; it must not stay
+        // approvable. Settle the row locally, then let the next sync confirm.
+        setThreads((current) => ({
+          ...current,
+          [botId]: (current[botId] ?? []).map((item) =>
+            item.id === row.id && item.kind === 'approval'
+              ? { ...item, expired: true, decidedAt: deps.now() }
+              : item,
+          ),
+        }))
+        pushToast('This approval expired before it was answered.', 'error')
+        return
+      }
+      if (code === 'approval_already_resolved') {
+        const backend = deps.backend
+        if (backend !== undefined) {
+          try {
+            const snapshot = await backend.refresh()
+            setBots(snapshot.bots)
+            setThreads(snapshot.threads)
+            setLiveSteps(snapshot.liveSteps)
+          } catch {
+            // The next event-driven sync catches up.
+          }
+        }
+        pushToast('That approval was already decided.', 'error')
+        return
+      }
       pushToast('Could not save the decision. Try again.', 'error')
     } finally {
       setDecidingId(null)
+    }
+  }
+
+  /**
+   * Continue a task that is parked on an ask nobody can answer any more (the
+   * process that held it is gone). The step runs again and asks afresh, which
+   * is what the runtime already does for a resume (S10 D2, HX2).
+   */
+  const resumeParked = async (): Promise<void> => {
+    if (selected === null || task === null) return
+    const botId = selected.id
+    setResumingId(task.id)
+    try {
+      await deps.runtime.transition(task.id, 'running')
+      setBots((current) =>
+        current.map((bot) =>
+          bot.id === botId
+            ? { ...bot, status: 'running', lastActivity: 'Resumed', lastActivityAt: deps.now() }
+            : bot,
+        ),
+      )
+      pushToast('Task resumed')
+    } catch (error) {
+      pushToast(errorMessage(error, 'Could not resume the task. Try again.'), 'error')
+    } finally {
+      setResumingId(null)
     }
   }
 
@@ -763,9 +823,11 @@ export function Workspace({
           modelProblem={selectedModelProblem}
           readOnly={selectedReadOnly}
           decidingId={decidingId}
+          resuming={resumingId !== null && task !== null && resumingId === task.id}
           panelOpen={panelOpen}
           hasToolActivity={hasToolActivity}
           onDecision={(row, outcome) => void decide(selected.id, row, outcome)}
+          onResume={() => void resumeParked()}
           onSend={sendFromComposer}
           onEditBot={() => setOverlay({ kind: 'bot', bot: selected })}
           onDeleteBot={() => setOverlay({ kind: 'delete', bot: selected })}

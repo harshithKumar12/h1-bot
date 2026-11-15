@@ -1015,7 +1015,19 @@ export class DurableRuntime implements RuntimePort {
   }
 
   async transition(taskId: TaskId, to: TaskState): Promise<RuntimeTask> {
-    return this.tx(() => this.transitionUnsafe(taskId, to))
+    const from = this.requireTask(taskId).state
+    const task = this.tx(() => this.transitionUnsafe(taskId, to))
+    // A move that ends or parks the attempt makes its unanswered asks moot
+    // (S10 D2). A resume keeps un-reached pre-flight rows for the next run.
+    if (to === 'running' && from === 'waiting_approval') {
+      // HX8 continues independent steps while another waits for a human, so a
+      // durable open ask must survive here; only an event whose in-memory gate
+      // died with the last process is expired.
+      await this.expireStaleApprovals(taskId, 'resumed', { onlyEvents: true })
+    } else if (to === 'done' || to === 'cancelled' || to === 'failed' || to === 'paused') {
+      await this.expireStaleApprovals(taskId, `task_${to}`)
+    }
+    return task
   }
 
   private transitionUnsafe(taskId: string, to: TaskState, error?: TaskErrorInfo): RuntimeTask {
@@ -1061,7 +1073,7 @@ export class DurableRuntime implements RuntimePort {
     const task = this.requireTask(taskId)
     if (isTerminal(task.state)) return task
     const info = toTaskError(error)
-    return this.tx(() => {
+    const failed = this.tx(() => {
       this.db.run("UPDATE steps SET state = 'failed', ended_at = ? WHERE task_id = ? AND state = 'running'", [
         this.now(),
         taskId,
@@ -1069,6 +1081,9 @@ export class DurableRuntime implements RuntimePort {
       if (!canTransition(task.state, 'failed')) return this.requireTask(taskId)
       return this.transitionUnsafe(taskId, 'failed', info)
     })
+    // Failing is a terminal move for this attempt: nothing may stay approvable.
+    await this.expireStaleApprovals(taskId, 'task_failed')
+    return failed
   }
 
   private mapTask(row: TaskRow): RuntimeTask {
@@ -1407,10 +1422,16 @@ export class DurableRuntime implements RuntimePort {
 
   async recoverInterrupted(): Promise<RecoveryReport> {
     const reclaimed = this.reclaimStale()
+    // Boot sweep first: a request whose own clock ran out is already dead, and
+    // may have been what parked the task before the previous process died.
+    await this.sweepApprovals()
     const running = await this.listTasks({ state: 'running' })
     const queued = await this.listTasks({ state: 'queued' })
     const waiting = await this.listTasks({ state: 'waiting_approval' })
     const resumable = [...running.map((task) => task.id), ...queued.map((task) => task.id)]
+    // A parked task stays parked: resuming it re-runs the paused step, which asks
+    // again (HX2), and the ask raised after the restart is the one the window
+    // shows. The old card is settled by the move that follows the resume (S10 D2).
     return { reclaimed, resumable, waitingApproval: waiting.map((task) => task.id) }
   }
 
@@ -1431,6 +1452,12 @@ export class DurableRuntime implements RuntimePort {
     this.requireTask(taskId)
     const request = await this.approvals.get(requestId)
     if (!request || request.taskId !== taskId) {
+      // An ask that only ever lived in the in-core gate dies with its process.
+      // It is expired, not unknown: the window must settle the card.
+      if (this.approvalEventExists(taskId, requestId)) {
+        await this.expireStaleApprovals(taskId, 'approval_expired', { onlyEvents: true })
+        throw new FatalError('Approval request has expired', { code: 'approval_expired' })
+      }
       throw new FatalError(`Unknown approval request: ${requestId}`, { code: 'unknown_approval' })
     }
     if (request.status === 'approved' || request.status === 'rejected') {
@@ -1903,6 +1930,104 @@ export class DurableRuntime implements RuntimePort {
     return result
   }
 
+  /**
+   * Settles everything a task's move makes moot (S10 D2): open durable rows,
+   * and `approval.request` events that never had a durable row because the
+   * in-core gate held the ask in memory and lost it with the process. Each
+   * settlement is published so every open window drops the card instead of
+   * keeping "Approval needed" forever.
+   */
+  private async expireStaleApprovals(
+    taskId: string,
+    reason: string,
+    options: { readonly keepBundles?: boolean; readonly onlyEvents?: boolean } = {},
+  ): Promise<void> {
+    const at = this.now()
+    const expired: ApprovalRequestRecord[] =
+      options.onlyEvents === true
+        ? []
+        : [...(await this.approvals.expireOpenForTask(taskId, at, options))]
+    for (const request of expired) {
+      this.publish(taskId, 'approval.expired', {
+        requestId: request.id,
+        expiresAt: request.expiresAt,
+        reason,
+      })
+    }
+    this.expireUnbackedApprovalEvents(
+      taskId,
+      reason,
+      new Set(expired.map((request) => request.id)),
+    )
+  }
+
+  /**
+   * Expires `approval.request` events with no durable row behind them. A row
+   * that exists owns the truth (it may still be a live bundle ask); an event
+   * that already has a resolution is left alone. Safe to run repeatedly.
+   */
+  private expireUnbackedApprovalEvents(
+    taskId: string,
+    reason: string,
+    handled: ReadonlySet<string>,
+  ): void {
+    const rows = this.db.all<{ type: string; payload: string }>(
+      `SELECT type, payload FROM events
+        WHERE task_id = ? AND type IN ('approval.request', 'approval.resolved', 'approval.expired')
+        ORDER BY seq ASC`,
+      [taskId],
+    )
+    const settled = new Set<string>(handled)
+    const requests = new Map<string, unknown>()
+    for (const row of rows) {
+      let payload: unknown
+      try {
+        payload = JSON.parse(row.payload) as unknown
+      } catch {
+        continue
+      }
+      const record = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : null
+      const requestId = typeof record?.requestId === 'string' ? record.requestId : null
+      if (requestId === null) continue
+      if (row.type === 'approval.request') requests.set(requestId, record)
+      else settled.add(requestId)
+    }
+    for (const [requestId, payload] of requests) {
+      if (settled.has(requestId)) continue
+      if (this.approvalRowExists(requestId)) continue
+      const expiresAt = (payload as { expiresAt?: unknown }).expiresAt
+      this.publish(taskId, 'approval.expired', {
+        requestId,
+        ...(typeof expiresAt === 'number' ? { expiresAt } : {}),
+        reason,
+      })
+    }
+  }
+
+  private approvalRowExists(requestId: string): boolean {
+    const row = this.db.get<{ status: string }>('SELECT status FROM approval_requests WHERE id = ?', [
+      requestId,
+    ])
+    return row !== undefined && row !== null
+  }
+
+  /** True when the id was raised as an `approval.request` event for this task. */
+  private approvalEventExists(taskId: string, requestId: string): boolean {
+    const rows = this.db.all<{ payload: string }>(
+      "SELECT payload FROM events WHERE task_id = ? AND type = 'approval.request'",
+      [taskId],
+    )
+    for (const row of rows) {
+      try {
+        const payload = JSON.parse(row.payload) as { requestId?: unknown }
+        if (payload.requestId === requestId) return true
+      } catch {
+        // A malformed row cannot name this request.
+      }
+    }
+    return false
+  }
+
   // ---------------------------------------------------------------- cancellation
 
   async cancel(taskId: TaskId): Promise<RuntimeTask> {
@@ -1917,6 +2042,7 @@ export class DurableRuntime implements RuntimePort {
     })
 
     this.approvalService.abandon(taskId)
+    await this.expireStaleApprovals(taskId, 'task_cancelled')
     this.budget.stop(taskId, 'cancelled')
     this.activeRuns.get(taskId)?.controller.abort('cancelled')
     const runId = this.activeRunIds.get(taskId)

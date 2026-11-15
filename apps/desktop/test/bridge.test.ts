@@ -273,6 +273,102 @@ describe('thread mapping', () => {
       text: 'Stopped (fatal): Network failed',
     })
   })
+
+  it('settles an ask from approval.expired and from an expired broker resolution', () => {
+    const ask = event({
+      id: 'e1',
+      seq: 1,
+      ts: 10,
+      type: 'approval.request',
+      payload: { requestId: 'req_1', toolCall: { name: 'Write', input: { path: 'a.txt' } } },
+    })
+    const swept = eventsToThread(
+      {
+        task_1: [
+          ask,
+          event({ id: 'e2', seq: 2, ts: 20, type: 'approval.expired', payload: { requestId: 'req_1' } }),
+        ],
+      },
+      { task_1: { workspaceDir: 'C:\\work' } },
+    )
+    expect(swept[0]).toMatchObject({ kind: 'approval', expired: true, decidedAt: 20 })
+    expect(swept[0]?.kind === 'approval' ? swept[0].outcome : undefined).toBeUndefined()
+
+    const broker = eventsToThread(
+      {
+        task_1: [
+          { ...ask, id: 'e3' },
+          event({
+            id: 'e4',
+            seq: 2,
+            ts: 30,
+            type: 'approval.resolved',
+            payload: { requestId: 'req_1', outcome: 'rejected', reason: 'expired' },
+          }),
+        ],
+      },
+      { task_1: { workspaceDir: 'C:\\work' } },
+    )
+    // The gate's timeout must not read as a human rejection.
+    expect(broker[0]).toMatchObject({ kind: 'approval', expired: true, decidedAt: 30 })
+    expect(broker[0]?.kind === 'approval' ? broker[0].outcome : 'none').toBeUndefined()
+  })
+
+  it('settles an unresolved ask from the durable task state after a crash', () => {
+    const ask = event({
+      id: 'e1',
+      seq: 1,
+      ts: 10,
+      type: 'approval.request',
+      payload: { requestId: 'req_1', toolCall: { name: 'Write', input: { path: 'a.txt' } } },
+    })
+    for (const state of ['done', 'cancelled', 'failed']) {
+      const items = eventsToThread(
+        { task_1: [ask] },
+        { task_1: { workspaceDir: 'C:\\work', state, updatedAt: 5_000 } },
+      )
+      expect(items[0]).toMatchObject({ kind: 'approval', expired: true, decidedAt: 5_000 })
+    }
+  })
+
+  it('uses the live gate to settle orphans, but only for a paused or queued task', () => {
+    const ask = event({
+      id: 'e1',
+      seq: 1,
+      ts: 10,
+      type: 'approval.request',
+      payload: { requestId: 'req_1', toolCall: { name: 'Write', input: { path: 'a.txt' } } },
+    })
+    const empty = new Set<string>()
+
+    // A pause whose ask the restarted gate no longer holds is stale.
+    const paused = eventsToThread(
+      { task_1: [ask] },
+      { task_1: { workspaceDir: 'C:\\work', state: 'paused', liveApprovalIds: empty } },
+    )
+    expect(paused[0]).toMatchObject({ expired: true })
+
+    // A running task may hold a durable ask the in-memory gate never saw.
+    const running = eventsToThread(
+      { task_1: [ask] },
+      { task_1: { workspaceDir: 'C:\\work', state: 'running', liveApprovalIds: empty } },
+    )
+    expect(running[0]?.kind === 'approval' ? running[0].expired : undefined).toBeUndefined()
+    expect(running[0]?.kind === 'approval' ? running[0].outcome : undefined).toBeUndefined()
+
+    // The gate still holding the id keeps the card actionable.
+    const live = eventsToThread(
+      { task_1: [ask] },
+      {
+        task_1: {
+          workspaceDir: 'C:\\work',
+          state: 'paused',
+          liveApprovalIds: new Set(['req_1']),
+        },
+      },
+    )
+    expect(live[0]?.kind === 'approval' ? live[0].expired : true).toBeUndefined()
+  })
 })
 
 async function expiredPlanFetch(url: string): Promise<Response> {

@@ -968,4 +968,119 @@ Observed but not counted as failures:
 `CHECKLIST.md` is unchanged: Q7 was already ticked in an earlier round and this run did
 not add a feature.
 
+## Run 5 — 2026-11-15 (D1 and D2 re-tested on the installed build)
+
+Status: **both run-4 defects are fixed and every row passes on a packaged, installed
+build.** Stopping the local runtime now blocks the window with "Local service stopped,
+restarting", offers Retry and Export diagnostics, and the window reconnects by itself to
+the restarted service on a new loopback port (D1). An approval that was pending when the
+app was killed settles as expired after the relaunch, the approval counts drop to zero,
+and the parked task can be resumed to a fresh ask that finishes with a single execution
+(D2). The revoked-computer screen names the reason and offers "Sign in again".
+
+Everything below was run against a **packaged, installed** build (never `bun run dev`).
+Screenshots are in `docs/qa/screens/installed-4/`.
+
+### Artifacts
+
+| Field | Value |
+|---|---|
+| Branch | `l12-runtime-recovery`, based on `origin/main` `daaac0d`, plus the D1/D2 working tree |
+| File | `apps/desktop/dist/installers/h1bot-0.0.0-windows-x64.exe` |
+| Size | `170,499,641` bytes |
+| SHA-256 | `54AD390508636D356756355F00EFF5996DA74B5CB1C47248CBBB0D7CE539C096` |
+| Signature | `NotSigned` (no signer certificate on this host) |
+| Baked URLs | `http://127.0.0.1:8787` (control plane), `http://127.0.0.1:5174` (site), built with `H1BOT_CHANNEL=dev`, `H1BOT_CONTROL_PLANE_URL`, `H1BOT_WEBSITE_URL`; read back from `resources/app.asar` (`build-config.json`) and from the exported diagnostics (`build.controlPlaneUrl`) |
+| Install | silent `/S`, exit 0; `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe` written 15 Nov 2026, 11:04 |
+
+Packaging again needed `--config.electronDist=D:/Temp/opencode/electron-dist` because
+`electron-builder`'s Electron download fails with `read ECONNRESET` on this host.
+
+### Environment (exactly as run)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11 Home Single Language 10.0.26300, x64 |
+| Control plane | `apps/api` on `http://127.0.0.1:8787`, `H1BOT_PAYMENT_PROVIDER=fake`, migrations 001–005 applied |
+| Database | PGlite over TCP `127.0.0.1:5433` |
+| Website | `apps/web` production build served at `http://127.0.0.1:5174`, `/api/*` proxied to `:8787`, built with `VITE_API_BASE_URL=/api` |
+| Test account | `s10-4-web-135706@example.test` — trial, ends 24 Nov 2026, 2 bots / 2 computers |
+| Model | Base URL `http://localhost:20128/v1`, model `claude-fable-5.1`; the key was typed from `.env`, never printed and never written to a log, the database or the diagnostics export |
+| App data | `%APPDATA%\ai.h1bot.desktop.dev` reused from run 4 (paired credential, settings, one bot, task history); the paired computer was revoked in the control plane before the launch below |
+
+### Step results
+
+| # | Step | Result | Evidence |
+|---|---|---|---|
+| 1 | Build, hash, install the fixed build | **PASS** | `170,499,641` bytes, `54AD…C096`, `NotSigned`, local URLs inside the asar; `/S` exit 0 |
+| 2 | Launch with a credential the control plane has revoked | **PASS** | `17-app-device-revoked.png` — "This computer was removed", "This computer was removed from your account. Sign in again to keep using H1bot.", "Sign in again"; no workspace, no cached plan |
+| 3 | Pair again and land in the workspace | **PASS** | `02-app-paired-deeplink.png`; the deep link opens the workspace directly (no "I approved it" button), account and "Trial ends 24 Nov" visible, no offline banner |
+| 4 | Start a task that needs approval, then kill the app with the ask pending | **PASS** | `08-app-approval-pending.png` (card "Approval needed", 1 of 1 steps, nothing executed), app killed with `taskkill /T /F` while the card was open |
+| 5 | Relaunch: the pre-kill ask is shown | **PASS** | `09-app-after-relaunch.png` — the same card is back with Approve / Reject, workspace intact |
+| 6 | Answer the pre-kill ask | **PASS** | `11-app-stale-approval-settled.png` — "Expired at 11:10" in place of the card, toast "This approval expired before it was answered.", `1 approval needed` gone (`chipsBefore=2 chipsAfter=0`), header "Paused" with a `Resume task` control, no execution |
+| 7 | Continue the parked task | **PASS** | `12-app-fresh-approval.png` — `Resume task` starts the step again and a fresh ask appears (new request id, "1 approval needed"), so the task is not silently abandoned |
+| 8 | Approve the fresh ask | **PASS** | `13-app-task-done.png` — "Done", "1 of 1 steps", 0 approval chips; `tier2-once.txt` exactly **1 byte** (single execution); `GET /api/tasks` → `task_0082f5d…=done` |
+| 9 | Stop only the local runtime with the window open | **PASS (D1 fixed)** | `14-app-before-runtime-stop.png` then `15-app-runtime-stopped.png` — blocking screen "Local service stopped, restarting", "Nothing is being shown from a sample workspace.", buttons `Retry` and `Export diagnostics`; no mock data, no stale thread |
+| 10 | Export diagnostics from the blocked screen | **PASS** | `diagnostics-run5.json` (1,742 bytes): `build.controlPlaneUrl`, `runtime.restartAttempts:1`, and the supervisor log `local server ready on port 62934` → `local server exited (code 1)` → `restarting the local server in 250 ms` → `removed a stale descriptor from pid 7940`; no token, key or signing-key material (`h1b_`, `sk-`, `approval.signingKey`, `device.token`: 0 matches) |
+| 11 | Retry, then let the window reconnect | **PASS (D1 fixed)** | `16-app-runtime-recovered.png` — same window on the new loopback port (`127.0.0.1:49244`), bot, thread and "Finished" history live again; no "could not restart", no app restart needed |
+| 12 | Regression gates on this tree | **PASS** | `bun run lint` 0, `bun run typecheck` 0, `bun run test` 0 (api 121 pass + 1 skip, runtime 129, runtime-server 126, desktop 274 in 34 files), `bun run build` 0, `bun run smoke:real` PASS 15/15 in 39.8 s |
+
+Screenshots `02` and `08`–`17` are from this build; the settings and bot-dialog screens
+from run 4 are not relied on here. The account and the model settings carried over from
+run 4 on purpose, so this run tests the recovery fixes rather than repeating sign-up.
+
+### What changed (run-4 defects)
+
+**D1 — stopping the runtime now blocks, explains and recovers.**
+`RuntimeServer` (`apps/desktop/src/shell/runtime-server.ts`) gained `onStopped` and
+`restart()`; `IPC.localServerStatus` broadcasts `starting` / `ready` / `restarting` /
+`failed` and `IPC.localServerRestart` is the Retry action
+(`apps/desktop/src/shell/ipc.ts`, `main.mjs`). The preload exposes a live
+`h1bot.localServer.{get,status,restart}` bridge (`preload.cjs`), and the renderer
+(`apps/desktop/src/renderer/main.tsx`, `components/system/ServiceErrorPage.tsx`,
+`runtime-status.ts`) replaces the workspace with the blocking screen while the service is
+`restarting`/`failed`. A restarted service on a new port reloads the window onto the new
+target, and the shell rewrites `Origin` to the current local-server origin.
+
+Re-verifying D1 exposed a supervisor race that the earlier build did not show: `restart()`
+could kill a half-started server, leaving a stale lease that made the replacement lose the
+lock race for the whole backoff window and end on "could not restart". `restart()` now
+joins an in-flight start, crash restarts go through `start()`, the readiness handshake
+ignores a descriptor whose `pid` is not the spawned child, a `generation` counter drops
+callbacks scheduled before `stop()`, and `launchWithRetry` shares one `restartAttempt`
+budget and reports `onStopped({ willRestart: false })` when it gives up
+(`apps/desktop/test/shell-runtime-server.test.ts`, 21 tests; `runtime-recovery.test.tsx`).
+
+**D2 — a pending approval now settles instead of staying approvable.**
+`DurableApprovalStore.expireOpenForTask(taskId, at, { keepBundles })`
+(`packages/runtime/src/approvals/store.ts`) expires open rows and unbacked
+`approval.request` events on `done` / `cancelled` / `failed` / `paused`, on
+`waiting_approval` → `running` (`{ onlyEvents: true }`) and in `failTask`
+(`packages/runtime/src/runtime.ts`); answering an event-only ask returns
+`approval_expired`. `recoverInterrupted` no longer reclassifies waiting tasks: it sweeps
+approvals and reports them as `waitingApproval`, so a restart parks the task and an
+explicit resume asks afresh. The bridge settles expired and superseded rows
+(`approval.expired`, `approval.resolved` with `reason:'expired'`, terminal task states,
+and gate ids that are no longer live for `paused`/`queued`) and counts only live asks
+(`apps/desktop/src/bridge/threads.ts`, `live.ts`). The renderer settles the row on
+`approval_expired`/`unknown_approval`, shows the expired state, and offers `Resume task`
+for a parked task with no live ask (`Thread.tsx`, `Workspace.tsx`); the revoked state
+(`App.tsx`, `SignInPage.tsx`) offers "Sign in again".
+
+### Observed, not a failure
+
+- A parked task keeps the runtime state `waiting_approval`, so the bot rail reads
+  "Needs approval" while the thread header reads "Paused". The approval count is 0 and no
+  card can be answered; `Resume task` is the action that moves it on. This is the
+  task-level "a human must act" status, not a live ask.
+- The trial entitlement carries `integrations:false`, so tier-2 here is the
+  `executes_code` approval (`node -e "…appendFileSync…"`), the same "step needs your
+  decision before it runs" gate the messaging tool uses.
+
+### Gate
+
+| Gate | State | Why |
+|---|---|---|
+| Q8 packaged six-step journey against a live control plane | **ticked** | every row above passes on the installed build; runs 3–4 cover sign-up and model setup, run 5 re-runs pairing → bot → approval → kill → relaunch → resume → done on the D1/D2 fix build |
+| D11 sign-in and device authorization screens | **already ticked in run 3** | the revoked screen now also names the reason and offers "Sign in again" (`17-app-device-revoked.png`); re-pairing from a fresh code lands in the workspace (`02-app-paired-deeplink.png`) |
 

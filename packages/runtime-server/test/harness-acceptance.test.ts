@@ -722,11 +722,13 @@ describe('WP-H long-running agent acceptance', () => {
 
       const aborted = await world.service.abandon(task.id)
       expect(aborted.task.state).toBe('cancelled')
-      expect(aborted.rejected).toBe(1)
+      // Cancel settles the ask itself (S10 D2): it is no longer answerable, so
+      // there is nothing left for the old reject pass to close.
+      expect(aborted.rejected).toBe(0)
 
       const closed = await world.service.get(request.id)
-      expect(closed?.status).toBe('rejected')
-      expect(closed?.decidedBy).toBe('cancelled')
+      expect(closed?.status).toBe('expired')
+      expect(closed?.decidedBy).toBe('timeout')
       expect(await world.service.pending({ taskId: task.id })).toHaveLength(0)
       expect(world.service.getRunState(task.id)?.pendingApprovalId).toBeUndefined()
 

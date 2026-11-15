@@ -278,31 +278,97 @@ describe('runtime server supervisor', () => {
     const second = fakeChild(2222)
     const onRestart = vi.fn()
     const dir = tempDataDir()
-    // Script the replacement before it is spawned: the descriptor it publishes
-    // and its ready line are both buffered until the supervisor asks for them.
     writeDescriptor(dir, 2222)
-    second.emitData('{"type":"ready","url":"http://127.0.0.1:53311"}\n')
     const { server } = makeServer({ dataDir: dir, backoffMs: [0, 0], onRestart }, [first, second])
     writeDescriptor(dir, 1111)
     const started = server.start()
     first.emitData('{"type":"ready"}\n')
     await started
     first.exit(1)
+    // The replacement publishes its own descriptor (its own pid) before ready,
+    // as the real server does; the supervisor must not settle on the first
+    // child's leftover descriptor.
+    writeDescriptor(dir, 2222)
+    second.emitData('{"type":"ready"}\n')
     await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1))
     expect(server.log).toContain('restarting the local server in 0 ms')
     expect(server.server).toEqual({ url: 'http://127.0.0.1:53311', token: TOKEN })
   })
 
-  it('gives up after the backoff list is exhausted and reports it once', async () => {
+  it('announces the stop, then recovers on a new port after a crash', async () => {
     const first = fakeChild(1111)
     const second = fakeChild(2222)
+    const onStopped = vi.fn()
+    const onRestart = vi.fn()
+    const dir = tempDataDir()
+    // The replacement publishes a different port, as a real restart does.
+    second.emitData('{"type":"ready","url":"http://127.0.0.1:53422"}\n')
+    const { server } = makeServer({ dataDir: dir, backoffMs: [0, 0], onStopped, onRestart }, [first, second])
+    writeDescriptor(dir, 1111)
+    const started = server.start()
+    first.emitData('{"type":"ready"}\n')
+    await started
+    expect(server.server?.url).toBe('http://127.0.0.1:53311')
+
+    writeDescriptor(dir, 2222, { url: 'http://127.0.0.1:53422', port: 53422 })
+    first.exit(1)
+
+    // The window must learn about the gap before the replacement is ready…
+    await vi.waitFor(() => expect(onStopped).toHaveBeenCalledWith({ willRestart: true }))
+    // …and then receive the new target, not the dead one.
+    await vi.waitFor(() =>
+      expect(onRestart).toHaveBeenCalledWith({ url: 'http://127.0.0.1:53422', token: TOKEN }),
+    )
+    expect(server.server).toEqual({ url: 'http://127.0.0.1:53422', token: TOKEN })
+  })
+
+  it('gives up when the crash uses the only backoff step', async () => {
+    const first = fakeChild(1111)
     const onFatal = vi.fn()
+    const onStopped = vi.fn()
     const dir = tempDataDir()
     const { server } = makeServer(
       {
         dataDir: dir,
         backoffMs: [0],
         onFatal,
+        onStopped,
+        deps: {
+          fetchImpl: async () => {
+            throw new Error('connect ECONNREFUSED')
+          },
+          sleep: async () => undefined,
+          isAlive: () => true,
+          now: () => 1,
+        },
+      },
+      [first],
+    )
+    writeDescriptor(dir, 1111)
+    const started = server.start()
+    first.emitData('{"type":"ready"}\n')
+    await started
+
+    // The crash takes the only retry step, so recovery gives up without a
+    // replacement spawn. The last broadcast is final: Retry, not "restarting".
+    first.exit(1)
+    await vi.waitFor(() => expect(onFatal).toHaveBeenCalledTimes(1))
+    expect(server.server).toBeNull()
+    expect(onStopped).toHaveBeenLastCalledWith({ willRestart: false })
+  })
+
+  it('gives up when a replacement dies before it reports ready', async () => {
+    const first = fakeChild(1111)
+    const second = fakeChild(2222)
+    const onFatal = vi.fn()
+    const onStopped = vi.fn()
+    const dir = tempDataDir()
+    const { server } = makeServer(
+      {
+        dataDir: dir,
+        backoffMs: [0, 0],
+        onFatal,
+        onStopped,
         deps: {
           fetchImpl: async () => {
             throw new Error('connect ECONNREFUSED')
@@ -319,14 +385,112 @@ describe('runtime server supervisor', () => {
     first.emitData('{"type":"ready"}\n')
     await started
 
-    // The first crash uses up the only backoff step; the replacement then dies
-    // before it reports ready and nothing is listening to adopt.
+    // The crash uses the first step; the replacement then dies before it
+    // reports ready and nothing is listening to adopt.
     first.exit(1)
     await vi.waitFor(() => expect(server.pid).toBe(2222))
     second.exit(1)
 
     await vi.waitFor(() => expect(onFatal).toHaveBeenCalledTimes(1), { timeout: 5_000 })
     expect(server.server).toBeNull()
+    expect(onStopped).toHaveBeenLastCalledWith({ willRestart: false })
+  })
+
+  it('stops and starts a fresh server on Retry, with a new port', async () => {
+    const first = fakeChild(1111)
+    const second = fakeChild(2222)
+    const onStopped = vi.fn()
+    const dir = tempDataDir()
+    writeDescriptor(dir, 1111)
+    const { server } = makeServer({ dataDir: dir, onStopped }, [first, second])
+    const started = server.start()
+    first.emitData('{"type":"ready"}\n')
+    await started
+
+    const restarted = server.restart()
+    // A deliberate stop is not a crash: no blocking "stopped" broadcast.
+    first.exit(0)
+    writeDescriptor(dir, 2222, { url: 'http://127.0.0.1:53422', port: 53422 })
+    second.emitData('{"type":"ready","url":"http://127.0.0.1:53422"}\n')
+
+    await expect(restarted).resolves.toEqual({ url: 'http://127.0.0.1:53422', token: TOKEN })
+    expect(server.server).toEqual({ url: 'http://127.0.0.1:53422', token: TOKEN })
+    expect(onStopped).not.toHaveBeenCalled()
+    expect(first.written).toContain('shutdown\n')
+  })
+
+  it('shares one attempt when Retry is pressed twice', async () => {
+    const first = fakeChild(1111)
+    const second = fakeChild(2222)
+    const dir = tempDataDir()
+    writeDescriptor(dir, 1111)
+    const { server } = makeServer({ dataDir: dir }, [first, second])
+    const started = server.start()
+    first.emitData('{"type":"ready"}\n')
+    await started
+
+    const one = server.restart()
+    const two = server.restart()
+    expect(two).toBe(one)
+    first.exit(0)
+    writeDescriptor(dir, 2222, { url: 'http://127.0.0.1:53422', port: 53422 })
+    second.emitData('{"type":"ready","url":"http://127.0.0.1:53422"}\n')
+    await one
+    expect(server.server?.url).toBe('http://127.0.0.1:53422')
+  })
+
+  it('joins the crash restart already in flight instead of killing it', async () => {
+    const first = fakeChild(1111)
+    const second = fakeChild(2222)
+    const onRestart = vi.fn()
+    const dir = tempDataDir()
+    const { server } = makeServer({ dataDir: dir, backoffMs: [0, 0], onRestart }, [first, second])
+    writeDescriptor(dir, 1111)
+    const started = server.start()
+    first.emitData('{"type":"ready"}\n')
+    await started
+
+    // The crash supervisor has spawned the replacement but it is still booting
+    // (no ready line yet): killing it now would leave its lease behind and the
+    // next start would lose the lock race for the whole backoff.
+    first.exit(1)
+    await vi.waitFor(() => expect(server.pid).toBe(2222))
+
+    const retried = server.restart()
+    writeDescriptor(dir, 2222, { url: 'http://127.0.0.1:53422', port: 53422 })
+    second.emitData('{"type":"ready","url":"http://127.0.0.1:53422"}\n')
+
+    await expect(retried).resolves.toEqual({ url: 'http://127.0.0.1:53422', token: TOKEN })
+    // The in-flight child was neither killed nor asked to shut down.
+    expect(second.killed).toEqual([])
+    expect(second.written).toEqual([])
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1))
+  })
+
+  it('ignores a ready line while the descriptor belongs to an earlier child', async () => {
+    const first = fakeChild(1111)
+    const second = fakeChild(2222)
+    const onRestart = vi.fn()
+    const dir = tempDataDir()
+    const { server } = makeServer({ dataDir: dir, backoffMs: [0, 0], onRestart }, [first, second])
+    writeDescriptor(dir, 1111)
+    const started = server.start()
+    first.emitData('{"type":"ready"}\n')
+    await started
+
+    first.exit(1)
+    await vi.waitFor(() => expect(server.pid).toBe(2222))
+    // A descriptor left by the previous child must not satisfy this one's
+    // handshake even though the replacement printed a "ready" line.
+    writeDescriptor(dir, 1111, { url: 'http://127.0.0.1:53999', port: 53999 })
+    second.emitData('{"type":"ready"}\n')
+    await vi.waitFor(() => expect(server.log).toContain('ignoring a descriptor'))
+    expect(server.server).toBeNull()
+
+    writeDescriptor(dir, 2222, { url: 'http://127.0.0.1:53422', port: 53422 })
+    second.emitData('{"type":"ready","url":"http://127.0.0.1:53422"}\n')
+    await vi.waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1))
+    expect(server.server).toEqual({ url: 'http://127.0.0.1:53422', token: TOKEN })
   })
 
   it('asks the sidecar to shut down on stdin before killing it', async () => {

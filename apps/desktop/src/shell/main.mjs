@@ -65,11 +65,38 @@ let runtime = null
 let serverTarget = null
 /** Why startup failed, when it did; drives the error screen. */
 let startupFailure = null
+/** @type {'starting' | 'ready' | 'restarting' | 'failed'} */
+let serverStatus = 'starting'
 
 const reducedMotion = () => nativeTheme.shouldUseReducedMotion === true
 
 function dataDir() {
   return app.getPath('userData')
+}
+
+/**
+ * Tell the window what the local server is doing. The renderer blocks on
+ * `restarting`/`failed` instead of talking to a dead port, and recovers when a
+ * later `ready` arrives with the new target loaded.
+ */
+function broadcastServerStatus() {
+  send(IPC.localServerStatus, { state: serverStatus })
+}
+
+/**
+ * Adopt a target from the supervisor and point the window at it. The server
+ * picks a new loopback port after a crash and the guard refuses the old
+ * document's origin, so a replacement is only reachable after a reload.
+ */
+function applyServerTarget(target, reload) {
+  serverTarget = target
+  serverStatus = 'ready'
+  send(IPC.localServer, { url: target.url, token: target.token })
+  broadcastServerStatus()
+  if (!reload || mainWindow === null || mainWindow.isDestroyed()) return
+  // Dev loads from the Vite server; the preload picks up the live target after
+  // the reload. A packaged window is served by the sidecar itself.
+  void mainWindow.loadURL(app.isPackaged ? `${target.url}/` : DEV_SERVER_URL)
 }
 
 function runtimeRoot() {
@@ -242,17 +269,26 @@ async function startRuntime() {
     rendererDir: rendererRoot(),
     allowedOrigins: app.isPackaged ? PACKAGED_ORIGINS : [new URL(DEV_SERVER_URL).origin, ...PACKAGED_ORIGINS],
     logger: (line) => console.warn(`[h1bot] ${line}`),
+    onStopped: ({ willRestart }) => {
+      // The old target is dead: do not let the renderer keep using it.
+      serverTarget = null
+      serverStatus = willRestart ? 'restarting' : 'failed'
+      broadcastServerStatus()
+    },
     onRestart: (target) => {
-      serverTarget = target
-      send(IPC.localServer, target)
+      // A crash restart comes back on a new port, so reload the window at it
+      // once the blocking screen has covered the gap.
+      applyServerTarget(target, true)
     },
     onFatal: (error) => {
       startupFailure = error
+      serverStatus = 'failed'
+      broadcastServerStatus()
     },
   })
   runtime = instance
-  serverTarget = await instance.start()
   startupFailure = null
+  applyServerTarget(await instance.start(), false)
   return serverTarget
 }
 
@@ -329,6 +365,10 @@ function createWindow() {
     rendererReady = true
     flushDeepLinks()
     send(IPC.reducedMotion, reducedMotion())
+    // A reload during a restart arrives on a page whose subscription starts
+    // after this event, so the renderer also reads the target directly; the
+    // status keeps the blocking screen honest if the server stopped again.
+    broadcastServerStatus()
   })
 
   win.on('maximize', () => send(IPC.windowMaximized, true))
@@ -449,6 +489,23 @@ function registerIpc() {
   ipcMain.on(IPC.localServer, (event) => {
     event.returnValue = serverTarget === null ? null : { url: serverTarget.url, token: serverTarget.token }
   })
+  // The blocking screen's Retry: a fresh supervised start that does not depend
+  // on the crash backoff timer still having attempts left.
+  ipcMain.handle(IPC.localServerRestart, async () => {
+    if (runtime === null) return { ok: false, message: 'The local server is not available.' }
+    serverStatus = 'restarting'
+    broadcastServerStatus()
+    try {
+      const target = await runtime.restart()
+      startupFailure = null
+      applyServerTarget(target, true)
+      return { ok: true }
+    } catch (error) {
+      serverStatus = 'failed'
+      broadcastServerStatus()
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+  })
   ipcMain.handle(IPC.startupLog, () => runtime?.log ?? '')
   // Packaged builds never fall back to mock data: when the renderer cannot
   // reach the local server, the window is replaced by the error page.
@@ -521,8 +578,9 @@ function hardenSession() {
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
     const requestHeaders = { ...details.requestHeaders }
     if (serverTarget !== null && details.url.startsWith(`${serverTarget.url}/`)) {
-      const hasOrigin = Object.keys(requestHeaders).some((name) => name.toLowerCase() === 'origin')
-      if (!hasOrigin) requestHeaders.Origin = new URL(serverTarget.url).origin
+      // Always restate the current origin: after a restart the window may still
+      // hold the previous port in its own origin until the reload lands.
+      requestHeaders.Origin = new URL(serverTarget.url).origin
     }
     callback({ requestHeaders })
   })

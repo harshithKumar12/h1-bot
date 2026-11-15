@@ -3,6 +3,8 @@ import { Logo } from '../ui/Logo'
 
 export interface Props {
   readonly reason: string
+  /** Defaults to the startup wording; a runtime stop says it is restarting. */
+  readonly title?: string
   readonly detail?: string
   readonly onRetry: () => void
   readonly onExportDiagnostics: () => void
@@ -13,14 +15,14 @@ export interface Props {
  * workspace when the local service cannot be reached: one glass card explains
  * why, offers a retry, and can export a secret-free bundle for support.
  */
-export function ServiceErrorPage({ reason, detail, onRetry, onExportDiagnostics }: Props) {
+export function ServiceErrorPage({ reason, title, detail, onRetry, onExportDiagnostics }: Props) {
   return (
     <div className="service-error" role="alert">
       <div className="service-error__head">
         <Logo />
       </div>
       <div className="service-error__panel glass-card">
-        <h1 className="service-error__title">Can’t reach the local H1bot service</h1>
+        <h1 className="service-error__title">{title ?? 'Can’t reach the local H1bot service'}</h1>
         <p className="service-error__text">{reason}</p>
         <p className="service-error__text">
           Nothing is being shown from a sample workspace. Your bots and task history are still on this computer.
