@@ -8,6 +8,7 @@ import {
   isH1BotError,
   type ApprovalOutcome,
   type ApprovalStatus,
+  type BrowserAction,
   type EventEnvelope,
   type ModelRef,
   type PermissionLevel,
@@ -36,6 +37,7 @@ import { SECRET_KEYS } from '@h1bot/contracts'
 import type { AutomationEvent, RunnerSpec, TaskTemplate, WorkflowInput } from '@h1bot/automation'
 import { ApprovalBroker, type ApprovalView } from './approvals.js'
 import type { AutomationEventFeed, AutomationService, RoutineView, TriggerDraft } from './automation.js'
+import type { BrowserService } from './browser.js'
 import { CheckpointService } from './checkpoints.js'
 import { linkConfig, type LinkConfig, type ServerConfig } from './config.js'
 import { ControlPlaneError } from './control-plane.js'
@@ -80,6 +82,7 @@ export interface LocalServerOptions {
   readonly hub: RuntimeEventHub
   readonly approvals: ApprovalBroker
   readonly automation: AutomationService
+  readonly browser: BrowserService
   readonly workspaceStore: BotWorkspaceStore
   readonly pairing: DevicePairingService
   readonly settings: SettingsStore
@@ -245,6 +248,95 @@ function automationEventRoute(
   }
   res.on('close', cleanup)
   res.on('error', cleanup)
+}
+
+function browserLiveRoute(res: ServerResponse, browser: BrowserService, botId: string): void {
+  res.statusCode = 200
+  res.setHeader('content-type', 'text/event-stream; charset=utf-8')
+  res.setHeader('connection', 'keep-alive')
+  res.setHeader('x-accel-buffering', 'no')
+  res.write(': connected\n\n')
+  const unsubscribe = browser.subscribe(botId, (frame) => {
+    if (res.writableEnded) return
+    res.write(`event: frame\ndata: ${JSON.stringify(frame)}\n\n`)
+  })
+  const keepAlive = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n')
+  }, 15_000)
+  if (typeof keepAlive.unref === 'function') keepAlive.unref()
+  const cleanup = (): void => {
+    clearInterval(keepAlive)
+    unsubscribe()
+  }
+  res.on('close', cleanup)
+  res.on('error', cleanup)
+}
+
+const BROWSER_REF_PATTERN = /^e\d{1,4}$/
+const BROWSER_KEY_PATTERN = /^[A-Za-z0-9+_.,:/ -]{1,20}$/
+
+/** Validate the small browser action vocabulary; reject anything else. */
+function parseBrowserAction(value: unknown): BrowserAction {
+  if (!isObject(value)) throw badRequest('invalid_browser_action', 'A browser action is required.')
+  const kind = str(value.kind)
+  switch (kind) {
+    case 'navigate': {
+      const url = str(value.url)
+      if (url === null) throw badRequest('invalid_browser_action', 'A navigation needs a URL.')
+      return { kind: 'navigate', url }
+    }
+    case 'click': {
+      const ref = str(value.ref)
+      if (ref === null || !BROWSER_REF_PATTERN.test(ref)) {
+        throw badRequest('invalid_browser_action', 'A click needs an element reference from the last snapshot.')
+      }
+      return { kind: 'click', ref }
+    }
+    case 'type': {
+      const ref = str(value.ref)
+      if (ref === null || !BROWSER_REF_PATTERN.test(ref)) {
+        throw badRequest('invalid_browser_action', 'Typing needs an element reference from the last snapshot.')
+      }
+      if (typeof value.text !== 'string' || value.text.length > 10_000) {
+        throw badRequest('invalid_browser_action', 'Typing needs text up to 10000 characters.')
+      }
+      return { kind: 'type', ref, text: value.text }
+    }
+    case 'press': {
+      const key = str(value.key)
+      if (key === null || !BROWSER_KEY_PATTERN.test(key)) {
+        throw badRequest('invalid_browser_action', 'That key is not supported.')
+      }
+      return { kind: 'press', key }
+    }
+    case 'scroll': {
+      const dy = typeof value.dy === 'number' ? value.dy : Number.NaN
+      if (!Number.isFinite(dy) || Math.abs(dy) > 10_000) {
+        throw badRequest('invalid_browser_action', 'A scroll needs a distance up to 10000 pixels.')
+      }
+      return { kind: 'scroll', dy: Math.trunc(dy) }
+    }
+    case 'wait': {
+      const ms = typeof value.ms === 'number' ? value.ms : Number.NaN
+      if (!Number.isFinite(ms) || ms < 0 || ms > 30_000) {
+        throw badRequest('invalid_browser_action', 'A wait needs 0 to 30000 milliseconds.')
+      }
+      return { kind: 'wait', ms: Math.trunc(ms) }
+    }
+    default:
+      throw badRequest('invalid_browser_action', 'That browser action is not supported.')
+  }
+}
+
+function parseTakeoverHolder(value: unknown): { readonly id: string; readonly kind: 'user' | 'agent'; readonly label?: string } {
+  if (!isObject(value)) return { id: 'local-user', kind: 'user', label: 'This window' }
+  const id = str(value.id) ?? 'local-user'
+  const label = str(value.label)
+  return {
+    id: id.slice(0, 200),
+    kind: value.kind === 'agent' ? 'agent' : 'user',
+    ...(label === null ? {} : { label: label.slice(0, 80) }),
+  }
 }
 
 function errorBody(code: string, message: string, kind?: string): unknown {
@@ -1196,6 +1288,87 @@ export function createRequestHandler(
           model: body.model,
         }),
       )
+      return
+    }
+
+    // ---------------------------------------------------------------- browser
+    if (route.length === 2 && route[0] === 'browser' && route[1] === 'session' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      sendJson(res, 200, await options.browser.status(botId))
+      return
+    }
+    if (route.length === 2 && route[0] === 'browser' && route[1] === 'session' && method === 'POST') {
+      const body = await readJson(req)
+      const botId = str(body.botId)
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      const startUrl = str(body.url)
+      const view = await options.browser.open(botId, {
+        ...(startUrl === null ? {} : { url: startUrl }),
+        ...(typeof body.headless === 'boolean' ? { headless: body.headless } : {}),
+        ...(Array.isArray(body.allowedHosts)
+          ? {
+              allowedHosts: body.allowedHosts.filter(
+                (host): host is string => typeof host === 'string' && host.trim() !== '',
+              ),
+            }
+          : {}),
+      })
+      sendJson(res, 200, view)
+      return
+    }
+    if (
+      route.length === 3 &&
+      route[0] === 'browser' &&
+      route[1] === 'session' &&
+      route[2] === 'close' &&
+      method === 'POST'
+    ) {
+      const body = await readJson(req)
+      const botId = str(body.botId)
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      await options.browser.close(botId)
+      sendJson(res, 200, { closed: true, botId })
+      return
+    }
+    if (route.length === 2 && route[0] === 'browser' && route[1] === 'act' && method === 'POST') {
+      const body = await readJson(req)
+      const botId = str(body.botId)
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      const action = parseBrowserAction(body.action)
+      const actor = body.actor === 'user' ? 'user' : 'agent'
+      sendJson(res, 200, await options.browser.act(botId, action, actor))
+      return
+    }
+    if (route.length === 2 && route[0] === 'browser' && route[1] === 'screenshot' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      sendJson(res, 200, await options.browser.screenshot(botId))
+      return
+    }
+    if (
+      route.length === 3 &&
+      route[0] === 'browser' &&
+      route[1] === 'takeover' &&
+      (route[2] === 'begin' || route[2] === 'end') &&
+      method === 'POST'
+    ) {
+      const body = await readJson(req)
+      const botId = str(body.botId)
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      const holder = parseTakeoverHolder(body.holder)
+      if (route[2] === 'begin') {
+        sendJson(res, 200, options.browser.beginTakeover(botId, holder))
+      } else {
+        options.browser.endTakeover(botId, holder)
+        sendJson(res, 200, { ended: true, botId })
+      }
+      return
+    }
+    if (route.length === 2 && route[0] === 'browser' && route[1] === 'live' && method === 'GET') {
+      const botId = str(query.get('botId'))
+      if (botId === null) throw badRequest('invalid_bot', 'A bot id is required.')
+      browserLiveRoute(res, options.browser, botId)
       return
     }
 

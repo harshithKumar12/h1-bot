@@ -168,7 +168,7 @@ describe('work panel (D4)', () => {
 
     const panel = openPanel()
     fireEvent.click(within(panel).getByRole('tab', { name: 'Browser' }))
-    expect(within(panel).getByText('No browser session yet')).toBeInTheDocument()
+    expect(within(panel).getByText('Browser control is not wired')).toBeInTheDocument()
 
     fireEvent.click(within(panel).getByRole('tab', { name: 'Review' }))
     expect(within(panel).getByText('No changes to review')).toBeInTheDocument()

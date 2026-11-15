@@ -1782,6 +1782,66 @@
   margin-top: 10px;
 }
 
+/* Browser tab (FB7): a live frame, a take-over banner and plain controls. */
+.browser-view {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--hairline);
+  background: rgba(4, 15, 27, 0.7);
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.browser-view[data-locked='true'] {
+  border-color: rgba(255, 210, 122, 0.55);
+}
+
+.browser-view__frame {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.browser-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 210, 122, 0.38);
+  background: var(--warning-fill);
+}
+
+.browser-banner strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.browser-banner span {
+  font-size: 11.5px;
+  color: var(--text-soft);
+}
+
+.browser-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.browser-controls input {
+  flex: 1;
+  min-width: 160px;
+  padding: 9px 12px;
+  border-radius: var(--r-field);
+  border: 1px solid var(--hairline);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-size: 13px;
+}
+
 .locked-card {
   display: flex;
   flex-direction: column;

@@ -21,6 +21,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
 | C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). OpenAPI line 375 is now double-quoted so strict YAML parses and the OpenAPI assertions run. `CHECKLIST.md` gains an appended `## Feature build (FB1–FB9)` section (FB1–FB11, all unticked, flags off). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
 | S11 | Per-bot memory (M1/FB8) | 5 | s11-memory | in review | 2026-11-15 | Opt-in per-bot memory in SQLite: `0011_memory` (table + external-content FTS5 + sync triggers), `MemoryService` (summaries/facts/learned workflows, byte budgets, redaction through S6), one context call site, capture on `done`, `/api/memory` routes, and the desktop **Memory** work-panel tab (list/search/edit/delete/forget-all/export/workflow confirm-dismiss) behind the flag. Redaction proved against the stored row, FTS and export. Gates PASS: runtime 140, runtime-server 131, desktop 287, root check + build — see notes |
+| FB7 | Browser control and live view (browser half of X4) | 5 | fb7-browser | in review | 2026-11-15 | One isolated Chromium profile and process per bot over CDP; one fixed snapshot script and ref-addressed actions (no caller JavaScript); action-aware tiers through the permission engine with a hard host boundary; human take-over lease (agent actions 409); SSE live frames in the Browser tab. Behind `browser-driver`, off by default. Gates PASS: automation and runtime-server lint/typecheck/build and 457 pass / 1 skip / 0 fail; desktop lint/typecheck/build and 278/278 tests; opt-in real-Chromium e2e 1 pass / 0 fail. No SQL, no migration number. X4 stays unticked (computer use not built) — see notes |
 
 ## Notes per session
 ### S0
@@ -2467,3 +2468,80 @@ assertion was changed for it. The first desktop run hit a vitest worker-start
 timeout on `shell-window-chrome.test.ts` (35/35 files that did start passed); a
 clean rerun passed 36/36 files and 287/287 tests, and the root run did the same.
 
+### FB7 browser control and live view (branch `fb7-browser`, 2026-11-15)
+
+Scope: the **browser half of X4** plus FB7. Computer use is not built, so `CHECKLIST.md` X4 stays
+unticked and only FB7 is ticked. The feature is behind `browser-driver` and changes no existing
+behaviour when the flag is off.
+
+**Built.**
+
+- `packages/automation/src/browser/` — `errors`, `profile`, `cdp`, `chrome`, `snapshot`, `gate`,
+  `takeover`, `live`, `backend`, `page`, `cdp-backend`, `engine`, exported from
+  `packages/automation/src/index.ts` (the barrel aliases `BrowserPage` to `BrowserBackendPage`
+  because `execution.ts` already exports a string-union `BrowserAction`).
+- `packages/runtime-server/src/browser.ts` — one engine per bot, status/open/act/screenshot/close/
+  take-over/subscribe, with driver errors translated to 404/409. Routes in `server.ts`, lifecycle
+  and flag resolution in `app.ts`, `browser` on `LocalServerHandle`.
+- `apps/desktop` — `BrowserPanel.tsx` in the Browser tab, renderer types, HTTP/SSE bridge methods,
+  four CSS classes.
+- `docs/BROWSER-AUTOMATION.md`; `docs/MIGRATIONS.md` records that FB7 consumes **no** number.
+
+**Isolation and driver.** One Chromium process and one profile directory per bot
+(`<dataDir>/browser-profiles/<bot-id>`) launched with `--user-data-dir`; the user's default profile
+is never touched. DevTools is a loopback socket on a random port read from `DevToolsActivePort`.
+The engine drives an injectable `BrowserBackend`/`BrowserPage` seam; the real backend launches
+Chrome/Edge/Chromium (`H1BOT_BROWSER_EXECUTABLE`/`CHROME_PATH` override) or nothing — no binary is
+shipped or downloaded.
+
+**No caller-supplied JavaScript.** Exactly one page script exists (the fixed snapshot reader); it
+tags interactive elements with `data-h1bot-ref`. Actions address `e<number>` refs, never selectors,
+and input is dispatched as real mouse/key events. The ref pattern is enforced in the page, the
+server parser and the engine.
+
+**Policy.** `classifyBrowserAction` refines the coarse tier3 `browser` rule: wait 0, scroll 1,
+allow-listed navigate 1, other navigate 2, login/checkout/payment paths 3; click/type/press 2,
+escalating to 3 for submit/password/sensitive labels, Enter and unknown refs; non-http(s) URLs,
+embedded credentials and invalid URLs are tier4. A `deny` from `PermissionPort.check` wins; an
+optional non-empty `allowedHosts` is a hard boundary enforced before any approval
+(`browser_host_not_allowed`). Agents ask for tier2/3 through `requestApproval`; a person acting
+during take-over is consent in person (tier2/3 allowed, tier4 still blocked). Audit records carry no
+typed text and no query string.
+
+**Take-over and live view.** `BrowserTakeoverController` holds one lease per session. While held,
+agent actions fail `browser_takeover_active` (HTTP 409 from the service), screenshots and frames
+still work, and only the holder can hand back. Frames are captured only while an SSE subscriber is
+attached; nothing is written to disk or to a task event.
+
+**Gates — PASS/FAIL, all run on this branch.**
+
+| Gate | Command | Result |
+|---|---|---|
+| automation lint | `bun run --cwd packages/automation lint` | **PASS** exit 0, no warnings |
+| automation typecheck | `bun run --cwd packages/automation typecheck` | **PASS** exit 0 |
+| automation + server test | `bun test packages/automation packages/runtime-server` | **PASS** 457 pass / 1 skip / 0 fail, 1789 expects, 39 files |
+| runtime-server lint | `bun run --cwd packages/runtime-server lint` | **PASS** exit 0 |
+| runtime-server typecheck | `bun run --cwd packages/runtime-server typecheck` | **PASS** exit 0 |
+| automation + server build | `bun run --cwd packages/{automation,runtime-server} build` | **PASS** exit 0 (tsc) |
+| desktop lint | `bun run --cwd apps/desktop lint` | **PASS** exit 0, no warnings |
+| desktop typecheck | `bun run --cwd apps/desktop typecheck` | **PASS** exit 0 |
+| desktop test | `bun run --cwd apps/desktop test` | **PASS** 278/278 tests, 35/35 files |
+| desktop build | `bun run --cwd apps/desktop build` | **PASS** exit 0 (renderer 384.47 kB JS / 43.28 kB CSS) |
+| real Chromium e2e | `H1BOT_BROWSER_E2E=1 bun test …/real-browser.test.ts` | **PASS** 1 pass / 0 fail, 12 expects, 4.54 s |
+
+The one skip is the opt-in real-browser file when the env var is absent. The root `bun run
+build`/`check` was not run: the 7.8 GB machine has previously failed whole-workspace builds on the
+commit limit, so the owning packages are the gate. No test was deleted, renamed or skipped; two
+desktop assertions that expected the old Browser placeholder now expect the honest new state
+("Browser control is not wired"), and new tests cover flag-off, session start, live frame, take-over
+and hand-back, a refused take-over, the route flows (including the 409) and the gate tiers.
+
+**Real-browser run.** A local `127.0.0.1` fixture in a throwaway profile verified snapshot, typing,
+click, a >1 kB PNG screenshot, the take-over refusal and a navigation. The run needed a retry loop to
+delete the profile: Chromium helpers can hold a file briefly after exit and Bun's `rmSync` retry
+options were ineffective. No `chrome.exe` with a `h1bot-browser` profile was left running (checked
+with `Win32_Process`).
+
+**Not run / out of scope.** There is no Electron binary on this machine, so the packaged
+Electron-hosted Chromium adapter (designed over `webContents.debugger`) is documented, not claimed.
+Computer use, multiple tabs, downloads and file pickers are not implemented.

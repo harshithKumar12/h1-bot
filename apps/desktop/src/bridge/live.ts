@@ -3,6 +3,13 @@ import type {
   AccountRecord,
   BotDraftInput,
   BotRecord,
+  BrowserFrameRecord,
+  BrowserSessionRecord,
+  BrowserScreenshotRecord,
+  BrowserSnapshotRecord,
+  BrowserStatusRecord,
+  BrowserTakeoverHolderRecord,
+  BrowserTakeoverRecord,
   Connectivity,
   DesktopBackend,
   DesktopDeps,
@@ -364,7 +371,6 @@ export class HttpDesktopBackend implements DesktopBackend {
   }
 
   // ------------------------------------------------------- MCP and automation
-
   async listMcpServers(): Promise<McpServerView[]> {
     return this.client.get<McpServerView[]>('/api/automation/mcp/servers')
   }
@@ -419,6 +425,74 @@ export class HttpDesktopBackend implements DesktopBackend {
     return this.client.post<WorkflowRunView>(
       `/api/automation/workflows/${encodeURIComponent(workflowId)}/run`,
       { input, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) },
+    )
+  }
+
+  // ---------------------------------------------------------------- browser
+
+  async browserStatus(botId: string): Promise<BrowserStatusRecord> {
+    return this.client.get<BrowserStatusRecord>(
+      `/api/browser/session?botId=${encodeURIComponent(botId)}`,
+    )
+  }
+
+  async browserOpen(botId: string, url?: string): Promise<BrowserSessionRecord> {
+    return this.client.post<BrowserSessionRecord>('/api/browser/session', {
+      botId,
+      ...(url === undefined || url.trim() === '' ? {} : { url }),
+    })
+  }
+
+  async browserAct(
+    botId: string,
+    action: Parameters<NonNullable<DesktopBackend['browserAct']>>[1],
+    actor: 'agent' | 'user' = 'agent',
+  ): Promise<{ readonly session: BrowserSessionRecord; readonly snapshot: BrowserSnapshotRecord }> {
+    return this.client.post<{ session: BrowserSessionRecord; snapshot: BrowserSnapshotRecord }>(
+      '/api/browser/act',
+      { botId, action, actor },
+    )
+  }
+
+  async browserScreenshot(botId: string): Promise<BrowserScreenshotRecord> {
+    return this.client.get<BrowserScreenshotRecord>(
+      `/api/browser/screenshot?botId=${encodeURIComponent(botId)}`,
+    )
+  }
+
+  async browserBeginTakeover(
+    botId: string,
+    holder?: BrowserTakeoverHolderRecord,
+  ): Promise<BrowserTakeoverRecord> {
+    return this.client.post<BrowserTakeoverRecord>('/api/browser/takeover/begin', {
+      botId,
+      ...(holder === undefined ? {} : { holder }),
+    })
+  }
+
+  async browserEndTakeover(botId: string, holder?: BrowserTakeoverHolderRecord): Promise<void> {
+    await this.client.post('/api/browser/takeover/end', {
+      botId,
+      ...(holder === undefined ? {} : { holder }),
+    })
+  }
+
+  async browserClose(botId: string): Promise<void> {
+    await this.client.post('/api/browser/session/close', { botId })
+  }
+
+  subscribeBrowser(
+    botId: string,
+    listener: (frame: BrowserFrameRecord) => void,
+    onError?: (error: unknown) => void,
+  ): () => void {
+    return this.client.openStream(
+      `/api/browser/live?botId=${encodeURIComponent(botId)}`,
+      (message) => {
+        const frame = parseSseJson<BrowserFrameRecord>(message)
+        if (frame !== null) listener(frame)
+      },
+      onError,
     )
   }
 

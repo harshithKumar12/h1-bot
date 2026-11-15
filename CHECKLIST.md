@@ -117,7 +117,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] X1 Triggers: scheduled, webhooks, events, manual [S8]
 - [x] X2 Workflows: conditions, actions, branches, loops [S8]
 - [x] X3 Agents: planning, reasoning, delegation, tool use [S8]
-- [ ] X4 Execution engine: browser, computer, APIs/MCP [S8]
+- [ ] X4 Execution engine: browser, computer, APIs/MCP [S8] (browser half landed — `docs/BROWSER-AUTOMATION.md`; computer use still pending)
 - [x] X5 Goes through durable runner, permission engine and human approval [S8]
 - [x] X6 Integrations and automation gated by plan [S8]
 - [x] X7 More MCP tools and integrations [S8]
@@ -197,7 +197,7 @@ These rows are gated by the feature flags added in this PR and each flag default
 - [ ] FB4 runbook engine and four runbooks
 - [ ] FB5 runbook UI in the sessions layout
 - [ ] FB6 approval by email link
-- [ ] FB7 browser control and live view
+- [x] FB7 browser control and live view
 - [x] FB8 per-bot memory
 - [ ] FB9 proactive monitoring
 - [ ] FB10 voice input

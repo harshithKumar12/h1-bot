@@ -144,6 +144,10 @@ export interface TestServerOptions {
   readonly transcription?: TranscriptionService | null
   /** Receives the server's own log lines (already redacted); default discards them. */
   readonly logger?: (line: string) => void
+  /** C0 feature overrides; every flag stays off unless a test turns it on. */
+  readonly features?: Partial<Record<import('@h1bot/contracts').FeatureFlagName, boolean>>
+  /** Inject a browser backend so a test never launches a real browser. */
+  readonly browserBackend?: import('@h1bot/automation').BrowserBackend
 }
 
 /** The endpoint and model name a configured test install uses. */
@@ -233,6 +237,8 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     now: () => now,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     ...(options.transcription === undefined ? {} : { transcription: options.transcription }),
+    ...(options.features === undefined ? {} : { features: options.features }),
+    ...(options.browserBackend === undefined ? {} : { browserBackend: options.browserBackend }),
   })
 
   const token = handle.token

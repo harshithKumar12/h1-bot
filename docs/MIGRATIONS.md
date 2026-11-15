@@ -103,6 +103,15 @@ only, so the rule is mechanical:
 The safe habit: when a reservation's merge is imminent, re-read this file on the
 target branch and take the number that is actually free at that moment.
 
+### FB7 browser control: no number consumed (2026-11-15)
+
+FB7 implements `BrowserDriverPort`, but it adds **no SQL and takes no migration
+number**. A browser session is a process plus an ephemeral take-over lease and a
+transient live frame; the only durable artifact is the profile directory
+(`<dataDir>/browser-profiles/<bot-id>/`), which is not a database row. Desktop
+`0012` (P1) therefore remains a **reservation only** and is still free to claim
+for the connector/driver bookkeeping the contract describes.
+
 ## Claiming a number
 
 1. Open the sequence's list above and take the lowest free number.

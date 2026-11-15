@@ -118,7 +118,9 @@ describe('work panel wiring (L6)', () => {
     const panel = openPanel()
     fireEvent.click(within(panel).getByRole('tab', { name: 'Browser' }))
 
-    expect(within(panel).getByText('No browser session yet')).toBeInTheDocument()
+    // The fake backend has no browser routes, so the tab says so rather than
+    // pretending a session exists.
+    expect(within(panel).getByText('Browser control is not wired')).toBeInTheDocument()
   })
 
   it('lists the workspace tree under Review → All files', async () => {

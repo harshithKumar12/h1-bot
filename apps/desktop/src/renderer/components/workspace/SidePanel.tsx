@@ -15,6 +15,7 @@ import type {
 } from '../../data/types'
 import { Icon, type IconName } from '../ui/Icon'
 import { MemoryTab } from './MemoryTab'
+import { BrowserPanel } from './BrowserPanel'
 
 export type PanelTab = 'automation' | 'browser' | 'review' | 'terminal' | 'memory'
 
@@ -557,10 +558,7 @@ export function SidePanel({
         ) : null}
 
         {bot !== null && tab === 'browser' ? (
-          <Empty
-            title="No browser session yet"
-            text="When a task opens a page, the live session appears here. Nothing is recorded until then."
-          />
+          <BrowserPanel bot={bot} backend={backend} onNotify={onNotify} />
         ) : null}
 
         {bot !== null && tab === 'review' ? (
