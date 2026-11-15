@@ -19,6 +19,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | L4 | Packaged local runtime and installer acceptance | 3 | l4-release | in review | 2026-11-09 | NSIS `.exe` built and installed; the sidecar serves the real UI and token-gated API, no mock fallback; K6/Q8 stay unticked pending a live control plane — see notes |
 | L7 | Device pairing end to end | 4 | l7-pairing | in review | 2026-11-10 | Website mints, the app redeems: `POST /device/pair` issues an HMAC device credential, the runtime keeps it in the OS credential store only, entitlement loads after pairing, non-secret settings persist in SQLite; installer built/installed and a 25-step packaged journey passes against a live control plane; 99 server + 122 api + 203 desktop tests green. Renderer screens and D11/Q8 stay unticked — see notes |
 | L9 | S10 run-3 fixes: model settings, one generic provider, relaunch, typed pairing codes, re-pairing, icon | 5 | l9-model-settings-pairing | in review | 2026-11-12 | Settings endpoint/model in runtime SQLite + key in the OS credential store with a real test connection; DeepSeek-only registry replaced by `openai-compatible` built from Settings (no model yet = "Set up a model", task not started); relaunch opens the workspace from a valid credential; typed code goes through redeem with clear wrong/used/expired messages; re-pairing replaces instead of 409; new app icon regenerated to `.ico`/`.icns`/tray. Installed run 3: items 1-6 PASS (`docs/qa/screens/installed-3/`); the end-to-end task is blocked by the known L10 `sandbox_unavailable` bug on `main`, so Q8 stays unticked |
+| C0 | Contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, feature flags, migration ledger | 5 | c0-contracts | in review | 2026-11-15 | Contract-only: OpenAPI for `POST /feedback`/`POST /waitlist` and the four approval-link routes, `ApprovalLinkRelayPort` + six new ports with in-memory doubles, nine flags (all off), and `docs/MIGRATIONS.md` reservations (api `004` F1, `005` A1; runtime `0010` R1, `0011` M1, `0012` P1). Gates PASS: lint, typecheck, test (83 pass / 0 fail), build. No SQL files, no wiring — see notes |
 
 ## Notes per session
 ### S0
@@ -2095,3 +2096,66 @@ keyboard/keybind sources, icon assets and QA screens. No real `.env`, `.sqlite`,
 tracked and the local `.env` is ignored by `.gitignore`.
 
 No installer was built and no acceptance run was started in this round; S10 owns run 6.
+
+## C0 — 2026-11-15 (contracts: feedback/waitlist OpenAPI, approval-link relay, six ports, flags, migration ledger)
+
+**Owner: C0. Branch `c0-contracts`, based on `main` at `7b030a5` (the L12 merge).**
+
+Contract-only change: `packages/contracts` and `docs/`. No app behaviour is turned
+on. Every new surface is named behind a flag that defaults to **off**
+(`DEFAULT_FEATURE_FLAGS`), and nothing outside this branch reads it yet.
+
+### What was added
+
+- **OpenAPI (`packages/contracts/openapi/api.yaml`)**
+  - `POST /feedback` (public): `FeedbackRequest` → `FeedbackReceipt` (201), 400, 429.
+  - `POST /waitlist` (public): `WaitlistRequest` → `WaitlistEntry` (201), 400, 409, 429.
+  - Approval-link relay: `POST /approval-links` (create, authenticated, 200 on an
+    idempotent re-post, 201 new), `GET /approval-links/{linkId}` (redacted summary,
+    link token), `POST /approval-links/{linkId}/decisions` (signed envelope) and
+    `GET /approval-decisions` (desktop long-poll by `installId`, 200 list or 204
+    timeout). The summary carries no `capability`; the envelope requires a signature
+    and a nonce.
+- **Ports + in-memory doubles**
+  - `RunbookCatalogPort` / `InMemoryRunbookCatalog` (versioned upsert, retire, filters).
+  - `ConnectorPort` / `InMemoryConnectors` (specs hold secret *names* only; a call
+    fails closed for an unknown, disabled or unlisted tool).
+  - `MemoryPort` / `InMemoryMemory` (scoped upsert, TTL, tag/text recall, forgetScope).
+  - `BrowserDriverPort` / `InMemoryBrowserDriver` (host allowlist, ref-based actions,
+    base64 PNG double, close).
+  - `ComputerDriverPort` / `InMemoryComputerDriver` (bounds-checked actions, stop).
+  - `TranscriptionPort` / `InMemoryTranscription` (empty clip = empty text, fatal bad
+    MIME, scripted retryable failure).
+  - `ApprovalLinkRelayPort` / `InMemoryApprovalLinkRelay` (create/summary/decide/poll).
+- **Feature flags** (`src/flags/feature-flags.ts`): `feedback`, `waitlist`,
+  `approval-link-relay`, `runbook-catalog`, `connectors`, `memory`, `browser-driver`,
+  `computer-driver`, `transcription`; all default off.
+- **`docs/MIGRATIONS.md`**: reservations only, no SQL. Control plane `004` (F1,
+  feedback + waitlist) and `005` (A1, approval-link relay); desktop `0010` (R1,
+  runbook catalog), `0011` (M1, memory), `0012` (P1, connectors + driver sessions).
+  Next free after these: api `006`, runtime `0013`.
+- **Tests** (`packages/contracts/test/new-contracts.test.ts`): 25 new tests over the
+  ports, doubles, flags and OpenAPI. No existing test was changed.
+
+### Gates (run on this branch, in this worktree)
+
+| Gate | Command | Result |
+|---|---|---|
+| Lint | `bun run --filter @h1bot/contracts lint` | **PASS** (exit 0) |
+| Typecheck | `bun run --filter @h1bot/contracts typecheck` | **PASS** (exit 0) |
+| Test | `bun test` in `packages/contracts` | **PASS** (83 pass, 0 fail, 392 expect calls, 4 files) |
+| Build | `bun run --filter @h1bot/contracts build` | **PASS** (exit 0) |
+
+### Honest limits
+
+- Nothing is implemented in `apps/api`, `packages/runtime` or the desktop. The
+  OpenAPI is the contract; F1/A1/R1/M1/P1 are **reserved numbers**, not migrations.
+  No checklist row matches this contract work, so none was ticked.
+- The relay double checks that a decision carries a signature, a nonce and the right
+  scope; it does not verify cryptography. Signature verification against the paired
+  device key, and the capability check, stay on the desktop as designed in
+  `apps/api/docs/APPROVAL-RELAY.md`.
+- `poll({ waitMs })` in the in-memory relay returns queued work immediately; real
+  long-poll timing is the server's job.
+- `TranscriptionPort` is stateless by design: no audio is persisted, so P1 does not
+  reserve a transcription table.
