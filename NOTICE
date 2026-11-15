@@ -17,3 +17,13 @@ phone-home behaviour (telemetry, update checks, remote configuration, share
 links, and remote catalog fetches).
 
 Third-party dependencies keep their own licenses; see their package manifests.
+
+Open source licenses
+--------------------
+
+`agency-agents` (https://github.com/msitarzewski/agency-agents), MIT License, pinned at
+commit 8ae6164602c95ca78828b148b9052460ee426885. The engineering division and the
+examples are vendored unmodified in `packages/skills-agency/vendor/agency-agents/`, with
+the upstream `LICENSE` and a per-file SHA-256 `MANIFEST.json`. Nothing is fetched from
+that repository at build or run time. See `packages/skills-agency/README.md` for the
+exact scope (and the one excluded example) and the regeneration command.

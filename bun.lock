@@ -113,6 +113,7 @@
         "@h1bot/harness-adapter": "workspace:*",
         "@h1bot/runtime": "workspace:*",
         "@h1bot/safety": "workspace:*",
+        "@h1bot/skills-agency": "workspace:*",
       },
     },
     "packages/safety": {
@@ -128,6 +129,13 @@
       "dependencies": {
         "@h1bot/contracts": "workspace:*",
         "@h1bot/safety": "workspace:*",
+      },
+    },
+    "packages/skills-agency": {
+      "name": "@h1bot/skills-agency",
+      "version": "0.0.0",
+      "dependencies": {
+        "@h1bot/contracts": "workspace:*",
       },
     },
   },
@@ -201,6 +209,8 @@
     "@h1bot/safety": ["@h1bot/safety@workspace:packages/safety"],
 
     "@h1bot/sandbox": ["@h1bot/sandbox@workspace:packages/sandbox"],
+
+    "@h1bot/skills-agency": ["@h1bot/skills-agency@workspace:packages/skills-agency"],
 
     "@h1bot/web": ["@h1bot/web@workspace:apps/web"],
 

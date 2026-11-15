@@ -373,7 +373,7 @@ export class DurableRuntime implements RuntimePort {
   private sandbox?: SandboxPort
   private sandboxRoot?: string
   private configuredWorkspace?: (botId: string) => boolean
-  private readonly delegation?: DelegationPolicySource
+  private delegation?: DelegationPolicySource
   readonly ownerId: string
 
   private readonly now: () => number
@@ -468,6 +468,16 @@ export class DurableRuntime implements RuntimePort {
     this.progressStore = new SqliteProgressStore(this.db)
     this.budgetDefaults = options.budgetLimits
     this.autonomy = options.autonomy ?? 'act_within_limits'
+  }
+
+  /**
+   * HX13: attach the delegation policy source after open, for callers that open
+   * the runtime before they build the service that knows the parent scopes (the
+   * runbook service in `@h1bot/runtime-server`). A task with no entry keeps its
+   * full authority; this only ever adds narrowing.
+   */
+  attachDelegation(source: DelegationPolicySource): void {
+    this.delegation = source
   }
 
   /**

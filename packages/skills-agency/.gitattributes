@@ -1,0 +1,2 @@
+# Vendored upstream bytes are hashed by test/catalog.test.ts; never convert line endings.
+vendor/** -text

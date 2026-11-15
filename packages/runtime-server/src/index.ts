@@ -75,6 +75,17 @@ export {
   type RoutineView,
 } from './automation.js'
 export { BotWorkspaceStore } from './workspace-store.js'
+export {
+  RunbookService,
+  type RunbookPhaseStatus,
+  type RunbookPhaseView,
+  type RunbookRunStatus,
+  type RunbookRunView,
+  type RunbookServiceOptions,
+  type RunbookStepStatus,
+  type RunbookStepView,
+  type StartRunbookInput,
+} from './runbooks.js'
 export { SqliteAutomationStore } from './automation-store.js'
 export {
   CheckpointService,

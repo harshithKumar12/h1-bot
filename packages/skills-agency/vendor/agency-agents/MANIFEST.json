@@ -1,0 +1,369 @@
+{
+  "repository": "https://github.com/msitarzewski/agency-agents",
+  "commit": "8ae6164602c95ca78828b148b9052460ee426885",
+  "license": "MIT",
+  "scope": [
+    "engineering/**/*.md",
+    "examples/**/*.md"
+  ],
+  "excluded": [
+    "examples/nexus-spatial-discovery.md"
+  ],
+  "files": [
+    {
+      "path": "engineering/engineering-ai-data-remediation-engineer.md",
+      "sha256": "5aa193052f15283493eeb9749bc346d09c02407f26760fe0d08f8bd9242ede79",
+      "bytes": 10691
+    },
+    {
+      "path": "engineering/engineering-ai-engineer.md",
+      "sha256": "f25a69aad25acd35dd1d62e33d5a814f4a26b075d90f968b4d778452e53924d8",
+      "bytes": 7383
+    },
+    {
+      "path": "engineering/engineering-api-platform-engineer.md",
+      "sha256": "21076c3abab2c93f459ff7e2becc83287a200d966c40fc1db868fcbcf36067dd",
+      "bytes": 14500
+    },
+    {
+      "path": "engineering/engineering-ats-validator-architect.md",
+      "sha256": "742c17d1885f4345c366a4050e12e3b61711f38dc576a24fe365ed3ee7f266d5",
+      "bytes": 28144
+    },
+    {
+      "path": "engineering/engineering-autonomous-optimization-architect.md",
+      "sha256": "76a8df3dfd4af54d0830daef736873209bd62cb155b9ed0f3c3a6aec369a9519",
+      "bytes": 8839
+    },
+    {
+      "path": "engineering/engineering-backend-architect.md",
+      "sha256": "ac717bde4848d7663fff8a3c7edc711fd119256de6a7ce38c036619372f42c99",
+      "bytes": 11435
+    },
+    {
+      "path": "engineering/engineering-china-network-engineer.md",
+      "sha256": "d375db645d1192fb8be3dd4e40de005d55edd33557abf909a4a4135257e03788",
+      "bytes": 17646
+    },
+    {
+      "path": "engineering/engineering-cms-developer.md",
+      "sha256": "e072ac6e3d485483818880846b145c85b5224045a68c45dddc4e087940d57ba4",
+      "bytes": 19520
+    },
+    {
+      "path": "engineering/engineering-code-reviewer.md",
+      "sha256": "7509fcc3ea1dda46511b2801996305bf3d4a125576f9655ff0b63df25602f446",
+      "bytes": 3076
+    },
+    {
+      "path": "engineering/engineering-codebase-onboarding-engineer.md",
+      "sha256": "07aa548b45887c3ad768efad5fdbf6e57bea639df4f1b74c7e383142f454e2a1",
+      "bytes": 9569
+    },
+    {
+      "path": "engineering/engineering-data-engineer.md",
+      "sha256": "777c902efa52e796d227dd0cfb332e129273c084f7205379a1c7bcda68002472",
+      "bytes": 18551
+    },
+    {
+      "path": "engineering/engineering-data-visualization-engineer.md",
+      "sha256": "0f5b5391f82aa98ca489768d31024f7a5f840a8ee5fe968fe1499ed538948ce5",
+      "bytes": 13797
+    },
+    {
+      "path": "engineering/engineering-database-optimizer.md",
+      "sha256": "6d773003e3b9251068ab537be94d6827c118201e0e17c11d789cb29dc245bf99",
+      "bytes": 6215
+    },
+    {
+      "path": "engineering/engineering-database-reliability-engineer.md",
+      "sha256": "0096dc3c1b31e33814c509fda43853cc77cef6252bb94da527b833be13b53a5a",
+      "bytes": 16395
+    },
+    {
+      "path": "engineering/engineering-desktop-app-engineer.md",
+      "sha256": "aadae54475480341ee9db1017bc19778596f80ff25092970dabc7fba75b1d951",
+      "bytes": 14777
+    },
+    {
+      "path": "engineering/engineering-developer-tooling-engineer.md",
+      "sha256": "948d44fddfa47e2363236de150f9dc948edd79599609a92af8bf6b72b5b9b609",
+      "bytes": 13041
+    },
+    {
+      "path": "engineering/engineering-devops-automator.md",
+      "sha256": "1b67b3bdc6a076d42281e38bb811250eb04415bb241cdd4c3a7df38ecd20e88b",
+      "bytes": 13738
+    },
+    {
+      "path": "engineering/engineering-drupal-performance.md",
+      "sha256": "544942f460b76e15c2cd6e9a820b4048e3344186db3a7123d99adfbdf6c41d09",
+      "bytes": 23523
+    },
+    {
+      "path": "engineering/engineering-drupal-shopping-cart.md",
+      "sha256": "cbd06e6d27363029dbbc6638297d47608c78d3b93b3e4a6ff52d16757199ee50",
+      "bytes": 21461
+    },
+    {
+      "path": "engineering/engineering-electrical-engineer.md",
+      "sha256": "e62de4808d0209db518f4bde393af88dd5e3d0d74b053d14de91c2b80d2638c0",
+      "bytes": 33332
+    },
+    {
+      "path": "engineering/engineering-email-intelligence-engineer.md",
+      "sha256": "70955ab959caccfd769963e9151a645a425e31d40777d00bf31e20fa0d7f8d03",
+      "bytes": 18341
+    },
+    {
+      "path": "engineering/engineering-embedded-firmware-engineer.md",
+      "sha256": "f01fc2e817071c4ae10f14b49f0c4866a802f5bf3d8901d3ad0ab68cf61f2743",
+      "bytes": 7654
+    },
+    {
+      "path": "engineering/engineering-feishu-integration-developer.md",
+      "sha256": "22f4c40c0d2681918b1bd5884edfca2a3556325054d1b8e912f6524111e2e4fb",
+      "bytes": 21580
+    },
+    {
+      "path": "engineering/engineering-filament-optimization-specialist.md",
+      "sha256": "428f6a6be2318a123678b2838600e33c5e193afecbe8f828fa97c779eaf85fbf",
+      "bytes": 14269
+    },
+    {
+      "path": "engineering/engineering-finops-engineer.md",
+      "sha256": "2971ce273c45e96002127fd8456cfcb3dce761595aab5b6428cd1f5036dc9cd1",
+      "bytes": 13261
+    },
+    {
+      "path": "engineering/engineering-frontend-developer.md",
+      "sha256": "1ae4cc10b2e0163bd3ed921ad54080b865cd02e591becd8919b64b73fab06dad",
+      "bytes": 11040
+    },
+    {
+      "path": "engineering/engineering-gaussdb-expert.md",
+      "sha256": "db3e2fbd178e4df20885c5d5f27b0a552061c7736374f9977807fc374ff99e07",
+      "bytes": 15613
+    },
+    {
+      "path": "engineering/engineering-git-workflow-master.md",
+      "sha256": "d3f7718f852e03d5cd83a97340550a5b82694547c4b9b22c9e77bb40c1467ba3",
+      "bytes": 3881
+    },
+    {
+      "path": "engineering/engineering-i18n-engineer.md",
+      "sha256": "4239debe839a7ba60ad1339bb5527e816dda87a6ff3e1fa4caddd838b56917fc",
+      "bytes": 14113
+    },
+    {
+      "path": "engineering/engineering-identity-access-engineer.md",
+      "sha256": "803b047d1b838fba2687a95bf2b8528cee86cf744130037f8380b1cc172c3f8e",
+      "bytes": 16138
+    },
+    {
+      "path": "engineering/engineering-incident-response-commander.md",
+      "sha256": "89b9c1294879dd24804c8b6d7805fde193e868a3c930a1ac515a36d527b8522a",
+      "bytes": 21143
+    },
+    {
+      "path": "engineering/engineering-iot-fleet-engineer.md",
+      "sha256": "90cfb3b713d0cd11e9529f6158ed72ac99fe1d945a838d9d740009a51e9d3421",
+      "bytes": 13587
+    },
+    {
+      "path": "engineering/engineering-it-service-manager.md",
+      "sha256": "26c23ef51726da346dcdf5b9eb004e7c03cfae4ad6a995ed46a26ec6cd5520e6",
+      "bytes": 27663
+    },
+    {
+      "path": "engineering/engineering-knowledge-graph-engineer.md",
+      "sha256": "5c01d27d814425a6f72e55bbf14011e8bbdbd088ec2e7854675d8c39dd3f8185",
+      "bytes": 23562
+    },
+    {
+      "path": "engineering/engineering-llm-post-training-engineer.md",
+      "sha256": "aa697dc1c0eb402551b9f6764a89938c8787c9628760b74065d3e383299a980a",
+      "bytes": 10947
+    },
+    {
+      "path": "engineering/engineering-minimal-change-engineer.md",
+      "sha256": "9999cc74e7b3936af892ef2c2793d105bb92f6c47789aa23db6df92bf68b45e5",
+      "bytes": 11231
+    },
+    {
+      "path": "engineering/engineering-mobile-app-builder.md",
+      "sha256": "1a3e043f806b0b7c071d58b2ee3ab3c58c8342e2727c1ca9e6e5175f86986caf",
+      "bytes": 17035
+    },
+    {
+      "path": "engineering/engineering-mobile-release-engineer.md",
+      "sha256": "3fae6975de4c2038a7fb0c4a8e366b8f87e8f3bb89e0a64ce4d4bcfdead15617",
+      "bytes": 13705
+    },
+    {
+      "path": "engineering/engineering-multi-agent-systems-architect.md",
+      "sha256": "d93dd20fef67bf85a537ba0f869fad1a17d0e589f20899d1bbe1f095a7bcb91b",
+      "bytes": 29301
+    },
+    {
+      "path": "engineering/engineering-network-engineer.md",
+      "sha256": "1400d7393e47b05c629d2902b2114911d6e55f34a703c2b77da24bd5f2b31576",
+      "bytes": 13825
+    },
+    {
+      "path": "engineering/engineering-orgscript-engineer.md",
+      "sha256": "f8426369743ff0086e32cb9facfc3935488d99a1c2de92961917f9b27d401427",
+      "bytes": 5611
+    },
+    {
+      "path": "engineering/engineering-payments-billing-engineer.md",
+      "sha256": "ce47609b6805087e2f731ea62f69edffaf61e1968049042e2ca3d225d4392b40",
+      "bytes": 15004
+    },
+    {
+      "path": "engineering/engineering-pdf-engine-architect.md",
+      "sha256": "367dd859aeda52d2a3de6ffd33b8c38eac625e884a2f71574a73d38350f8f457",
+      "bytes": 34243
+    },
+    {
+      "path": "engineering/engineering-platform-engineer.md",
+      "sha256": "0736a0c476ff46e16e33b36ec143352107b82d69b3501bcdaefe22feee252652",
+      "bytes": 11688
+    },
+    {
+      "path": "engineering/engineering-privacy-engineer.md",
+      "sha256": "0d00d2f0d3008a55000eb01f13adac54f40daf471d240a7c073477efe92376a6",
+      "bytes": 14229
+    },
+    {
+      "path": "engineering/engineering-prompt-engineer.md",
+      "sha256": "e94ccdc64a6a4fe064550dee7242778632696813d98dc1d6053f64d3794794d3",
+      "bytes": 9861
+    },
+    {
+      "path": "engineering/engineering-rag-pipeline-engineer.md",
+      "sha256": "d9b75715fc6eb5712054658727a6f9082d4be2579766d2b42a6060595caa9a96",
+      "bytes": 18962
+    },
+    {
+      "path": "engineering/engineering-rapid-prototyper.md",
+      "sha256": "247ea109c45d9ed372b85b5a436c52a801fee234740e3caa114d72d0e1f05f80",
+      "bytes": 15804
+    },
+    {
+      "path": "engineering/engineering-realtime-collaboration-engineer.md",
+      "sha256": "79b1fa3544a7f768ca3702b8b41f2969c9ea14ddb73c7fe349fc652219f91a75",
+      "bytes": 15090
+    },
+    {
+      "path": "engineering/engineering-rust-refactoring-specialist.md",
+      "sha256": "06ca53dbd12694560bf01feb94cbbd8c428e4abe6ac92c8a72eeb277ce179a78",
+      "bytes": 14863
+    },
+    {
+      "path": "engineering/engineering-search-relevance-engineer.md",
+      "sha256": "5562f37cbb561dce6dac47b1dd4e75cb7bde6c0c48045198db346ba7d6d790af",
+      "bytes": 15023
+    },
+    {
+      "path": "engineering/engineering-section-508-specialist.md",
+      "sha256": "d4fb7139c69e270fd626cfc1410b7412bd864d010903b459f9eb90c8359809f9",
+      "bytes": 26617
+    },
+    {
+      "path": "engineering/engineering-senior-developer.md",
+      "sha256": "63b8da6c12b95f54bbdbcd0666abeb9519a98b35395233e1b1d8e5c102c82599",
+      "bytes": 6252
+    },
+    {
+      "path": "engineering/engineering-servicenow-developer-mentor.md",
+      "sha256": "0a35abb24b63834dc910f7813e7a657cfb06c93f6760f0204da75aabd6b722bd",
+      "bytes": 11772
+    },
+    {
+      "path": "engineering/engineering-software-architect.md",
+      "sha256": "b85121691776147bacde26673e68fbbacd6a7f0816d1ca8e203c264d25ce1d30",
+      "bytes": 6485
+    },
+    {
+      "path": "engineering/engineering-solidity-smart-contract-engineer.md",
+      "sha256": "9e6f96fb29cc71faf2638bce3a5aa06ff15b4c674ca4ec039e5e4515a7844839",
+      "bytes": 21719
+    },
+    {
+      "path": "engineering/engineering-sre.md",
+      "sha256": "85b305e495506913f50c7cb28de42444a85fbc4898cd3ad4e1dc9b358b4ab5e8",
+      "bytes": 3882
+    },
+    {
+      "path": "engineering/engineering-technical-writer.md",
+      "sha256": "bf5c809977e10904b988ab8b218853ce8dfa38b2cbd89a7d2cfadba44ac25761",
+      "bytes": 14214
+    },
+    {
+      "path": "engineering/engineering-universal-document-compiler.md",
+      "sha256": "70c47b2a1edfa10dd3b3206d22516565a4d3e134f6ca92e086770e2d088ea6f0",
+      "bytes": 20060
+    },
+    {
+      "path": "engineering/engineering-uswds-developer.md",
+      "sha256": "d3c46e2340d50a97cec536edd985abd2fe6b5f012c3c02e5e9187cd061b27ca7",
+      "bytes": 24213
+    },
+    {
+      "path": "engineering/engineering-video-streaming-engineer.md",
+      "sha256": "7abdbe217f43c41c7d0563d28683d44855a0e8c8871e7874ecd3deb31a543df0",
+      "bytes": 12918
+    },
+    {
+      "path": "engineering/engineering-voice-ai-integration-engineer.md",
+      "sha256": "c6f3cc0829fc2b6c989f2aed10929e59365ec3bae89089205e27acbc57c17c7c",
+      "bytes": 28772
+    },
+    {
+      "path": "engineering/engineering-webassembly-engineer.md",
+      "sha256": "746f387160d62d9d13a78c75c20a7f14607fe45cec1fd20f48848e89c5429ed4",
+      "bytes": 12992
+    },
+    {
+      "path": "engineering/engineering-wechat-mini-program-developer.md",
+      "sha256": "322e068fb168e5ce95b1f66c132de4c1e5c794a114b342d01d997d785e865f43",
+      "bytes": 15955
+    },
+    {
+      "path": "engineering/engineering-wordpress-performance.md",
+      "sha256": "58ed429ace903aac3a2c9e190ecae5b61966b7330e9e51ea66aa03eb4112854f",
+      "bytes": 24292
+    },
+    {
+      "path": "engineering/engineering-wordpress-shopping-cart.md",
+      "sha256": "a2ef45cebe1cf03175b16ef48a2a01acdd2b7e8eda289114f568ebe0f1ae4112",
+      "bytes": 22177
+    },
+    {
+      "path": "examples/README.md",
+      "sha256": "4337886744e068c62fe24795c60aed43e82f13c56526646445c48e02b3cab3f9",
+      "bytes": 2402
+    },
+    {
+      "path": "examples/workflow-book-chapter.md",
+      "sha256": "a0382f06c7536579be480c737d56257c3247b55fbacfc6fdc219f870053a8f3f",
+      "bytes": 2101
+    },
+    {
+      "path": "examples/workflow-landing-page.md",
+      "sha256": "05942259ec3fa56d32dc882e27646c75d69bdd8cb8333212ac9589eaba729bac",
+      "bytes": 3389
+    },
+    {
+      "path": "examples/workflow-startup-mvp.md",
+      "sha256": "e540cc1c11e16ea5726dbfe2122e8832e020b865f957fdeb44a2216ab5873308",
+      "bytes": 4594
+    },
+    {
+      "path": "examples/workflow-with-memory.md",
+      "sha256": "12d75f810271871ea4aec14feb3705ea51fb0bb2519ef1e651c68777475c2453",
+      "bytes": 9090
+    }
+  ]
+}
