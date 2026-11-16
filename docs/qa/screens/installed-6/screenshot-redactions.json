@@ -1,0 +1,20 @@
+{
+    "File":  "03-web-code.png",
+    "Method":  "Opaque rectangle over the genuine pairing-code line plus an explicit redaction label; only pixels within ChangedPixelBounds differ from the private original",
+    "Rectangle":  [
+                      809,
+                      254,
+                      157,
+                      39
+                  ],
+    "OriginalSHA256":  "C441C2699DC89538AE14A3FFC253FB71AE54E96C2BE4F62A205A96DA57ED8031",
+    "RedactedSHA256":  "E4B46B8B92E98D234A3148321AAAC12A89B99990578150680C56C7FFF113B658",
+    "LocalOCRCodeAbsent":  true,
+    "OriginalKeptPrivate":  true,
+    "PixelVerificationAt":  "2026-11-16T18:12:55.1916030Z",
+    "ChangedPixelBounds":  [809, 254, 207, 39],
+    "ChangedPixels":  6456,
+    "ChangedPixelsOutsideOpaqueRectangle":  333,
+    "OutsideChangedPixelBoundsUnchanged":  true,
+    "IdenticalImageNegativeControlPassed":  true
+}

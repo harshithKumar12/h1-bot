@@ -1,0 +1,128 @@
+{
+  "failure": {
+    "action": "export-cdp",
+    "message": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'canceled'\n- 'completed'\n",
+    "at": "2026-11-16T16:33:40.819Z"
+  },
+  "originalBot": {
+    "id": "bot_e91cdb99-90fb-4f6d-b636-a1ebe79a8dd5",
+    "botEnabled": true,
+    "entriesPreserved": 8,
+    "unchangedAfterManagement": true
+  },
+  "falseDoneMemory": {
+    "taskId": "task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+    "generatedSummaries": 1,
+    "generatedWorkflowProposals": 1,
+    "source": "429 with zero tools; this is defective generation, not a PASS"
+  },
+  "botId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+  "fixtureBot": {
+    "id": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+    "name": "QA Memory Fixture Bot",
+    "workspaceDir": "D:\\Temp\\opencode\\bots7\\memory",
+    "permissionLevel": "read_only"
+  },
+  "optIn": {
+    "before": false,
+    "after": true,
+    "globalEnabled": true,
+    "initialEntries": 0
+  },
+  "fixtureSource": "Manually seeded through the installed real /api/memory route. Not task-generated, not a mock service.",
+  "taskGeneration": "BLOCKED: configured model HTTP 429; no new model task submitted for this management probe.",
+  "fixtures": [
+    {
+      "id": "mem_86d35163-3459-40cb-8bab-55a10b4cc702",
+      "key": "QA MANUAL FIXTURE - editable fact",
+      "kind": "fact"
+    },
+    {
+      "id": "mem_a1226f62-584b-403e-8184-3796a9c7b48e",
+      "key": "QA MANUAL FIXTURE - disposable summary",
+      "kind": "summary"
+    },
+    {
+      "id": "mem_ca7ba4e6-a1b9-4bf0-b5d4-5a189bdf2e53",
+      "key": "QA MANUAL FIXTURE - confirm workflow",
+      "kind": "workflow"
+    },
+    {
+      "id": "mem_61fbdc3a-38c6-4b37-af00-69a502811057",
+      "key": "QA MANUAL FIXTURE - dismiss workflow",
+      "kind": "workflow"
+    }
+  ],
+  "edit": {
+    "status": 200,
+    "value": "Manually seeded QA fixture edited to cedar-violet-seven."
+  },
+  "search": {
+    "positiveCount": 1,
+    "negativeCount": 0,
+    "matchedId": "mem_86d35163-3459-40cb-8bab-55a10b4cc702"
+  },
+  "workflows": {
+    "source": "manual fixtures",
+    "confirmed": "confirmed",
+    "dismissed": "dismissed"
+  },
+  "export": {
+    "apiStatus": 200,
+    "apiEntries": 4,
+    "firstUiFailure": "saveAs: canceled",
+    "defaultBehaviorUiFailure": "pending native download",
+    "suggestedFilename": "h1bot-memory-bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf.json",
+    "source": "manual fixtures; API export is not substituted for an installed UI file download",
+    "downloaded": false,
+    "status": "FAIL",
+    "chromeDownloadState": "canceled",
+    "receivedBytes": 0,
+    "totalBytes": 2559,
+    "filesObserved": 0,
+    "recordedAt": "2026-11-16T16:34:37.952Z",
+    "harness": "CDP allowAndName with raw Browser.downloadProgress; no API response is substituted for a downloaded UI file"
+  },
+  "restart": {
+    "oldRuntimePid": 8996,
+    "newRuntimePid": 9028,
+    "entriesPersisted": 4,
+    "optInPersisted": true,
+    "modelSettingsUnchanged": true,
+    "directWorkspace": true,
+    "pairingState": "paired"
+  },
+  "delete": {
+    "beforeConfirm": 4,
+    "afterConfirm": 3,
+    "source": "manual fixture"
+  },
+  "forgetAll": {
+    "beforeConfirm": 3,
+    "deleted": 3,
+    "entriesRemaining": 0
+  },
+  "perBotOff": {
+    "botEnabled": false,
+    "globalEnabled": true,
+    "tabs": [
+      "Automation",
+      "Browser",
+      "Review",
+      "Terminal",
+      "Memory"
+    ],
+    "isGlobalOffProof": false
+  },
+  "beforeRestart": {
+    "enabled": true,
+    "botId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+    "botEnabled": true,
+    "usage": {
+      "entries": 4,
+      "bytes": 711,
+      "budgetBytes": 262144
+    }
+  },
+  "originalEightRowsNotDeleted": true
+}

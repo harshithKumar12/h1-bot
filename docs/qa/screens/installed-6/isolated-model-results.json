@@ -1,0 +1,88 @@
+{
+  "source": "Same installed localhost ON binary, supported H1BOT_CHANNEL=beta; independent empty SQLite/profile, shared OS secrets read only.",
+  "channel": "beta",
+  "flags": {
+    "browserDriver": "0",
+    "transcriptionBackend": "0",
+    "transcriptionRenderer": "1",
+    "updates": "0"
+  },
+  "runtime": {
+    "pid": 11832,
+    "port": "53986",
+    "packaged": true
+  },
+  "missingModel": {
+    "settings": {
+      "status": 200,
+      "body": {
+        "endpoint": null,
+        "modelEndpoint": null,
+        "model": null,
+        "permissionLevel": null,
+        "hasKey": true
+      }
+    },
+    "plan": {
+      "online": true,
+      "status": "trial"
+    },
+    "bot": {
+      "id": "bot_2f1a57d5-a4a0-4ff5-a2d2-fddf93104691",
+      "model": {
+        "provider": "openai-compatible",
+        "model": "unconfigured"
+      }
+    },
+    "denied": {
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "model_missing",
+          "message": "Set up a model in Settings before starting a task."
+        }
+      }
+    },
+    "composerDisabled": true,
+    "sendDisabled": true,
+    "queuedTasks": 0
+  },
+  "quit": {
+    "orderlyDismiss": true,
+    "exitCode": 0,
+    "runtimeStopped": true,
+    "descriptorRemoved": true
+  },
+  "mainSettingsUnchanged": true,
+  "sharedSecretsUnchanged": true,
+  "preservedDriverFailures": [
+    {
+      "at": "2026-11-16T17:23:25.309Z",
+      "classification": "Driver selected a page before the shell had created its first window. No missing-model or flag-OFF probe ran.",
+      "quit": {
+        "orderlyDismiss": false,
+        "driverOwnedShellKilled": true
+      }
+    },
+    {
+      "at": "2026-11-16T17:25:39.010Z",
+      "classification": "Driver required an exact text-node match, but the observed paragraph also contains the Open settings button. The outline shows the real missing-model disabled state.",
+      "quit": {
+        "orderlyDismiss": true,
+        "exitCode": 0,
+        "runtimeStopped": true,
+        "descriptorRemoved": true
+      }
+    },
+    {
+      "at": "2026-11-16T17:27:47.535Z",
+      "classification": "Driver assumed /api/browser?botId returned status; that incorrect route returned 404. Correct /api/browser/session was verified in the separate browser-OFF probe. Missing-model acceptance had already passed.",
+      "quit": {
+        "orderlyDismiss": true,
+        "exitCode": 0,
+        "runtimeStopped": true,
+        "descriptorRemoved": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "testedCommit": "53434debd77345fc1a66536616dae38a88728203",
+  "installedApp": "LocalON localhost rebuild, not the CI binary",
+  "host": "Windows 11 Home Single Language 10.0.26300 x64",
+  "controlPlane": {
+    "application": "real apps/api",
+    "url": "http://127.0.0.1:8787",
+    "database": "persistent PGlite/Postgres protocol on 127.0.0.1:5433, pgdata-s10-7",
+    "appliedMigrations": [
+      "001",
+      "002",
+      "003"
+    ],
+    "memoryStore": false,
+    "paymentProvider": "fake (billing only; account/device/entitlement routes are real)"
+  },
+  "site": {
+    "application": "apps/web production build",
+    "url": "http://127.0.0.1:5174",
+    "apiBase": "/api",
+    "apiProxy": "http://127.0.0.1:8787"
+  },
+  "model": {
+    "endpoint": "http://127.0.0.1:20129/v1",
+    "provider": "openai-compatible",
+    "model": "oc/deepseek-v4.1-flash-free",
+    "hasKey": true,
+    "upstream": "real 9router on 127.0.0.1:20128",
+    "proxy": "127.0.0.1:20129 forwards real chat/model requests; its scripted audio fixture is not speech recognition"
+  },
+  "onFlags": {
+    "H1BOT_CHANNEL": "dev",
+    "H1BOT_UPDATES": "0",
+    "VITE_H1BOT_TRANSCRIPTION": "1 (baked renderer)",
+    "H1BOT_TRANSCRIPTION": "1 (shell environment)",
+    "H1BOT_FEATURE_BROWSER_DRIVER": "1 (shell environment)",
+    "H1BOT_BROWSER_HEADLESS": "1",
+    "H1BOT_BROWSER_ALLOWED_HOSTS": "127.0.0.1,localhost"
+  },
+  "observed": {
+    "browserEnabled": false,
+    "transcriptionStatus": "404 unknown_route",
+    "memoryGlobalEnabled": true
+  },
+  "browserFixtureTarget": {
+    "url": "http://127.0.0.1:5187/",
+    "navigationReached": false
+  },
+  "profiles": {
+    "primary": "%APPDATA%/ai.h1bot.desktop.dev",
+    "isolated": "%APPDATA%/ai.h1bot.desktop.beta",
+    "sharedOSSecretsModifiedByIsolatedProbe": false
+  }
+}

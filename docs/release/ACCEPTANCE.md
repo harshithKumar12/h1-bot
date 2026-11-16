@@ -1,8 +1,10 @@
 # S10 installed-app acceptance
 
-> **Latest result: run 3 (2026-11-12) — items 1-6 PASS; the end-to-end task is
-> blocked by the known L10 `sandbox_unavailable` bug on `main`.** The run-3 report
-> is the last section of this file. Runs 2 and 1 are kept below it for history.
+> **Latest result: [Run 7 — 2026-11-16](#run-7--2026-11-16), installed `main`
+> `53434de`: FAILED / BLOCKED, not release acceptance.** The saved model returned
+> HTTP 429, yet the task became Done with zero tool execution and generated bogus
+> learned memory. Controlled crash/resume/D2 and feature-ON acceptance remain
+> blocked. Q8/D11/FB7/FB8/FB10 are unticked. Earlier reports remain historical evidence.
 
 ## Run 1 — 2026-11-10
 
@@ -1083,4 +1085,221 @@ for a parked task with no live ask (`Thread.tsx`, `Workspace.tsx`); the revoked 
 |---|---|---|
 | Q8 packaged six-step journey against a live control plane | **ticked** | every row above passes on the installed build; runs 3–4 cover sign-up and model setup, run 5 re-runs pairing → bot → approval → kill → relaunch → resume → done on the D1/D2 fix build |
 | D11 sign-in and device authorization screens | **already ticked in run 3** | the revoked screen now also names the reason and offers "Sign in again" (`17-app-device-revoked.png`); re-pairing from a fresh code lands in the workspace (`02-app-paired-deeplink.png`) |
+
+## Run 7 — 2026-11-16
+
+Status: **FAILED / BLOCKED — not release-ready.** This independently rechecks
+installed `main` `53434debd77345fc1a66536616dae38a88728203`, including the run-5
+recovery regressions, memory #40, voice #39 and browser #41. It makes **no product
+fixes**. The report is on `s10-7-installed-evidence`; the evidence directory remains
+[`docs/qa/screens/installed-6/`](../qa/screens/installed-6/README.md). That directory
+name does **not** rename this run to Run 6.
+
+**No model switch or settings save was used to bypass the blocker.** Saved settings
+and shared OS-secret fingerprints were compared with the recorded baseline after
+the follow-up probes. Model-dependent rows below are **BLOCKED**, not inherited
+passes from run 5. The definite false-completion/export failures are recorded
+separately. Q8 and D11 are explicitly held unticked despite the pairing subchecks
+that passed; FB7/FB8/FB10 also remain unticked.
+
+### Artifact provenance, installation and signing
+
+[`release-desktop.yml` run 43808580030](https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030)
+was a `workflow_dispatch` on `main` at the tested commit, with **channel `dev`**.
+Windows, macOS and publish jobs succeeded. The steps **Attach installers to a
+tagged GitHub release** and **Mirror installers and update metadata to the
+download host** were **skipped**. CI artifact creation is not proof of a public
+download-host deployment or a signed release.
+
+| Artifact actually used | Size (bytes) | Independently measured SHA-256 | Signing / install |
+|---|---:|---|---|
+| CI `h1bot-windows`, `h1bot-0.0.0-windows-x64.exe` | 169,124,319 | `91a46f22ba5f8c0b27ae81792f6e2d4415c465f7f7248be6724e6f524c7a3c59` | **NotSigned**, no signer certificate; `/S` exit 0; installed launch [00](../qa/screens/installed-6/00-ci-installer-launch.png) |
+| Separate localhost **ON** rebuild from the same commit | 170,536,556 | `88773894f7f75394e449e1afc613cee8766d1befbb687d3cc4f945ecf7c9e12a` | **NotSigned**, no signer certificate; `/S` exit 0; installed launch [01](../qa/screens/installed-6/01-local-installer-launch.png) |
+
+The CI Windows installer size/hash match both the `h1bot-downloads`
+[`manifest`](../qa/screens/installed-6/ci-download-manifest.json) and
+[`SHA256SUMS`](../qa/screens/installed-6/ci-SHA256SUMS.txt), not merely an installer
+filename. Fresh measurements and installation observations are in
+[`artifacts.json`](../qa/screens/installed-6/artifacts.json); the original
+17:23:53Z measurement and a matching preserved ON copy were retained privately.
+The ON installer is **not bit-identical to CI**: localhost API/site URLs were baked
+into its asar, with `VITE_H1BOT_TRANSCRIPTION=1`. All live localhost application
+results below use this **installed rebuild**, not `bun run dev` and not the CI binary.
+
+[`CI run metadata`](../qa/screens/installed-6/ci-run.json),
+[`artifact metadata`](../qa/screens/installed-6/ci-artifacts.json) and
+[`channel log excerpts`](../qa/screens/installed-6/ci-channel-evidence.txt) retain the
+provenance. Artifact IDs: Windows `14199253656`, downloads `14199024026`, macOS
+`14200085045`. GitHub's `size_in_bytes` is an **artifact archive size**, not the
+installer size above. macOS build success and manifest metadata are recorded;
+macOS installation, signing/notarization and native UI acceptance were **not tested
+on this Windows host**.
+
+### Environment and preservation boundary
+
+| Item | Actual setup |
+|---|---|
+| Host / app | Windows 11 Home Single Language 10.0.26300, x64; `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe`, packaged local runtime and SQLite |
+| Control plane | Real `apps/api` on `http://127.0.0.1:8787`; persistent PGlite/Postgres protocol on `127.0.0.1:5433`, data directory `pgdata-s10-7`; migrations **001–003**, no `MemoryStore` or mocked account/device/entitlement routes |
+| Website | Local `apps/web` production build on `http://127.0.0.1:5174`, `VITE_API_BASE_URL=/api`, `/api/*` forwarded to the real API |
+| Account | Fresh `s10-7-1794831491919@example.test`, trial ending 26 Nov; one active device after re-pairing |
+| Saved model | `openai-compatible`, `oc/deepseek-v4.1-flash-free`, base URL `http://127.0.0.1:20129/v1`, API only reports `hasKey:true`; `endpoint:null`, `permissionLevel:null` |
+| Model transport | `:20129` forwards actual chat/model requests to real 9router `:20128`. Its scripted `/audio/transcriptions` answer is **not genuine speech recognition** and is not accepted as voice evidence |
+| ON shell environment | Browser driver `1`, transcription backend `1`, browser headless `1`, allowed hosts `127.0.0.1,localhost`; updates `0`. The packaged child does not receive the feature configuration |
+| Profiles | Primary `ai.h1bot.desktop.dev`; supported beta profile `ai.h1bot.desktop.beta` used for isolated missing-model and browser-OFF probes; the shared Credential Manager secrets were not changed |
+
+See [`environment.json`](../qa/screens/installed-6/environment.json). Destructive
+memory management used the labelled **QA Memory Fixture Bot**, not the original
+bot. Both pre-existing marker files and all eight original memory rows were kept.
+SQL entitlement expiry was temporary and restored; no OFF installer was installed.
+
+### Journey and run-5 regression results
+
+| Check | Run-7 outcome | Fresh evidence / limit |
+|---|---|---|
+| Website sign-up, sign-in and trial | **PASS** | [02 account](../qa/screens/installed-6/02-web-account.png), [02b sign-in](../qa/screens/installed-6/02b-web-signin.png); real SQL-backed API |
+| Mint code and OS `h1bot://` hand-off | **PASS** | [03 code, explicitly redacted](../qa/screens/installed-6/03-web-code.png), [04 before hand-off](../qa/screens/installed-6/04-before-deeplink.png), [05 direct workspace](../qa/screens/installed-6/05-deeplink-direct-workspace.png); no manual "I approved it" acknowledgement |
+| Entitlement and bot creation | **PASS** | Trial workspace and [10 bot created](../qa/screens/installed-6/10-bot-created.png); folder and restricted-shell permission visible |
+| Persisted settings / write-only key | **PASS** | [06](../qa/screens/installed-6/06-settings-open.png) and [07](../qa/screens/installed-6/07-settings-saved.png) wait for the saved values; replacement-key input empty, only `hasKey:true` in the API. The filenames do not imply a new settings save |
+| Successful model/tool task | **BLOCKED** | Saved model returns HTTP 429; it was not replaced with a working model |
+| Controlled approval → approve → mid-task kill | **BLOCKED** | The fresh task ended Done before parking on an approval; early [11](../qa/screens/installed-6/11-approval-pending.png), [12](../qa/screens/installed-6/12-approval-approved.png) and [13](../qa/screens/installed-6/13-pre-kill-ask.png) are uncontrolled attempts, not acceptance passes |
+| Relaunch → resume → fresh approval → Done exactly once | **BLOCKED** | No controlled parked task reached those conditions. `tier2-once.txt` and `run7-resume.txt` both remain **2 bytes, `xx`**; neither is evidence of exactly-once execution |
+| D2 pre-kill approval settlement and counts | **BLOCKED** | A pending approval could not be established on the fresh 429 task. Run-5 settlement is not re-certified here |
+| D1 automatic runtime recovery | **PASS** | [19 before stop](../qa/screens/installed-6/19-before-runtime-stop.png), [20 blocking screen](../qa/screens/installed-6/20-runtime-stopped-blocking.png), [21 recovery](../qa/screens/installed-6/21-runtime-auto-recovered.png); old workspace hidden, Retry and Export diagnostics visible; PID **18216 → 8996**, port **64366 → 52944**, observed recovery interval **44,557 ms**, settings unchanged |
+| D1 Retry and actual native diagnostics export | **PASS** | [39 blocked](../qa/screens/installed-6/39-runtime-blocked-before-retry.png), [40 recovered](../qa/screens/installed-6/40-runtime-recovered-after-retry.png); Retry clicked, same window recovers, PID **9028 → 21984**, new port **60945**. [Native export](../qa/screens/installed-6/diagnostics-native.json) **1,785 bytes**, generated **2026-11-16T16:45:31.512Z**; byte-identical save receipt [here](../qa/screens/installed-6/diagnostics-native-metadata.json), not an API substitute |
+| Direct workspace after full app relaunch | **PASS** | [32](../qa/screens/installed-6/32-memory-persisted-direct-relaunch.png); PID **8996 → 9028**, paired workspace opens directly, settings and fixture memory persisted |
+| Offline, not expired | **PASS (semantics; wording differs)** | API stopped and restored; [42](../qa/screens/installed-6/42-control-plane-offline-not-expired.png), `online:false`, cached trial, readable history, no "Plan ended". Actual copy is **"You're offline" / "Local runtime offline"**, not literal "Not connected" |
+| Expired-plan read-only history | **PASS** | Temporary real SQL expiry; [43](../qa/screens/installed-6/43-expired-plan-read-only-history.png); New bot/composer disabled, bot/task POSTs **403 `plan_expired`**, **six tasks** retained, zero new tasks; original entitlement restored. Free-fallback copy is not proof of Free-plan task eligibility |
+| Device revocation | **PASS** | DELETE device **204**; [44](../qa/screens/installed-6/44-device-revoked-sign-in-again.png), "This computer was removed" / "Sign in again", workspace hidden |
+| Wrong / consumed / expired code | **PASS (generic refusal)** | [45](../qa/screens/installed-6/45-pairing-wrong-code.png), [46](../qa/screens/installed-6/46-pairing-used-code.png), [47](../qa/screens/installed-6/47-pairing-expired-code.png): **400 `pairing_code_invalid`** each, intentional indistinguishable message. Expiry used a genuine SQL pairing row; screenshot inputs were cleared |
+| Typed pairing and same-installation re-pair | **PASS** | [48](../qa/screens/installed-6/48-typed-code-paired-workspace.png), [49](../qa/screens/installed-6/49-same-installation-repair-no-409.png); **200**, direct workspace, one active device, no 409, settings unchanged |
+| Isolated missing-model refusal | **PASS** | [50](../qa/screens/installed-6/50-isolated-missing-model-not-queued.png); beta SQLite has `modelEndpoint:null`, `model:null`, shared secret still `hasKey:true`; bot sentinel `unconfigured`, composer/Send disabled, task POST **409 `model_missing`**, **zero queued tasks**, primary settings/secrets unchanged |
+
+Receipts: [`journey/account`](../qa/screens/installed-6/journey-account-results.json),
+[`runtime/settings`](../qa/screens/installed-6/runtime-settings-results.json) and
+[`isolated model`](../qa/screens/installed-6/isolated-model-results.json).
+
+### Failure: HTTP 429 becomes Done with zero tools
+
+**FAIL, independently of the provider availability blocker.** The unique fresh goal
+requested one append to `s10-7-pending-1794845321001.txt`. Task
+`task_cd7ad0d2-4447-4291-83bf-9aca49ed1057` ran from **16:08:44.220Z** to
+**16:08:51.495Z**. The forwarder observed **HTTP 429 at 16:08:51.391Z**; events
+10–11 contain two retryable `harness_provider.free-limit` errors (event 11 carries
+`status:429`). The runtime nevertheless marks the todo done, emits `step.end`,
+transitions `running → done`, and emits `task.done` with **one attempt**.
+
+There are **16 events, zero `tool.call`, zero `tool.result`**, and the unique marker
+is absent. The correlated screenshot
+[`failure-pending-kill.png`](../qa/screens/installed-6/failure-pending-kill.png)
+shows **Done on that exact unique goal's task strip**, while the bot header still
+says Working. [Screenshot 18](../qa/screens/installed-6/18-rate-limit-marked-done.png)
+is a **later `continue` task**, not the matching task, and is not substituted for it.
+
+Retained evidence: [actual forwarded HTTP status line](../qa/screens/installed-6/429-provider-response.txt),
+[complete runtime events](../qa/screens/installed-6/429-task-events.json) and
+[correlation receipt](../qa/screens/installed-6/429-correlation.json). The forwarder
+did not retain raw provider response headers/body; the status and runtime-mapped
+error are the observations, not a fabricated raw response capture.
+
+**Expected:** retryable 429 must receive budgeted backoff and then fail or pause
+with clear messaging when the budget is exhausted. It must **never become Done
+without the required tool execution**. No model change, forced success, product
+patch or repeated rate-limit request was used to close the row.
+
+### Memory #40 / FB8
+
+| Check | Outcome | Evidence / boundary |
+|---|---|---|
+| Genuine successful task-generated summary/workflow | **BLOCKED** | Model-dependent task cannot complete correctly; manually seeded rows below are not learning evidence |
+| Memory generated from the zero-tool 429 task | **FAIL** | [38](../qa/screens/installed-6/38-rate-limit-created-bogus-learned-workflow.png) and [actual generated rows](../qa/screens/installed-6/429-generated-memory.json): **one summary and one proposed learned workflow**, despite no tools and no marker. Both are preserved, not confirmed or dismissed |
+| Per-bot opt-in and empty state | **PASS (management only)** | Fresh labelled fixture bot, false → true, zero rows; [24](../qa/screens/installed-6/24-memory-per-bot-opt-in.png), [25](../qa/screens/installed-6/25-memory-enabled-empty.png) |
+| Create/list/edit/search | **PASS (manual fixtures only)** | Four explicitly labelled fixtures created via the real installed `/api/memory` route, not a mock; [26](../qa/screens/installed-6/26-memory-manually-seeded-fixtures.png), [27 edit](../qa/screens/installed-6/27-memory-edited.png), [28 positive search: 1](../qa/screens/installed-6/28-memory-search-hit.png), [29 negative search: 0](../qa/screens/installed-6/29-memory-search-no-matches.png) |
+| Workflow confirm/dismiss | **PASS (manual fixtures only)** | [30](../qa/screens/installed-6/30-memory-manual-workflow-confirm-dismiss.png); one confirmed, one dismissed, not task-generated workflows |
+| Restart persistence | **PASS (manual fixtures only)** | [32](../qa/screens/installed-6/32-memory-persisted-direct-relaunch.png); four rows and opt-in survive full app kill/relaunch, settings unchanged |
+| Confirmed delete / forget-all | **PASS (manual fixtures only)** | [33 confirmation](../qa/screens/installed-6/33-memory-confirm-delete.png), [34 deleted](../qa/screens/installed-6/34-memory-deleted.png): **4 → 3** only after confirmation; [35 confirmation](../qa/screens/installed-6/35-memory-confirm-forget-all.png), [36 empty](../qa/screens/installed-6/36-memory-forgotten-empty.png): **3 → 0** only after confirmation |
+| Actual installed UI file export | **FAIL** | [31](../qa/screens/installed-6/31-memory-export-ui-result.png); UI says "Memory exported." but Chrome reports **`canceled`, 0 of 2,559 bytes, zero files**. [Download observations](../qa/screens/installed-6/memory-export-attempts.json) preserve failed attempts. [Separate API export](../qa/screens/installed-6/memory-manual-fixtures-api-export.json) returns four fixtures, but does **not** satisfy UI download acceptance |
+| Per-bot OFF | **PASS (not global OFF)** | [37](../qa/screens/installed-6/37-memory-per-bot-off-is-not-global-off.png); fixture bot OFF/zero rows, global enabled, **five tabs still present** |
+| Genuine global OFF restores original four tabs | **BLOCKED** | Packaged bootstrap uses `options.features ?? { memory: true }` (`packages/runtime-server/src/app.ts:321`); no supported packaged configuration disabled global memory. Per-bot OFF is not substituted |
+
+[`memory-results.json`](../qa/screens/installed-6/memory-results.json) separates all
+fixture operations from generation. The original bot remains memory ON with
+**eight rows**; its captured 429-generated rows and existing marker files are unchanged.
+
+### Voice #39 / FB10
+
+| Check | Outcome | Evidence / boundary |
+|---|---|---|
+| Packaged ON activation | **BLOCKED** | ON renderer and shell environment set, but **GET `/api/transcription/status` → 404 `unknown_route`**, zero recording controls; [23](../qa/screens/installed-6/23-voice-flag-on-unavailable.png), [runtime receipt](../qa/screens/installed-6/runtime-settings-results.json) |
+| Real microphone recording → transcription → unsent draft | **BLOCKED** | Actual `getUserMedia({audio:true})` refused with **`NotAllowedError: Permission denied`**; no real recording/transcript/draft was produced. Scripted transcription and stub capture are not accepted |
+| Bad-key-specific disabled UI | **BLOCKED** | Unmounted status route prevents the distinction; no saved model key was replaced for this probe |
+| Voice-key secrecy on a genuine recording path | **BLOCKED for voice-path acceptance** | General installed secrecy scan passes, but there was no actual recording/provider request to certify |
+| Genuine renderer-OFF unchanged installed UI | **BLOCKED** | OFF renderer/runtime built, but full packaging and one packaging-only retry both failed **`read ECONNRESET`** downloading Electron. [Build log](../qa/screens/installed-6/off-build.log.txt), [retry log](../qa/screens/installed-6/off-package-retry.log.txt), [receipt](../qa/screens/installed-6/off-packaging-results.json). No OFF installer was produced or installed; stale ON was not installed as OFF |
+
+Backend OFF alone returns **404 `unknown_route`** on beta, but its installed ON
+renderer still says **"Voice input could not be checked."** That is **not** proof
+of genuine renderer-OFF unchanged UI. Since no OFF installer was installed, no ON
+reinstallation/restoration was necessary.
+
+### Browser #41 / FB7
+
+| Check | Outcome | Evidence / boundary |
+|---|---|---|
+| Packaged ON activation | **BLOCKED** | Browser-driver `1` in shell environment; **GET `/api/browser/session?botId=…` → 200 `{enabled:false,session:null}`**, POST that route → **404 `browser_disabled`**; [22](../qa/screens/installed-6/22-browser-flag-on-unavailable.png) |
+| Navigate local fixture / live frames | **BLOCKED** | Target `http://127.0.0.1:5187/` never opens: refusal occurs before navigation; no screenshot is claimed as a live browser frame |
+| Human takeover / agent action refusal with 409 / hand-back and resume | **BLOCKED** | No browser session can activate; the disabled-route 404 is not a takeover 409 |
+| Per-bot browser profile isolation | **BLOCKED** | No Chromium browser sessions were created. Independent desktop beta SQLite is not browser-profile isolation evidence |
+| Quit closes browser sessions/processes | **BLOCKED** | No active browser session existed to test its cleanup |
+| Genuine browser-driver OFF / unchanged placeholder UI | **PASS (OFF state only)** | Existing beta profile, same installed binary, browser-driver `0`; [51](../qa/screens/installed-6/51-browser-genuine-flag-off-placeholder.png), **200 disabled/null**, open **404 `browser_disabled`**, existing placeholder, **zero controls and no session** |
+| Beta shell/runtime orderly quit | **PASS (not browser-session cleanup)** | Shell PID **21276**, runtime **12348**, native dismiss exit **0**, runtime stopped and descriptor removed; [OFF receipt](../qa/screens/installed-6/feature-off-results.json) explicitly disclaims browser-session cleanup |
+
+Source inspection identifies the packaging seam: `RuntimeServer.childEnv()`
+(`apps/desktop/src/shell/runtime-server.ts:545–567`) copies a fixed OS-variable
+allowlist, data paths and baked URLs, but **does not forward browser/transcription
+flags or browser configuration**. Runtime browser/transcription activation reads
+those absent child variables. This report records the installed behavior and seam;
+it does not fix or bypass it with a separately launched development runtime.
+
+### Secrecy, failed-driver evidence and gate
+
+The timestamped [`secrecy/preservation receipt`](../qa/screens/installed-6/secrecy-preservation.json)
+covers actual OS model/device/approval secrets, private account password/code/link
+and the current loopback token across raw, JSON, URI, base64 and UTF-16 forms;
+key/JWT/header/envelope patterns; runtime SQLite/WAL, captured logs, all six tasks'
+events, settings/memory/API exports, native diagnostics, changed docs/evidence and
+all **56 screenshot OCR results**. Positive and negative controls passed; **zero
+matches**, with no credential values printed. All screenshots were also reviewed
+via five contact sheets and critical images at full resolution. [03's explicit
+opaque redaction metadata](../qa/screens/installed-6/screenshot-redactions.json)
+records the unchanged private original, redacted-file hash and code-absence check.
+Private state, secret baselines, OCR text and original code screenshot are **outside
+the PR**.
+
+Preserved driver failures are not erased or counted as passes: the isolated driver
+first selected a page before window creation, then used an overly exact text
+locator, then queried the wrong `/api/browser` status route. The successful
+missing-model and separate correct-route browser-OFF outcomes supersede those
+driver assumptions, not product defects. An earlier read-only settings preflight
+returned **`secret_store_failed` / "Windows Credential Manager did not accept that
+request."** at **17:06:26.749Z**; later re-pairing and repeated preservation checks
+passed. Its root cause is **not established**. The failed account/memory/isolated
+screens remain in the [evidence index](../qa/screens/installed-6/README.md).
+
+Final preserved state: paired, online trial workspace, unchanged settings/shared
+secret fingerprints, **six tasks**, original memory **eight/ON**, fixture memory
+**zero/OFF**, captured 429 memory unchanged, both old markers **`xx`**, and the fresh
+429 marker absent. No known B1/5-second harness flake was chased and no full
+regression-suite result is newly claimed by this docs/evidence run.
+
+| Checklist gate | Run-7 state | Reason |
+|---|---|---|
+| Q8 installed complete journey | **UNTICKED / BLOCKED** | Saved-model 429; controlled approval/crash/resume/exactly-once and D2 unavailable; false Done is a definite failure |
+| D11 sign-in/device authorization | **UNTICKED / HELD** | Pairing/account subchecks passed, but no overall Run-7 acceptance tick is authorized; inherited tick is not this run's proof |
+| FB7 browser | **UNTICKED / BLOCKED** | ON cannot activate; OFF-only pass does not cover navigation/frames/takeover/isolation/cleanup |
+| FB8 memory | **UNTICKED / FAILED + BLOCKED** | UI export canceled, bogus zero-tool learning, successful generated memory and genuine global OFF unavailable |
+| FB10 voice | **UNTICKED / BLOCKED** | Real recording/draft/bad-key and genuine installed renderer-OFF not established |
+
+Only those five checklist rows are changed. The completed QA report is **not** a
+product acceptance pass; it carries documentation and evidence only, with no product
+code or fixes.
 

@@ -1,0 +1,55 @@
+{
+  "source": "Installed localhost ON binary, existing supported beta profile; no missing-model probe repeated and no settings written.",
+  "flags": {
+    "H1BOT_FEATURE_BROWSER_DRIVER": "0",
+    "H1BOT_TRANSCRIPTION": "0",
+    "VITE_H1BOT_TRANSCRIPTION": "1 (baked in ON binary)"
+  },
+  "voiceRendererOff": {
+    "status": "BLOCKED",
+    "reason": "OFF renderer/runtime built, but both packaging attempts failed with read ECONNRESET. No OFF installer was produced or installed.",
+    "uiProof": false
+  },
+  "shellPid": 21276,
+  "browserOff": {
+    "status": "PASS (OFF state only)",
+    "statusResponse": {
+      "status": 200,
+      "body": {
+        "enabled": false,
+        "session": null
+      }
+    },
+    "openResponse": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "browser_disabled",
+          "message": "Browser control is not enabled in this build"
+        }
+      }
+    },
+    "panel": "- tabpanel \"Browser\":\n  - paragraph: Browser control is off\n  - paragraph: This build has the browser driver switched off. Turn on the browser-driver flag to start a session.",
+    "browserControls": 0,
+    "sessionOpened": false,
+    "runtimePid": 12348
+  },
+  "transcriptionBackendOff": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "unknown_route",
+        "message": "That route does not exist."
+      }
+    }
+  },
+  "quit": {
+    "orderlyDismiss": true,
+    "exitCode": 0,
+    "runtimeStopped": true,
+    "descriptorRemoved": true,
+    "browserSessionCleanupClaimed": false
+  },
+  "mainSettingsUnchanged": true,
+  "sharedSecretsUnchanged": true
+}

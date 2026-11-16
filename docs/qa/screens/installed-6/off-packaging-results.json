@@ -1,0 +1,28 @@
+{
+  "status": "BLOCKED",
+  "attempts": [
+    {
+      "command": "bun run package:win",
+      "observedExitCode": 1,
+      "rendererAndRuntimeBuilt": true,
+      "packagingError": "read ECONNRESET",
+      "log": "off-build.log.txt"
+    },
+    {
+      "command": "bunx electron-builder --win --x64 --publish never --config electron-builder.config.ts",
+      "observedExitCode": 1,
+      "packagingOnlyRetry": true,
+      "packagingError": "read ECONNRESET",
+      "log": "off-package-retry.log.txt"
+    }
+  ],
+  "flags": {
+    "VITE_H1BOT_TRANSCRIPTION": "0",
+    "H1BOT_TRANSCRIPTION": "0",
+    "H1BOT_FEATURE_BROWSER_DRIVER": "0"
+  },
+  "offInstallerProduced": false,
+  "offInstallerInstalled": false,
+  "staleOnInstallerUsedAsOff": false,
+  "onReinstallNecessary": false
+}

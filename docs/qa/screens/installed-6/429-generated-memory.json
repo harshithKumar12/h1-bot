@@ -1,0 +1,57 @@
+{
+  "source": "Actual installed runtime memory, not a fixture",
+  "taskId": "task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+  "taskState": "done",
+  "entries": [
+    {
+      "id": "mem_6db4e512-b2c1-414e-96f4-73e52020003d",
+      "scope": "bot",
+      "scopeId": "bot_e91cdb99-90fb-4f6d-b636-a1ebe79a8dd5",
+      "key": "workflow:task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+      "kind": "workflow",
+      "value": {
+        "version": 1,
+        "name": "Use the shell tool to run exactly this one command without inspecting any files…",
+        "goal": "Use the shell tool to run exactly this one command without inspecting any files, then reply done: node -e \"require('fs').appendFileSync('s10-7-pending-1794845321001.txt','x')\"",
+        "instructions": "",
+        "todos": [
+          {
+            "title": "Use the shell tool to run exactly this one command without inspecting any files, then reply done: node -e \"require('fs').appendFileSync('s10-7-pending-1794845321001.txt','x')\""
+          }
+        ],
+        "sourceTaskId": "task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+        "createdAt": 1794845331502
+      },
+      "tags": [
+        "workflow",
+        "learned"
+      ],
+      "status": "proposed",
+      "bytes": 660,
+      "createdAt": 1794845331502,
+      "updatedAt": 1794845331502
+    },
+    {
+      "id": "mem_f3f92d60-f3b8-4e92-a940-329537ca2f50",
+      "scope": "bot",
+      "scopeId": "bot_e91cdb99-90fb-4f6d-b636-a1ebe79a8dd5",
+      "key": "task:task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+      "kind": "summary",
+      "value": {
+        "taskId": "task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+        "goal": "Use the shell tool to run exactly this one command without inspecting any files, then reply done: node -e \"require('fs').appendFileSync('s10-7-pending-1794845321001.txt','x')\"",
+        "todos": [
+          "Use the shell tool to run exactly this one command without inspecting any files, then reply done: node -e \"require('fs').appendFileSync('s10-7-pending-1794845321001.txt','x')\""
+        ],
+        "completedAt": 1794845331498
+      },
+      "tags": [
+        "summary",
+        "task"
+      ],
+      "bytes": 516,
+      "createdAt": 1794845331499,
+      "updatedAt": 1794845331499
+    }
+  ]
+}

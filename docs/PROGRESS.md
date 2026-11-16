@@ -12,7 +12,7 @@ Each session edits only its own row and its own notes block. Status: not started
 | S7b | Automation wiring | 2 | s7b-wiring | in review | 2026-11-06 | `packages/automation` wired into the loopback server behind the entitlement gate; routines flow into bootstrap and the live panel; one redactor; real-model resume smoke passed and H7 ticked; PR open, not merged |
 | S8 | Automation, MCP, templates, triggers | 2 | s8-automation | in review | 2026-11-05 | X1–X3 and X5–X10 complete; X4/M1–M3/P16 in progress and unticked (see notes); 269 tests green; PR open, not merged |
 | S9 | Packaging, installers, auth deep link | 2 | s9-release | in review | 2026-11-05 | Windows NSIS + macOS universal DMG with signing/notarization hooks, native window motion, `h1bot://` hand-off, updater channels, release CI and download manifest; 125 desktop tests green; D11 unticked pending the end-to-end browser-to-app test; installers not built locally (no certs/Electron binary) — see notes |
-| S10 | QA, security review, release candidate | 3 | s10-qa | in review | 2026-11-11 | Windows installer measured **unsigned** (`NotSigned`, no signer cert) with steps to add a real certificate; macOS universal `.dmg` CI job + manual acceptance checklist; macOS keychain adapter stdin/quoting bug fixed and `qa/keychain-smoke.ts` made Mac-runnable (15/15 on Windows); `deploy/` Docker Compose stack (Caddy + Bun API + Postgres 17 + web) built and routed end to end; second installed-app acceptance run on 2026-11-11 still **FAILED** (desktop settings never reach the runtime, relaunch drops the session) — see the run-2 notes |
+| S10 | QA, security review, release candidate | 3 | s10-7-installed-evidence | blocked | 2026-11-16 | Run 7 installed `main` `53434de`: **FAILED / BLOCKED**, not release acceptance. D1/account/fixture-memory subchecks pass; saved-model 429 becomes Done with zero tools and bogus learned memory; UI memory export fails. Controlled journey/D2, browser-ON, genuine voice and global memory-OFF blocked. Q8/D11/FB7/FB8/FB10 unticked; [report](release/ACCEPTANCE.md#run-7--2026-11-16), [56 screenshots and receipts](qa/screens/installed-6/README.md). Docs/evidence-only review, no product fixes |
 | L2 | Leftovers: automation persistence, event triggers, Razorpay, trial→Free | 2 | l2-leftovers | in review | 2026-11-07 | Added automation SQLite persistence + template CRUD, runtime-event forwarding with loop protection, Razorpay payment adapter, and lapsed-trial→Free with read-only extra bots; four contract requests/DECISIONS filed; root tests/typecheck pass; PR open, not merged |
 | L1 | Leftovers: re-verify W5/W7/D11/D13/G1/G2; DECISIONS (1) trial→Free/limited read-only; cancel-and-change plan page via POST /billing/portal-sessions; screenshots | 3 | l1-leftovers | in review | 2026-11-07 | W5/W7/D13/G1/G2 ticked after the real-API/runtime run (48/48 checks); D11 stays partial (packaged `h1bot://` needs signed installers). 45 screenshots in `docs/qa/screens`. See notes below. |
 | L6 | Runtime routes + bridge clients | 4 | l6-runtime-routes | in review | 2026-11-09 | Checkpoint list/diff/confirmed revert, bounded workspace tree, MCP server list and pairing status routes; bridge methods for checkpoints, workspace, MCP, triggers/workflows and pairing; R12 lease flake fixed at its race; 77 server + 149 desktop + 51 runtime tests green |
@@ -2653,3 +2653,95 @@ than before the merge because B1 added `packages/runtime-server/test/browser-sec
 `.env`, `.sqlite`, `.db` or `.pem` is tracked (the four `.env.example` files are templates). The
 approval signing key is still `approval.signingKey` in the OS credential store through `SecretsPort`,
 not a file in the tree. No installer was built and no acceptance run was attempted in this round.
+
+### S10 Run 7 — installed `main` `53434de`, 2026-11-16
+
+Branch **`s10-7-installed-evidence`**, tested commit
+**`53434debd77345fc1a66536616dae38a88728203`**. This is an independent installed-app
+QA report for the run-5 regressions plus memory #40, voice #39 and browser #41,
+**not product fixes or a release acceptance pass**. Run number stays **7**; the
+existing evidence directory stays **`installed-6`**. Full outcomes and reproduction
+are in [ACCEPTANCE.md](release/ACCEPTANCE.md#run-7--2026-11-16); all **56 retained
+screenshots** and machine-readable receipts are indexed [here](qa/screens/installed-6/README.md).
+
+**Artifacts, not filenames.** [`release-desktop.yml` CI run 43808580030](https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030)
+ran on the tested `main` commit with **channel `dev`**; Windows, macOS and publish
+succeeded, but release attachment and download-host mirroring were **skipped**.
+The installed CI Windows `.exe` is **169,124,319 bytes**, SHA-256
+`91a46f22ba5f8c0b27ae81792f6e2d4415c465f7f7248be6724e6f524c7a3c59`, matching
+the downloads artifact's manifest and `SHA256SUMS`; **NotSigned**, `/S` exit 0.
+Live localhost checks use a **separate installed ON rebuild**, **170,536,556 bytes**,
+SHA-256 `88773894f7f75394e449e1afc613cee8766d1befbb687d3cc4f945ecf7c9e12a`, also
+**NotSigned**, `/S` exit 0. It has baked localhost URLs and the ON voice renderer,
+so it is **not bit-identical CI acceptance**. Both were independently remeasured
+unchanged at **18:02:58Z**; [artifact receipt](qa/screens/installed-6/artifacts.json).
+macOS installed UI/signing/notarization were not tested on Windows.
+
+**Real services and unchanged settings.** Real `apps/api` on `:8787`, persistent
+PGlite/Postgres protocol (`pgdata-s10-7`, migrations 001–003) and local `apps/web`
+production build on `:5174`; no memory store or mocked account/device/entitlement
+routes. Saved model remains `openai-compatible` / `oc/deepseek-v4.1-flash-free`
+through `http://127.0.0.1:20129/v1` → real 9router `:20128`. The proxy's scripted
+audio fixture is not real speech recognition. No model/key/settings change was
+used to bypass the failure, and no separate development runtime substitutes for
+the packaged child.
+
+**Definite failures.** At **16:08:51.391Z**, actual forwarded **HTTP 429** correlates
+with `task_cd7ad0d2-4447-4291-83bf-9aca49ed1057`: **16 events**, two retryable
+`harness_provider.free-limit` errors, **one attempt**, **zero tools**, absent unique
+marker, yet terminal **Done**. [Matching screenshot](qa/screens/installed-6/failure-pending-kill.png)
+shows that exact goal's Done strip; screenshot 18 is a different later `continue`
+task, and 11–13 are uncontrolled attempts. [Correlation/events/status evidence](qa/screens/installed-6/429-correlation.json)
+explicitly notes that raw provider headers/body were not retained. Expected:
+budgeted backoff followed by a clear failed/paused state, **never false Done**.
+The same task generated one bogus summary and one proposed workflow, preserved
+as [defective actual learning](qa/screens/installed-6/429-generated-memory.json).
+Installed memory export also **FAILS**: UI says exported, but Chrome reports
+**`canceled`, 0/2,559 bytes, zero files**; a separate four-fixture API export is
+not a successful installed UI download.
+
+**Limited passes.** Website sign-up/sign-in, OS and typed pairing/re-pair without
+409, trial entitlement/bot creation, revocation, generic wrong/used/SQL-expired
+code refusal, offline semantics, temporary SQL-expired read-only six-task history,
+saved/write-only-key settings and direct workspace relaunch passed. D1 automatically
+recovered **PID 18216 → 8996**, port **64366 → 52944**, observed **44,557 ms**;
+Retry separately recovered **PID 9028 → 21984**, port **60945**. Actual native
+diagnostics saved **1,785 bytes** at **16:45:31.512Z**, copied byte-for-byte.
+Labelled fixture-only memory opt-in/edit/search/workflow confirm-dismiss/restart,
+confirmed delete **4 → 3**, forget-all **3 → 0** and per-bot OFF passed. Isolated
+beta missing-model refused **409 `model_missing`**, disabled Send, **zero tasks**.
+Genuine browser-driver OFF passed **OFF state only** (disabled/null, 404 open,
+zero controls); orderly beta shell/runtime quit does not certify browser-session
+cleanup because no session existed.
+
+**Blocked, not inherited passes.** Saved-model 429 prevents controlled
+approval/approve/kill/relaunch/resume/exactly-once and D2 settlement. Packaged
+`RuntimeServer.childEnv()` drops browser/transcription flags/configuration:
+browser-ON stays disabled, and transcription status is 404 `unknown_route`.
+Browser navigation/live frames/takeover/409/hand-back/profile isolation/session
+cleanup are blocked. Actual microphone capture returned **`NotAllowedError:
+Permission denied`**; genuine recording/transcription/unsent draft and bad-key UI
+are unproven. Both genuine renderer-OFF packaging attempts failed **`read
+ECONNRESET`**; no OFF installer was produced/installed, no stale ON-as-OFF claim.
+Global memory OFF is unavailable through packaged bootstrap; per-bot OFF still
+has **five tabs**, not the original four.
+
+**Secrecy and preservation.** [Timestamped read-only scan receipt](qa/screens/installed-6/secrecy-preservation.json)
+covers actual secrets and encoded forms, logs/SQLite/WAL, all task events and API
+exports, native diagnostics, changed docs/evidence and all 56 screenshot OCR
+results, with positive/negative controls and zero matches. The original pairing
+code screenshot is retained privately; its public image has an explicit opaque
+redaction and [hash/geometry receipt](qa/screens/installed-6/screenshot-redactions.json).
+Private state, passwords/codes/link, secret baselines and OCR text stay outside
+the PR. Paired online trial workspace/settings/shared-secret fingerprints, six
+tasks, original memory **eight/ON**, fixture memory **zero/OFF**, captured 429
+memory, both old **`xx`** markers and the absent fresh 429 marker are preserved.
+An intermittent **`secret_store_failed`** read at **17:06:26.749Z** is recorded,
+not root-caused; later read-only/pairing preservation checks passed. Failed-driver
+screens and uncontrolled crash attempts remain classified, not erased. No known
+B1/5-second harness flake was chased; no fresh full-suite result is claimed.
+
+**Checklist / publication boundary.** Only **Q8, D11, FB7, FB8 and FB10** change,
+all **unticked**. D11 pairing subchecks passed, but its overall acceptance tick is
+held. The report/evidence is a **docs-only change with no product fixes**; generated web
+files, nested lockfile churn, `graft/`, private QA helpers and binaries are excluded.

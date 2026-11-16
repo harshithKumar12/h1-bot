@@ -1,0 +1,191 @@
+{
+  "initialJourney": {
+    "signedUp": true,
+    "signedIn": true,
+    "codeMinted": true,
+    "osDeepLinkPairing": "paired",
+    "manualAcknowledgementRequired": false,
+    "botId": "bot_e91cdb99-90fb-4f6d-b636-a1ebe79a8dd5",
+    "controlledModelJourney": "BLOCKED: saved model HTTP 429; no model switch used"
+  },
+  "offline": {
+    "apiProcessStopped": 13300,
+    "plan": {
+      "status": 200,
+      "body": {
+        "accountId": "a0c4b388-97f7-4b64-b290-82718fb74747",
+        "entitlement": {
+          "accountId": "a0c4b388-97f7-4b64-b290-82718fb74747",
+          "plan": "trial",
+          "status": "trial",
+          "botLimit": 2,
+          "botsUsed": 0,
+          "deviceLimit": 2,
+          "trialEndsAt": 1795695494279,
+          "periodEndsAt": null,
+          "features": {
+            "automation": false,
+            "integrations": false
+          },
+          "updatedAt": 1794831494279
+        },
+        "account": {
+          "email": "s10-7-1794831491919@example.test",
+          "name": ""
+        },
+        "devices": 1,
+        "fetchedAt": 1794848176751,
+        "online": false,
+        "stale": false,
+        "error": {
+          "code": "control_plane_unreachable",
+          "message": "The account service could not be reached."
+        }
+      }
+    },
+    "connectivity": {
+      "status": 200,
+      "body": {
+        "online": false,
+        "leaseExpiresAt": 1794934576751
+      }
+    },
+    "containsNotConnected": false,
+    "containsOffline": true,
+    "containsPlanEnded": false,
+    "workspaceReadable": true,
+    "settingsUnchanged": true
+  },
+  "offlineRestored": {
+    "paired": true,
+    "settingsUnchanged": true
+  },
+  "finalSettingsUnchanged": true,
+  "expiry": {
+    "source": "Temporary update of this QA account in the real Postgres/PGlite entitlement row; restored in finally. No mocked response.",
+    "plan": {
+      "status": 200,
+      "body": {
+        "accountId": "a0c4b388-97f7-4b64-b290-82718fb74747",
+        "entitlement": {
+          "accountId": "a0c4b388-97f7-4b64-b290-82718fb74747",
+          "plan": "trial",
+          "status": "expired",
+          "botLimit": 2,
+          "botsUsed": 0,
+          "deviceLimit": 2,
+          "trialEndsAt": 1794848158491,
+          "periodEndsAt": null,
+          "features": {
+            "automation": false,
+            "integrations": false
+          },
+          "updatedAt": 1794848158491
+        },
+        "account": {
+          "email": "s10-7-1794831491919@example.test",
+          "name": ""
+        },
+        "devices": 1,
+        "fetchedAt": 1794848218710,
+        "online": true,
+        "stale": false,
+        "error": null
+      }
+    },
+    "newBotDisabled": true,
+    "composerDisabled": true,
+    "blockedBot": {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "plan_expired",
+          "message": "Your plan has ended. Read your history or renew to create another bot."
+        }
+      }
+    },
+    "blockedTask": {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "plan_expired",
+          "message": "Your plan has ended. Read your history or renew to start another task."
+        }
+      }
+    },
+    "historyTaskCount": 6,
+    "newTasks": 0,
+    "settingsUnchanged": true
+  },
+  "expiryRestored": true,
+  "failure": {
+    "action": "repair",
+    "at": "2026-11-16T17:06:26.749Z",
+    "code": "secret_store_failed",
+    "message": "Windows Credential Manager did not accept that request.",
+    "classification": "Observed intermittent read-only settings preflight failure; later pairing and repeated preservation checks succeeded. Root cause not established."
+  },
+  "revocation": {
+    "status": 204,
+    "pairing": {
+      "status": 200,
+      "body": {
+        "state": "revoked",
+        "paired": false,
+        "accountId": null,
+        "credentialExpiresAt": null,
+        "error": {
+          "code": "device_revoked",
+          "message": "This computer is no longer authorized. Pair it again."
+        }
+      }
+    },
+    "workspaceHidden": true,
+    "signInAgainVisible": true
+  },
+  "negativeCodes": [
+    {
+      "case": "wrong",
+      "status": 400,
+      "code": "pairing_code_invalid",
+      "message": "This pairing code is not valid. Start pairing again.",
+      "workspaceHidden": true,
+      "screenshotInputCleared": true
+    },
+    {
+      "case": "already consumed initial deep-link code",
+      "status": 400,
+      "code": "pairing_code_invalid",
+      "message": "This pairing code is not valid. Start pairing again.",
+      "workspaceHidden": true,
+      "screenshotInputCleared": true
+    },
+    {
+      "case": "expired genuine Postgres pairing-code row",
+      "status": 400,
+      "code": "pairing_code_invalid",
+      "message": "This pairing code is not valid. Start pairing again.",
+      "workspaceHidden": true,
+      "screenshotInputCleared": true
+    }
+  ],
+  "typedPairing": {
+    "status": 200,
+    "pairing": {
+      "state": "paired",
+      "paired": true,
+      "accountId": "a0c4b388-97f7-4b64-b290-82718fb74747",
+      "credentialExpiresAt": 1797440566223,
+      "error": null
+    },
+    "directWorkspace": true
+  },
+  "repairSettingsPreflight": "Not retried: the prior read returned secret_store_failed. This navigation does not save model settings; one final read still verifies them.",
+  "rePairing": {
+    "status": 200,
+    "activeDevices": 1,
+    "sameDeviceName": true,
+    "no409": true,
+    "note": "Confirmed sign out is used only to navigate to code intake; no logout acceptance claim."
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "taskId": "task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+  "response": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "status": 429,
+    "observedAt": "2026-11-16T16:08:51.391Z",
+    "source": "Forwarder observed the real upstream status; 429-provider-response.txt retains that exact status line.",
+    "rawProviderHeadersAndBodyRetained": false
+  },
+  "taskEventCount": 16,
+  "taskStartedAt": "2026-11-16T16:08:44.220Z",
+  "taskDoneAt": "2026-11-16T16:08:51.495Z",
+  "errorEvents": [
+    {
+      "seq": 10,
+      "at": "2026-11-16T16:08:51.426Z",
+      "class": "retryable",
+      "code": "harness_provider.free-limit",
+      "message": "Free usage limit reached. Connect a provider or subscribe to H1BOT Go to keep going, or switch models.",
+      "stepId": "msg_1e51e4a44001eYLLKnujAHjmMd"
+    },
+    {
+      "seq": 11,
+      "at": "2026-11-16T16:08:51.439Z",
+      "class": "retryable",
+      "code": "harness_provider.free-limit",
+      "message": "Free usage limit reached. Connect a provider or subscribe to H1BOT Go to keep going, or switch models.",
+      "status": 429
+    }
+  ],
+  "runtimeAttempts": 1,
+  "toolCalls": 0,
+  "toolResults": 0,
+  "markerExists": false,
+  "terminalState": "done",
+  "matchingScreenshot": "failure-pending-kill.png",
+  "screenshot18IsDifferentLaterContinueTask": true,
+  "acceptance": "FAIL: budgeted backoff followed by clearly failed/paused is required; never Done with no tool execution."
+}

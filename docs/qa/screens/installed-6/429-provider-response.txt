@@ -1,0 +1,2 @@
+[proxy] 2026-11-16T16:08:51.391Z POST /v1/chat/completions -> 429
+No authorization header or key is included.
