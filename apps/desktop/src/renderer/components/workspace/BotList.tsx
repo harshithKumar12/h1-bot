@@ -44,7 +44,7 @@ function statusOf(bot: BotRecord, pending: number): DotTone | null {
 }
 
 function previewOf(bot: BotRecord, pending: number): string {
-  return pending > 0 || bot.status === 'needs_you' ? 'Needs approval' : bot.lastActivity
+  return pending > 0 ? 'Needs approval' : bot.lastActivity
 }
 
 /**
@@ -157,7 +157,7 @@ export function BotList(props: Props) {
                         <span
                           className={`dot dot--${dot}`}
                           role="img"
-                          aria-label={dot === 'needs' ? 'Waiting for approval' : dot === 'running' ? 'Running' : 'Unread'}
+                          aria-label={dot === 'needs' ? (pending > 0 ? 'Waiting for approval' : 'Needs attention') : dot === 'running' ? 'Running' : 'Unread'}
                         />
                       )}
                     </span>

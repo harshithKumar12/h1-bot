@@ -2626,6 +2626,7 @@ export class DurableRuntime implements RuntimePort {
     }
 
     let attempt = step.attempts
+    let invalidResponses = 0
     for (;;) {
       if (signal.aborted) {
         this.finishStep(step.id, 'cancelled')
@@ -2711,7 +2712,13 @@ export class DurableRuntime implements RuntimePort {
           return 'done'
         }
 
-        const h1 = asH1BotError(error)
+        let h1 = asH1BotError(error)
+        if (h1.kind === 'retryable' && attempt >= current.maxStepAttempts &&
+          h1.code.startsWith('model_endpoint_') && h1.code !== 'model_endpoint_invalid_response') {
+          h1 = new RetryableError(`${h1.message} (retry budget exhausted after ${attempt} attempts)`, {
+            code: h1.code, details: h1.details,
+          })
+        }
         const info = toTaskError(h1)
         this.publish(task.id, 'error', {
           stepId: step.id,
@@ -2736,8 +2743,10 @@ export class DurableRuntime implements RuntimePort {
 
         this.finishStep(step.id, 'failed', info)
 
-        if (h1.kind === 'retryable' && attempt < current.maxStepAttempts) {
-          const delay = this.backoff(attempt)
+        if (h1.code === 'model_endpoint_invalid_response') invalidResponses += 1
+        if (h1.kind === 'retryable' && attempt < current.maxStepAttempts && invalidResponses < 2) {
+          const details = h1.details as { retryAfterMs?: unknown } | undefined
+          const delay = this.backoff(attempt, details?.retryAfterMs)
           this.publish(task.id, 'retry.scheduled', {
             stepId: step.id,
             attempt,
@@ -2754,6 +2763,9 @@ export class DurableRuntime implements RuntimePort {
           continue
         }
 
+        if (h1.kind === 'retryable') {
+          this.publish(task.id, 'diagnostic', { reason: 'retry.exhausted', stepId: step.id, attempt, code: h1.code })
+        }
         throw h1
       } finally {
         signal.removeEventListener('abort', onOuterAbort)
@@ -3134,8 +3146,10 @@ export class DurableRuntime implements RuntimePort {
     })
   }
 
-  private backoff(attempt: number): number {
-    return Math.min(this.retryBaseDelayMs * 2 ** Math.max(0, attempt - 1), 5_000)
+  private backoff(attempt: number, retryAfterMs?: unknown): number {
+    const base = Math.min(this.retryBaseDelayMs * 2 ** Math.max(0, attempt - 1), 5_000)
+    const hint = typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs >= 0 ? retryAfterMs : 0
+    return Math.max(Math.round(base * (0.5 + Math.random() / 2)), hint)
   }
 
   private resultOf(task: RuntimeTask, status?: RunStatus): RunResult {

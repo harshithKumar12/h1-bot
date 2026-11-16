@@ -1,4 +1,5 @@
 import { SECRET_KEYS, type ModelRef } from '@h1bot/contracts'
+import type { VendorEvent } from '../src/types.js'
 import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   ProviderRegistry,
@@ -34,4 +35,13 @@ export const TEST_SECRET_KEY = SECRET_KEYS.modelApiKey(OPENAI_COMPATIBLE_PROVIDE
 /** A registry holding just the test provider. */
 export function testProviders(): ProviderRegistry {
   return new ProviderRegistry([TEST_PROVIDER])
+}
+
+/** A final assistant response, not just prompt admission or a success signal. */
+export function completionEvents(messageId = 'msg_final', text = 'Done'): VendorEvent[] {
+  return [
+    { type: 'session.text.ended', data: { assistantMessageID: messageId, text } },
+    { type: 'session.step.ended', data: { assistantMessageID: messageId, finish: 'stop' } },
+    { type: 'session.execution.succeeded', data: {} },
+  ]
 }

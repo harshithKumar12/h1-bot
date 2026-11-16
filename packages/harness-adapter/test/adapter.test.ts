@@ -24,7 +24,7 @@ import type {
   ToolExecutor,
   VendorEvent,
 } from '../src/types.js'
-import { TEST_MODEL_ID, TEST_PROVIDER_ID, TEST_SECRET_KEY, testProviders } from './fixtures.js'
+import { completionEvents, TEST_MODEL_ID, TEST_PROVIDER_ID, TEST_SECRET_KEY, testProviders } from './fixtures.js'
 
 const API_KEY = 'sk-adapter-test-key-123456'
 
@@ -148,7 +148,9 @@ const toolSucceeded = (id: string): VendorEvent => ({
   created: 1_004,
   data: { id, content: [{ type: 'text', text: `result ${id}` }] },
 })
-const executionSucceeded = (): VendorEvent => ({ type: 'session.execution.succeeded', created: 1_005, data: {} })
+function complete(host: FakeHost): void {
+  for (const event of completionEvents('msg_1')) host.emit(event)
+}
 
 const toolTriple = (id: string, name = 'read'): VendorEvent[] => [
   toolStarted(id, name),
@@ -307,16 +309,16 @@ describe('streaming into the event envelope (H4)', () => {
     const done = adapter.stream(runId, (event) => seen.push(event))
 
     host.emit(textDelta('second'))
-    host.emit(executionSucceeded())
+    complete(host)
     await done
 
-    expect(seen.map((event) => event.type)).toEqual(['step.start', 'agent.message', 'agent.message', 'diagnostic'])
-    expect(seen.map((event) => event.seq)).toEqual([1, 2, 3, 4])
-    expect(seen.map((event) => event.id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_4'])
+    expect(seen.map((event) => event.type)).toEqual(['step.start', 'agent.message', 'agent.message', 'agent.message', 'step.end', 'diagnostic', 'model_call'])
+    expect(seen.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(seen.map((event) => event.id)).toEqual(['evt_1', 'evt_2', 'evt_3', 'evt_4', 'evt_5', 'evt_6', 'evt_7'])
     expect(seen.every((event) => event.taskId === 'task_1' && event.botId === 'bot_1')).toBe(true)
     expect(payloadAt(seen, 1).delta).toBe('first')
     expect(payloadAt(seen, 2).delta).toBe('second')
-    expect(payloadAt(seen, 3).kind).toBe('execution.succeeded')
+    expect(payloadAt(seen, 5).kind).toBe('execution.succeeded')
 
     expect(adapter.isRunning(runId)).toBe(false)
     expect(adapter.status(runId)).toBe('finished')
@@ -346,12 +348,12 @@ describe('streaming into the event envelope (H4)', () => {
     const { runId } = await adapter.start(baseStart)
     const host = core.hosts[0] as FakeHost
 
-    host.emit(executionSucceeded())
+    complete(host)
     host.emit(textDelta('too late'))
 
     const seen: EventEnvelope[] = []
     await adapter.stream(runId, (event) => seen.push(event))
-    expect(seen.map((event) => event.type)).toEqual(['diagnostic'])
+    expect(seen.map((event) => event.type)).toEqual(['agent.message', 'step.end', 'diagnostic', 'model_call'])
   })
 
   test('a long tool loop streams every call in order', async () => {
@@ -363,7 +365,7 @@ describe('streaming into the event envelope (H4)', () => {
     for (let index = 0; index < rounds; index += 1) {
       for (const event of toolTriple(`call_${index}`)) host.emit(event)
     }
-    host.emit(executionSucceeded())
+    complete(host)
 
     const seen: EventEnvelope[] = []
     await adapter.stream(runId, (event) => seen.push(event))
@@ -385,21 +387,38 @@ describe('streaming into the event envelope (H4)', () => {
     const secondHost = core.hosts[1] as FakeHost
 
     firstHost.emit(textDelta('only first'))
-    firstHost.emit(executionSucceeded())
+    complete(firstHost)
     secondHost.emit(textDelta('only second'))
 
     const firstEvents: EventEnvelope[] = []
     await adapter.stream(first.runId, (event) => firstEvents.push(event))
-    expect(firstEvents.map((event) => event.type)).toEqual(['agent.message', 'diagnostic'])
+    expect(firstEvents.map((event) => event.type)).toEqual(['agent.message', 'agent.message', 'step.end', 'diagnostic', 'model_call'])
     expect(firstEvents.every((event) => event.taskId === 'task_1')).toBe(true)
 
     const secondEvents: EventEnvelope[] = []
     const secondDone = adapter.stream(second.runId, (event) => secondEvents.push(event))
     expect(secondEvents.map((event) => event.type)).toEqual(['agent.message'])
-    secondHost.emit(executionSucceeded())
+    complete(secondHost)
     await secondDone
-    expect(secondEvents).toHaveLength(2)
+    expect(secondEvents).toHaveLength(5)
     expect(secondEvents.every((event) => event.taskId === 'task_2' && event.botId === 'bot_2')).toBe(true)
+  })
+
+  test('a failed stream rejects with its classified retry hint and releases the host', async () => {
+    const { adapter, core } = await harness()
+    const { runId } = await adapter.start(baseStart)
+    const host = core.hosts[0] as FakeHost
+    host.emit({ type: 'session.step.failed', data: { error: { type: 'provider.internal', status: 429, retryAfterMs: 1500 } } })
+    complete(host) // A late success cannot overwrite the failure.
+    const seen: EventEnvelope[] = []
+    await expect(adapter.stream(runId, (event) => seen.push(event))).rejects.toMatchObject({
+      kind: 'retryable', code: 'model_endpoint_rate_limited', details: { status: 429, retryAfterMs: 1500 },
+    })
+    expect(seen.map((event) => event.type)).toEqual(['error'])
+    expect(adapter.status(runId)).toBe('failed')
+    await tick()
+    expect(host.interruptCalls).toBe(1)
+    expect(host.closeCalls).toBe(1)
   })
 })
 
@@ -416,7 +435,7 @@ describe('stop (H1)', () => {
     expect(adapter.status(runId)).toBe('stopped')
 
     const seen: EventEnvelope[] = []
-    await adapter.stream(runId, (event) => seen.push(event))
+    await expect(adapter.stream(runId, (event) => seen.push(event))).rejects.toThrow('interrupted before completion')
     expect(seen.map((event) => event.type)).toEqual(['diagnostic'])
     expect(seen[0]?.payload).toEqual({ kind: 'run.stopped' })
 

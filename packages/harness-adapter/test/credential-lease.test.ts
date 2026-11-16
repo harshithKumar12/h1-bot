@@ -59,6 +59,7 @@ function controllableCore(events: readonly VendorEvent[]) {
 
 const finishEvents: readonly VendorEvent[] = [
   { type: 'session.text.ended', created: 1, data: { assistantMessageID: 'm1', text: 'done' } },
+  { type: 'session.step.ended', created: 2, data: { assistantMessageID: 'm1', finish: 'stop' } },
   { type: 'session.execution.succeeded', created: 2, data: {} },
 ]
 

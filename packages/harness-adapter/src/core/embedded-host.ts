@@ -1,5 +1,6 @@
 import { FatalError } from '@h1bot/contracts'
 import { createPermissionPlugin } from '../permission-plugin.js'
+import { createModelRetryPlugin } from '../model-retry-plugin.js'
 import { safeMessage } from '../redact.js'
 import type { CoreHost, CoreHostFactoryInput, CoreSessionInput, VendorEvent } from '../types.js'
 
@@ -68,7 +69,7 @@ async function startEmbeddedHost(input: CoreHostFactoryInput): Promise<CoreHost>
       // The H1BOT gate is the authority. Core-level prompts would block with no
       // human attached to the embedded host, so core rules allow and the
       // `execute.before` plugin hook does the real enforcement.
-      plugins: [createPermissionPlugin(input.gate)],
+      plugins: [createPermissionPlugin(input.gate), createModelRetryPlugin()],
     })
   } catch (error) {
     await client?.close().catch(() => undefined)

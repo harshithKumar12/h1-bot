@@ -176,11 +176,12 @@ describe('run event mapper (H4)', () => {
     expect(failed.draft?.type).toBe('error')
     expect(payloadOf(failed.draft)).toEqual({
       class: 'retryable',
-      code: 'harness_timeout',
-      message: 'model timed out',
+      code: 'model_endpoint_timeout',
+      message: 'Model endpoint timed out',
+      status: 504,
       stepId: 'msg_1',
     })
-    expect(failed.terminal).toBeUndefined()
+    expect(failed.terminal).toBe('failed')
   })
 
   test('execution failures are terminal and carry the retry hint', () => {
@@ -194,8 +195,8 @@ describe('run event mapper (H4)', () => {
     expect(failed.draft?.type).toBe('error')
     expect(payloadOf(failed.draft)).toEqual({
       class: 'retryable',
-      code: 'harness_rate',
-      message: 'slow down',
+      code: 'model_endpoint_rate_limited',
+      message: 'Model endpoint rate limited the request',
       status: 429,
       retryAfterMs: 1500,
     })
@@ -203,6 +204,8 @@ describe('run event mapper (H4)', () => {
 
   test('maps successful and interrupted execution outcomes', () => {
     const map = mapper()
+    map.map(event('session.text.ended', { assistantMessageID: 'msg_1', text: 'Done' }))
+    map.map(event('session.step.ended', { assistantMessageID: 'msg_1', finish: 'stop' }))
     const succeeded = map.map(event('session.execution.succeeded', {}))
     expect(succeeded.terminal).toBe('succeeded')
     expect(succeeded.draft?.type).toBe('diagnostic')
@@ -218,7 +221,10 @@ describe('run event mapper (H4)', () => {
     const map = mapper()
     const retry = map.map(event('session.retry.scheduled', { attempt: 2, delay: 1000, error: { type: 'network' } }))
     expect(retry.draft?.type).toBe('retry.scheduled')
-    expect(payloadOf(retry.draft)).toEqual({ attempt: 2, delay: 1000, error: { type: 'network' } })
+    expect(payloadOf(retry.draft)).toEqual({
+      attempt: 2, delay: 1000,
+      error: { class: 'retryable', code: 'model_endpoint_transport', message: 'Model endpoint could not be reached' },
+    })
   })
 
   test('ignores unknown vendor events instead of guessing', () => {
@@ -284,7 +290,7 @@ describe('vendor error classification (R9)', () => {
 
     const retryable = toContractError({ type: 'timeout', message: 'later' })
     expect(retryable.kind).toBe('retryable')
-    expect(retryable.code).toBe('harness_timeout')
+    expect(retryable.code).toBe('model_endpoint_timeout')
 
     const fatal = toContractError({ type: 'auth', message: `bad key ${API_KEY}` }, [API_KEY])
     expect(fatal.kind).toBe('fatal')

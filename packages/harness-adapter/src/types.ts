@@ -2,6 +2,7 @@ import type {
   EventEnvelope,
   CredentialBroker,
   HarnessStartOptions,
+  H1BotError,
   ModelRef,
   PermissionContext,
   PermissionPort,
@@ -127,6 +128,7 @@ export interface ActiveRun {
   seq: number
   status: 'starting' | 'running' | 'stopped' | 'finished' | 'failed'
   finished: boolean
+  failure?: H1BotError
   host?: CoreHost
   sessionId?: string
   wakeups: Set<() => void>

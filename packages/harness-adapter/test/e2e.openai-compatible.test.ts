@@ -204,8 +204,7 @@ describe('an OpenAI-compatible endpoint over the real vendored core (H3/H4/H5)',
         if (!lastCompleted) throw new Error('the model never completed a text message')
         expect((lastCompleted.payload as { text?: string }).text).toContain('Done')
 
-        expect(events.at(-1)?.type).toBe('diagnostic')
-        expect(events.at(-1)?.payload).toEqual({ kind: 'execution.succeeded' })
+        expect(events.filter((event) => event.type === 'diagnostic').at(-1)?.payload).toEqual({ kind: 'execution.succeeded' })
         expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index + 1))
         expect(adapter.isRunning(runId)).toBe(false)
         expect(adapter.status(runId)).toBe('finished')
@@ -241,7 +240,7 @@ describe('an OpenAI-compatible endpoint over the real vendored core (H3/H4/H5)',
         const report = JSON.stringify(server.requests[1]?.messages ?? []).toLowerCase()
         expect(report).toContain('denied')
 
-        expect(events.at(-1)?.payload).toEqual({ kind: 'execution.succeeded' })
+        expect(events.filter((event) => event.type === 'diagnostic').at(-1)?.payload).toEqual({ kind: 'execution.succeeded' })
       } finally {
         server.stop()
       }
