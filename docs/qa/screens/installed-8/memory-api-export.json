@@ -1,0 +1,114 @@
+{
+  "source": "API baseline only; not substituted for a UI download",
+  "status": 200,
+  "body": {
+    "version": 1,
+    "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+    "exportedAt": 1794908677610,
+    "usage": {
+      "entries": 4,
+      "bytes": 1406,
+      "budgetBytes": 262144
+    },
+    "entries": [
+      {
+        "id": "mem_c822b09e-6ef5-4b44-b989-9b56e3d43035",
+        "scope": "bot",
+        "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "key": "workflow:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+        "kind": "workflow",
+        "value": {
+          "version": 1,
+          "name": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+          "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+          "todos": [
+            {
+              "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+            }
+          ],
+          "sourceTaskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "createdAt": 1794907661584
+        },
+        "tags": [
+          "workflow",
+          "learned"
+        ],
+        "status": "proposed",
+        "bytes": 413,
+        "createdAt": 1794907661584,
+        "updatedAt": 1794907661585
+      },
+      {
+        "id": "mem_11c87f2e-df7f-419d-b543-fef7068aafc6",
+        "scope": "bot",
+        "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "key": "task:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+        "kind": "summary",
+        "value": {
+          "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+          "todos": [
+            "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+          ],
+          "completedAt": 1794907661581
+        },
+        "tags": [
+          "summary",
+          "task"
+        ],
+        "bytes": 300,
+        "createdAt": 1794907661581,
+        "updatedAt": 1794907661581
+      },
+      {
+        "id": "mem_0bd90158-360d-44a2-a4df-3c7ec9872f5e",
+        "scope": "bot",
+        "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "key": "workflow:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+        "kind": "workflow",
+        "value": {
+          "version": 1,
+          "name": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+          "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+          "todos": [
+            {
+              "title": "Run 8 ok-tool: write the unique marker exactly once, then finish."
+            }
+          ],
+          "sourceTaskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "createdAt": 1794907611350
+        },
+        "tags": [
+          "workflow",
+          "learned"
+        ],
+        "status": "proposed",
+        "bytes": 401,
+        "createdAt": 1794907611351,
+        "updatedAt": 1794907611351
+      },
+      {
+        "id": "mem_d2ab23cb-b9d5-434e-9f95-b0e8162b451e",
+        "scope": "bot",
+        "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "key": "task:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+        "kind": "summary",
+        "value": {
+          "taskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+          "todos": [
+            "Run 8 ok-tool: write the unique marker exactly once, then finish."
+          ],
+          "completedAt": 1794907611340
+        },
+        "tags": [
+          "summary",
+          "task"
+        ],
+        "bytes": 292,
+        "createdAt": 1794907611341,
+        "updatedAt": 1794907611341
+      }
+    ]
+  }
+}

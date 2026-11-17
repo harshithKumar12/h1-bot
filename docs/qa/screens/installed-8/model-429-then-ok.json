@@ -1,0 +1,986 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "installer": "localhost-URL ON",
+  "scenario": "429-then-ok",
+  "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+  "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+  "startedAt": "2026-11-17T09:27:34.245Z",
+  "finishedAt": "2026-11-17T09:27:42.887Z",
+  "result": "PASS",
+  "expected": {
+    "state": "done",
+    "requests": 3,
+    "retries": 1,
+    "tools": 1,
+    "retryAfter": "1"
+  },
+  "observed": {
+    "state": "done",
+    "stored": {
+      "state": "done",
+      "attempts": 1,
+      "max_attempts": 3,
+      "max_step_attempts": 3,
+      "step_timeout_ms": null,
+      "task_timeout_ms": null,
+      "last_error": null
+    },
+    "requests": [
+      {
+        "at": 1794907657581,
+        "scenario": "429-then-ok",
+        "key": "run8-429-then-ok-1794907654217",
+        "seq": 1,
+        "status": 429,
+        "ms": 1,
+        "tool": null
+      },
+      {
+        "at": 1794907661211,
+        "scenario": "429-then-ok",
+        "key": "run8-429-then-ok-1794907654217",
+        "seq": 2,
+        "status": 200,
+        "ms": 1,
+        "tool": "write"
+      },
+      {
+        "at": 1794907661396,
+        "scenario": "429-then-ok",
+        "key": "run8-429-then-ok-1794907654217",
+        "seq": 3,
+        "status": 200,
+        "ms": 0,
+        "tool": null
+      }
+    ],
+    "requestCount": 3,
+    "transitions": [
+      {
+        "seq": 3,
+        "ts": 1794907655040,
+        "from": "queued",
+        "to": "running"
+      },
+      {
+        "seq": 27,
+        "ts": 1794907661575,
+        "from": "running",
+        "to": "done"
+      }
+    ],
+    "retries": [
+      {
+        "seq": 12,
+        "ts": 1794907657636,
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "attempt": 1,
+        "nextAttempt": 2,
+        "code": "model_endpoint_rate_limited",
+        "delayMs": 1000
+      }
+    ],
+    "errors": [
+      {
+        "class": "retryable",
+        "code": "model_endpoint_rate_limited",
+        "message": "Model endpoint rate limited the request",
+        "status": 429,
+        "retryAfterMs": 1000,
+        "stepId": "msg_1e8d5555d0014gDAeOCQTe8MmZ"
+      },
+      {
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "attempt": 1,
+        "kind": "retryable",
+        "code": "model_endpoint_rate_limited",
+        "message": "Model endpoint rate limited the request"
+      }
+    ],
+    "toolCallCount": 1,
+    "toolResultCount": 1,
+    "markerExists": true,
+    "markerContents": "run8-429-then-ok-1794907654217"
+  },
+  "assertions": [
+    {
+      "description": "terminal state matches expected outcome",
+      "passed": true
+    },
+    {
+      "description": "request count matches configured retry policy",
+      "passed": true
+    },
+    {
+      "description": "retry count matches configured retry policy",
+      "passed": true
+    },
+    {
+      "description": "tool.call count matches expected executions",
+      "passed": true
+    },
+    {
+      "description": "tool.result count matches expected executions",
+      "passed": true
+    },
+    {
+      "description": "task state is independently confirmed in SQLite",
+      "passed": true
+    },
+    {
+      "description": "events and task state expose no secret or provider-private endpoint",
+      "passed": true
+    },
+    {
+      "description": "real workspace marker has the expected content",
+      "passed": true
+    },
+    {
+      "description": "Done is reached exactly once after successful tool result",
+      "passed": true
+    },
+    {
+      "description": "Retry-After is honored by event and request timestamps",
+      "passed": true
+    }
+  ],
+  "memory": {
+    "before": {
+      "enabled": true,
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "botEnabled": true,
+      "usage": {
+        "entries": 2,
+        "bytes": 693,
+        "budgetBytes": 262144
+      },
+      "entries": [
+        {
+          "id": "mem_0bd90158-360d-44a2-a4df-3c7ec9872f5e",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "workflow:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "kind": "workflow",
+          "value": {
+            "version": 1,
+            "name": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "todos": [
+              {
+                "title": "Run 8 ok-tool: write the unique marker exactly once, then finish."
+              }
+            ],
+            "sourceTaskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+            "createdAt": 1794907611350
+          },
+          "tags": [
+            "workflow",
+            "learned"
+          ],
+          "status": "proposed",
+          "bytes": 401,
+          "createdAt": 1794907611351,
+          "updatedAt": 1794907611351
+        },
+        {
+          "id": "mem_d2ab23cb-b9d5-434e-9f95-b0e8162b451e",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "task:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "kind": "summary",
+          "value": {
+            "taskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+            "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "todos": [
+              "Run 8 ok-tool: write the unique marker exactly once, then finish."
+            ],
+            "completedAt": 1794907611340
+          },
+          "tags": [
+            "summary",
+            "task"
+          ],
+          "bytes": 292,
+          "createdAt": 1794907611341,
+          "updatedAt": 1794907611341
+        }
+      ],
+      "workflows": [
+        {
+          "id": "mem_0bd90158-360d-44a2-a4df-3c7ec9872f5e",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "workflow:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "kind": "workflow",
+          "value": {
+            "version": 1,
+            "name": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "todos": [
+              {
+                "title": "Run 8 ok-tool: write the unique marker exactly once, then finish."
+              }
+            ],
+            "sourceTaskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+            "createdAt": 1794907611350
+          },
+          "tags": [
+            "workflow",
+            "learned"
+          ],
+          "status": "proposed",
+          "bytes": 401,
+          "createdAt": 1794907611351,
+          "updatedAt": 1794907611351
+        }
+      ]
+    },
+    "after": {
+      "enabled": true,
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "botEnabled": true,
+      "usage": {
+        "entries": 4,
+        "bytes": 1406,
+        "budgetBytes": 262144
+      },
+      "entries": [
+        {
+          "id": "mem_c822b09e-6ef5-4b44-b989-9b56e3d43035",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "workflow:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "kind": "workflow",
+          "value": {
+            "version": 1,
+            "name": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "todos": [
+              {
+                "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+              }
+            ],
+            "sourceTaskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+            "createdAt": 1794907661584
+          },
+          "tags": [
+            "workflow",
+            "learned"
+          ],
+          "status": "proposed",
+          "bytes": 413,
+          "createdAt": 1794907661584,
+          "updatedAt": 1794907661585
+        },
+        {
+          "id": "mem_11c87f2e-df7f-419d-b543-fef7068aafc6",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "task:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "kind": "summary",
+          "value": {
+            "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+            "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "todos": [
+              "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+            ],
+            "completedAt": 1794907661581
+          },
+          "tags": [
+            "summary",
+            "task"
+          ],
+          "bytes": 300,
+          "createdAt": 1794907661581,
+          "updatedAt": 1794907661581
+        },
+        {
+          "id": "mem_0bd90158-360d-44a2-a4df-3c7ec9872f5e",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "workflow:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "kind": "workflow",
+          "value": {
+            "version": 1,
+            "name": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "todos": [
+              {
+                "title": "Run 8 ok-tool: write the unique marker exactly once, then finish."
+              }
+            ],
+            "sourceTaskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+            "createdAt": 1794907611350
+          },
+          "tags": [
+            "workflow",
+            "learned"
+          ],
+          "status": "proposed",
+          "bytes": 401,
+          "createdAt": 1794907611351,
+          "updatedAt": 1794907611351
+        },
+        {
+          "id": "mem_d2ab23cb-b9d5-434e-9f95-b0e8162b451e",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "task:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "kind": "summary",
+          "value": {
+            "taskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+            "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "todos": [
+              "Run 8 ok-tool: write the unique marker exactly once, then finish."
+            ],
+            "completedAt": 1794907611340
+          },
+          "tags": [
+            "summary",
+            "task"
+          ],
+          "bytes": 292,
+          "createdAt": 1794907611341,
+          "updatedAt": 1794907611341
+        }
+      ],
+      "workflows": [
+        {
+          "id": "mem_c822b09e-6ef5-4b44-b989-9b56e3d43035",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "workflow:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "kind": "workflow",
+          "value": {
+            "version": 1,
+            "name": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "todos": [
+              {
+                "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+              }
+            ],
+            "sourceTaskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+            "createdAt": 1794907661584
+          },
+          "tags": [
+            "workflow",
+            "learned"
+          ],
+          "status": "proposed",
+          "bytes": 413,
+          "createdAt": 1794907661584,
+          "updatedAt": 1794907661585
+        },
+        {
+          "id": "mem_0bd90158-360d-44a2-a4df-3c7ec9872f5e",
+          "scope": "bot",
+          "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+          "key": "workflow:task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+          "kind": "workflow",
+          "value": {
+            "version": 1,
+            "name": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "goal": "Run 8 ok-tool: write the unique marker exactly once, then finish.",
+            "todos": [
+              {
+                "title": "Run 8 ok-tool: write the unique marker exactly once, then finish."
+              }
+            ],
+            "sourceTaskId": "task_63b6ad22-064f-49f5-b685-4bd8920f57cc",
+            "createdAt": 1794907611350
+          },
+          "tags": [
+            "workflow",
+            "learned"
+          ],
+          "status": "proposed",
+          "bytes": 401,
+          "createdAt": 1794907611351,
+          "updatedAt": 1794907611351
+        }
+      ]
+    },
+    "unchanged": false,
+    "added": [
+      {
+        "id": "mem_c822b09e-6ef5-4b44-b989-9b56e3d43035",
+        "scope": "bot",
+        "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "key": "workflow:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+        "kind": "workflow",
+        "value": {
+          "version": 1,
+          "name": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+          "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+          "todos": [
+            {
+              "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+            }
+          ],
+          "sourceTaskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "createdAt": 1794907661584
+        },
+        "tags": [
+          "workflow",
+          "learned"
+        ],
+        "status": "proposed",
+        "bytes": 413,
+        "createdAt": 1794907661584,
+        "updatedAt": 1794907661585
+      },
+      {
+        "id": "mem_11c87f2e-df7f-419d-b543-fef7068aafc6",
+        "scope": "bot",
+        "scopeId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "key": "task:task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+        "kind": "summary",
+        "value": {
+          "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+          "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+          "todos": [
+            "Run 8 429-then-ok: write the unique marker exactly once, then finish."
+          ],
+          "completedAt": 1794907661581
+        },
+        "tags": [
+          "summary",
+          "task"
+        ],
+        "bytes": 300,
+        "createdAt": 1794907661581,
+        "updatedAt": 1794907661581
+      }
+    ],
+    "beforeHash": "94576710bd86721a78b16ec7a40d8807ae00b9faabe18da1f88dca6f075479f5",
+    "afterHash": "a78cc11efcf725685e5e08c634915b3bdca5f1fb73422462981f905164116e12"
+  },
+  "task": {
+    "id": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+    "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+    "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+    "state": "done",
+    "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+    "permissionLevel": "workspace_write",
+    "model": {
+      "provider": "openai-compatible",
+      "model": "run8-fake"
+    },
+    "attempts": 1,
+    "maxAttempts": 3,
+    "createdAt": 1794907654994,
+    "updatedAt": 1794907661575,
+    "todos": [
+      {
+        "id": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "status": "done"
+      }
+    ],
+    "totalTodos": 1,
+    "doneTodos": 1,
+    "lastCheckpointId": "cp_99e17184-3890-4ae6-b45b-a4754ac8a063",
+    "progress": {
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "state": "done",
+      "totalTodos": 1,
+      "doneTodos": 1,
+      "steps": 1,
+      "attempts": 1,
+      "lastCheckpointId": "cp_99e17184-3890-4ae6-b45b-a4754ac8a063"
+    },
+    "steps": [
+      {
+        "id": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+        "seq": 1,
+        "label": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "state": "done",
+        "attempts": 2,
+        "startedAt": 1794907655056,
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "endedAt": 1794907661548,
+        "idempotencyKey": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49:todo_6b8a5a05-d1f0-41be-85e3-29f845807971"
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "cp_13f57231-e8b1-495c-963e-402a833e373a",
+        "label": "before Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "createdAt": 1794907655073
+      },
+      {
+        "id": "cp_99e17184-3890-4ae6-b45b-a4754ac8a063",
+        "label": "after Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "createdAt": 1794907661566
+      }
+    ],
+    "approvals": []
+  },
+  "events": [
+    {
+      "id": "b8082221-6056-4b64-bbba-d13d623b612e",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 1,
+      "type": "task.created",
+      "ts": 1794907654995,
+      "payload": {
+        "goal": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f"
+      }
+    },
+    {
+      "id": "b596393b-f09b-4f82-bb8f-2fba16d1b3d6",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 2,
+      "type": "diagnostic",
+      "ts": 1794907655037,
+      "payload": {
+        "reason": "lease.acquired",
+        "owner": "LAPTOP-BPHDFPIV:16684:run_1913661a-7ad8-4927-acb5-a6b721c70b38"
+      }
+    },
+    {
+      "id": "c439eca9-57ef-463d-92ac-26e4d99f57a1",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 3,
+      "type": "task.state",
+      "ts": 1794907655040,
+      "payload": {
+        "from": "queued",
+        "to": "running"
+      }
+    },
+    {
+      "id": "c4b01a47-69ad-4363-bd2c-18148db6f11b",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 4,
+      "type": "preflight.planned",
+      "ts": 1794907655050,
+      "payload": {
+        "todos": 1,
+        "asks": 0
+      }
+    },
+    {
+      "id": "ef23b0d0-d89d-4354-8e3b-b5341cb1fc61",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 5,
+      "type": "step.start",
+      "ts": 1794907655058,
+      "payload": {
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "label": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "attempt": 0,
+        "resumed": false
+      }
+    },
+    {
+      "id": "4017f108-1384-41d9-91a7-3956355a83fc",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 6,
+      "type": "todo.updated",
+      "ts": 1794907655064,
+      "payload": {
+        "todos": [
+          {
+            "id": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+            "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "status": "in_progress"
+          }
+        ]
+      }
+    },
+    {
+      "id": "3bb5bf44-f582-4988-b95c-847714353450",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 7,
+      "type": "checkpoint.saved",
+      "ts": 1794907655074,
+      "payload": {
+        "checkpointId": "cp_13f57231-e8b1-495c-963e-402a833e373a",
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "label": "before Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "state": {
+          "phase": "before",
+          "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+          "todos": [
+            {
+              "id": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+              "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+              "status": "in_progress"
+            }
+          ]
+        },
+        "snapshot": {
+          "files": 1,
+          "bytes": 26
+        }
+      }
+    },
+    {
+      "id": "3f92f8e9-c87b-4f3e-9eb6-b642c68b5b69",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 8,
+      "type": "diagnostic",
+      "ts": 1794907655084,
+      "payload": {
+        "reason": "step.attempt",
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "attempt": 1
+      }
+    },
+    {
+      "id": "2b4e1894-1cd4-4855-9e21-a98d0795dfdd",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 9,
+      "type": "step.start",
+      "ts": 1794907657600,
+      "payload": {
+        "stepId": "msg_1e8d5555d0014gDAeOCQTe8MmZ",
+        "agent": "build",
+        "model": {
+          "id": "run8-fake",
+          "providerID": "openai-compatible",
+          "variant": "default"
+        },
+        "startedAt": 1794907657576
+      }
+    },
+    {
+      "id": "ee898f10-9050-4021-9f61-90bbea49c919",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 10,
+      "type": "error",
+      "ts": 1794907657606,
+      "payload": {
+        "class": "retryable",
+        "code": "model_endpoint_rate_limited",
+        "message": "Model endpoint rate limited the request",
+        "status": 429,
+        "retryAfterMs": 1000,
+        "stepId": "msg_1e8d5555d0014gDAeOCQTe8MmZ"
+      }
+    },
+    {
+      "id": "a149c74a-2549-46b6-bd7b-fa8e24edecaf",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 11,
+      "type": "error",
+      "ts": 1794907657632,
+      "payload": {
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "attempt": 1,
+        "kind": "retryable",
+        "code": "model_endpoint_rate_limited",
+        "message": "Model endpoint rate limited the request"
+      }
+    },
+    {
+      "id": "6b085528-7c23-4d78-8d87-d2e1c47cdd30",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 12,
+      "type": "retry.scheduled",
+      "ts": 1794907657636,
+      "payload": {
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "attempt": 1,
+        "nextAttempt": 2,
+        "code": "model_endpoint_rate_limited",
+        "delayMs": 1000
+      }
+    },
+    {
+      "id": "c30763a3-393e-4eb1-a8bc-8608b2169dd9",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 13,
+      "type": "diagnostic",
+      "ts": 1794907658651,
+      "payload": {
+        "reason": "step.attempt",
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "attempt": 2
+      }
+    },
+    {
+      "id": "a368c9c2-5e64-4d97-b285-0c7eb88019f7",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 14,
+      "type": "step.start",
+      "ts": 1794907661233,
+      "payload": {
+        "stepId": "msg_1e8d56352001HiBzCY5B9BMumI",
+        "agent": "build",
+        "model": {
+          "id": "run8-fake",
+          "providerID": "openai-compatible",
+          "variant": "default"
+        },
+        "startedAt": 1794907661206
+      }
+    },
+    {
+      "id": "4a34aeb0-a830-48b6-888c-3e215ed5b17a",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 15,
+      "type": "tool.call",
+      "ts": 1794907661254,
+      "payload": {
+        "callId": "call_run8_2",
+        "name": "write",
+        "input": {
+          "path": "D:/Temp/opencode/run8/workspace/run8-429-then-ok-1794907654217.txt",
+          "content": "run8-429-then-ok-1794907654217"
+        },
+        "executed": false
+      }
+    },
+    {
+      "id": "e5b82059-8a26-47a3-9db8-b6809524e4f3",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 16,
+      "type": "tool.result",
+      "ts": 1794907661341,
+      "payload": {
+        "callId": "call_run8_2",
+        "name": "write",
+        "ok": true,
+        "content": [
+          {
+            "type": "text",
+            "text": "Created file successfully: run8-429-then-ok-1794907654217.txt"
+          }
+        ],
+        "metadata": {
+          "truncated": false
+        }
+      }
+    },
+    {
+      "id": "f3a92f9a-4f8f-47a7-bae1-a279746acf9d",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 17,
+      "type": "step.end",
+      "ts": 1794907661346,
+      "payload": {
+        "stepId": "msg_1e8d56352001HiBzCY5B9BMumI",
+        "finish": "tool-calls",
+        "rawFinish": "tool_calls",
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        },
+        "cost": 0
+      }
+    },
+    {
+      "id": "560f075f-f714-47b1-afb9-55d5c3e21120",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 18,
+      "type": "step.start",
+      "ts": 1794907661448,
+      "payload": {
+        "stepId": "msg_1e8d5643c001FFRyE5Amr3kzar",
+        "agent": "build",
+        "model": {
+          "id": "run8-fake",
+          "providerID": "openai-compatible",
+          "variant": "default"
+        },
+        "startedAt": 1794907661390
+      }
+    },
+    {
+      "id": "3d7c61a7-2f5c-440b-b307-42c7e8c5e757",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 19,
+      "type": "agent.message",
+      "ts": 1794907661466,
+      "payload": {
+        "kind": "text",
+        "messageId": "msg_1e8d5643c001FFRyE5Amr3kzar",
+        "ordinal": 0,
+        "delta": "Completed 429-then-ok; the marker contains run8-429-then-ok-1794907654217."
+      }
+    },
+    {
+      "id": "45000b39-90a5-43ae-ab53-85de7c84e960",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 20,
+      "type": "agent.message",
+      "ts": 1794907661467,
+      "payload": {
+        "kind": "text.completed",
+        "messageId": "msg_1e8d5643c001FFRyE5Amr3kzar",
+        "ordinal": 0,
+        "text": "Completed 429-then-ok; the marker contains run8-429-then-ok-1794907654217.",
+        "final": true
+      }
+    },
+    {
+      "id": "c05c2322-3df5-47cd-ad61-1f5640ea2474",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 21,
+      "type": "step.end",
+      "ts": 1794907661480,
+      "payload": {
+        "stepId": "msg_1e8d5643c001FFRyE5Amr3kzar",
+        "finish": "stop",
+        "rawFinish": "stop",
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "reasoning": 0,
+          "cache": {
+            "read": 0,
+            "write": 0
+          }
+        },
+        "cost": 0
+      }
+    },
+    {
+      "id": "6f611b50-9e04-4420-8fac-c428f968557b",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 22,
+      "type": "diagnostic",
+      "ts": 1794907661497,
+      "payload": {
+        "kind": "execution.succeeded"
+      }
+    },
+    {
+      "id": "7d9a3e5d-bc05-4b01-bcf1-406f9193790a",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 23,
+      "type": "model_call",
+      "ts": 1794907661529,
+      "payload": {
+        "prompt": "<standing-instructions>\n===== H1BOT DURABLE PROGRESS - MUST SURVIVE COMPACTION =====\nPLAN:\n  - Run 8 429-then-ok: write the unique marker exactly once, then finish.\nOPEN TODOS:\n  - Run 8 429-then-ok: write the unique marker exactly once, then finish.\nDONE TODOS:\n  (none)\nSUMMARY:\nRun 8 429-then-ok: write the unique marker exactly once, then finish.\n\n<memory>\n- [summary] task:task_63b6ad22-064f-49f5-b685-4bd8920f57cc: {\"taskId\":\"task_63b6ad22-064f-49f5-b685-4bd8920f57cc\",\"goal\":\"Run 8 ok-tool: write the unique marker exactly once, then finish.\",\"todos\":[\"Run 8 ok-tool: write the unique marker exactly once, then finish.\"],\"completedAt\":1794907611340}\n</memory>\n</standing-instructions>\n\nRun 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "response": "Completed 429-then-ok; the marker contains run8-429-then-ok-1794907654217.",
+        "tokensIn": 0,
+        "tokensOut": 0,
+        "model": "run8-fake",
+        "durationMs": 1270
+      }
+    },
+    {
+      "id": "00a16495-f4bc-4b90-98f0-200ef6c1d084",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 24,
+      "type": "todo.updated",
+      "ts": 1794907661543,
+      "payload": {
+        "todos": [
+          {
+            "id": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+            "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+            "status": "done"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cdc369c4-f38d-4234-9cb7-cb44d6428c88",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 25,
+      "type": "step.end",
+      "ts": 1794907661551,
+      "payload": {
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+        "attempt": 2,
+        "result": {
+          "runId": "run_mwkhoeeb_3"
+        }
+      }
+    },
+    {
+      "id": "6a341b9d-86e6-4074-80a6-645d2b7650bd",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 26,
+      "type": "checkpoint.saved",
+      "ts": 1794907661567,
+      "payload": {
+        "checkpointId": "cp_99e17184-3890-4ae6-b45b-a4754ac8a063",
+        "stepId": "step_810da743-0769-4c86-ac0e-1a550a59b4b2",
+        "label": "after Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+        "state": {
+          "phase": "after",
+          "todoId": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+          "todos": [
+            {
+              "id": "todo_6b8a5a05-d1f0-41be-85e3-29f845807971",
+              "title": "Run 8 429-then-ok: write the unique marker exactly once, then finish.",
+              "status": "done"
+            }
+          ]
+        },
+        "snapshot": {
+          "files": 2,
+          "bytes": 56
+        }
+      }
+    },
+    {
+      "id": "8b3defc3-5a12-484e-9815-3fb966f9efbe",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 27,
+      "type": "task.state",
+      "ts": 1794907661575,
+      "payload": {
+        "from": "running",
+        "to": "done"
+      }
+    },
+    {
+      "id": "eea0a392-f22f-4340-8ff8-d4211224eada",
+      "taskId": "task_687d7d69-edb1-40a7-9ca7-693b526c9f49",
+      "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+      "seq": 28,
+      "type": "task.done",
+      "ts": 1794907661576,
+      "payload": {
+        "attempts": 1
+      }
+    }
+  ]
+}

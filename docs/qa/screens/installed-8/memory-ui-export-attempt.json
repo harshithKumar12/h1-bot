@@ -1,0 +1,67 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "installer": "localhost-URL ON",
+  "source": "Actual installed Memory tab Export; raw Chromium events and filesystem bytes",
+  "result": "FAIL",
+  "recordedAt": "2026-11-17T09:44:38.017Z",
+  "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+  "apiStatus": 200,
+  "expectedEntries": 4,
+  "begin": {
+    "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+    "suggestedFilename": "h1bot-memory-bot_17d75507-cdda-4237-a329-3a3a9522d23f.json"
+  },
+  "terminal": {
+    "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+    "totalBytes": 3410,
+    "receivedBytes": 0,
+    "state": "canceled"
+  },
+  "progressEvents": [
+    {
+      "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+      "totalBytes": 3410,
+      "receivedBytes": 0,
+      "state": "inProgress",
+      "recordedAt": "2026-11-17T09:44:37.836Z"
+    },
+    {
+      "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+      "totalBytes": 3410,
+      "receivedBytes": 3410,
+      "state": "inProgress",
+      "recordedAt": "2026-11-17T09:44:37.841Z"
+    },
+    {
+      "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+      "totalBytes": 3410,
+      "receivedBytes": 3410,
+      "state": "inProgress",
+      "recordedAt": "2026-11-17T09:44:37.843Z"
+    },
+    {
+      "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+      "totalBytes": 3410,
+      "receivedBytes": 3410,
+      "state": "inProgress",
+      "recordedAt": "2026-11-17T09:44:37.844Z"
+    },
+    {
+      "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+      "totalBytes": 3410,
+      "receivedBytes": 3410,
+      "state": "inProgress",
+      "recordedAt": "2026-11-17T09:44:38.017Z"
+    },
+    {
+      "guid": "7c5744a4-f6c7-4463-ad0c-4136add5989b",
+      "totalBytes": 3410,
+      "receivedBytes": 0,
+      "state": "canceled",
+      "recordedAt": "2026-11-17T09:44:38.017Z"
+    }
+  ],
+  "filesObserved": 0,
+  "contentValidation": "No completed UI file; API response is not substituted",
+  "memoryUnchanged": true
+}

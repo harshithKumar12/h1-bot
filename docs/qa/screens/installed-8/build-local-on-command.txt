@@ -1,0 +1,9 @@
+@echo off
+setlocal
+cd /d D:\Temp\opencode\s10-rc7\apps\desktop
+set H1BOT_CONTROL_PLANE_URL=http://127.0.0.1:8787
+set H1BOT_WEBSITE_URL=http://127.0.0.1:5174
+set H1BOT_CHANNEL=dev
+set VITE_H1BOT_TRANSCRIPTION=1
+call bun run package:win
+exit /b %ERRORLEVEL%

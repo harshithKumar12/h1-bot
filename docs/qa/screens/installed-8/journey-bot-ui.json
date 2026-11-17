@@ -1,0 +1,22 @@
+{
+  "result": "PASS",
+  "before": "- dialog \"New bot\":\n  - banner:\n    - heading \"New bot\" [level=2]\n    - button \"Close\"\n  - text: Name\n  - textbox \"Name\":\n    - /placeholder: Bot name\n  - text: Standing instructions\n  - textbox \"Standing instructions The bot reads these before every task.\":\n    - /placeholder: What this bot should always keep in mind\n  - text: The bot reads these before every task. Workspace folder\n  - textbox \"Workspace folder\":\n    - /placeholder: C:\\\\Users\\\\you\\\\Projects\\\\project\n  - text: Permission level\n  - combobox \"Permission level Risky steps still ask for approval.\":\n    - option \"Read only\"\n    - option \"Workspace write\" [selected]\n    - option \"Restricted shell\"\n  - text: Risky steps still ask for approval. Model\n  - paragraph: run8-fakeChange the endpoint in Settings.\n  - contentinfo:\n    - button \"Cancel\"\n    - button \"Create bot\"",
+  "bot": {
+    "id": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+    "name": "QA Journey Bot",
+    "initials": "QB",
+    "tint": "pink",
+    "status": "idle",
+    "lastActivity": "No task yet",
+    "lastActivityAt": 1794909459499,
+    "unread": 0,
+    "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+    "permissionLevel": "workspace_write",
+    "model": {
+      "provider": "openai-compatible",
+      "model": "run8-fake"
+    },
+    "standingInstructions": ""
+  },
+  "configuredViaRealUi": true
+}

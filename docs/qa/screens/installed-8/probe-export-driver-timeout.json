@@ -1,0 +1,8 @@
+{
+  "result": "DRIVER FAILURE — not product acceptance",
+  "command": "bun D:\\Temp\\opencode\\run8\\probes.mjs export",
+  "timeoutSeconds": 120,
+  "exit": 143,
+  "observation": "The driver produced no terminal receipt. A fresh read afterward showed the installed Memory tab and Export control. No completed UI file is claimed from this attempt.",
+  "nextProbe": "Remove the QA-only foreground-focus wait and capture the real renderer directly; do not change the product export implementation."
+}

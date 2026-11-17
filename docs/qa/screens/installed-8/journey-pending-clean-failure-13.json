@@ -1,0 +1,15 @@
+{
+  "command": "pending-clean",
+  "at": "2026-11-17T14:30:53.710Z",
+  "message": "The window must already be visible before the task starts\n+ actual - expected\n\n+ 'hidden'\n- 'visible'\n",
+  "result": "DRIVER FAILURE OR UNFINISHED CHECK — not PASS",
+  "observed": {
+    "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+    "installer": "localhost-URL ON",
+    "result": "FAIL",
+    "key": "run8-pending-1794925853551",
+    "markerPath": "D:/Temp/opencode/run8/workspace/run8-pending-1794925853551.txt",
+    "source": "Installed app UI plus APIs, SQLite, fake-model requests and marker bytes",
+    "at": "2026-11-17T14:30:53.679Z"
+  }
+}

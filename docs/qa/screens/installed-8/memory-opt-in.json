@@ -1,0 +1,26 @@
+{
+  "before": {
+    "enabled": true,
+    "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+    "botEnabled": true,
+    "usage": {
+      "entries": 0,
+      "bytes": 0,
+      "budgetBytes": 262144
+    },
+    "entries": [],
+    "workflows": []
+  },
+  "after": {
+    "enabled": true,
+    "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+    "botEnabled": true,
+    "usage": {
+      "entries": 0,
+      "bytes": 0,
+      "budgetBytes": 262144
+    },
+    "entries": [],
+    "workflows": []
+  }
+}

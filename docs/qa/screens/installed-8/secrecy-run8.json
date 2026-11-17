@@ -1,0 +1,44 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "scannedAt": "2026-11-17T15:48:35.541Z",
+  "result": "PASS",
+  "scope": "All installed-8 JSON/TXT/MD/PNG bytes, OCR text of every screenshot, the three changed documentation files, and read-only installed API payloads for settings, pairing, entitlement, bots, tasks, events, memory and memory export",
+  "files": {
+    "evidenceAndDocs": 107,
+    "screenshots": 46,
+    "apiPayloads": 32
+  },
+  "positiveControls": 11,
+  "patterns": [
+    [
+      "key-shaped-value",
+      {}
+    ],
+    [
+      "jwt-shaped-value",
+      {}
+    ],
+    [
+      "authorization-value",
+      {}
+    ],
+    [
+      "os-secret-envelope",
+      {}
+    ]
+  ],
+  "findings": [],
+  "secretNames": [
+    "model.openai-compatible.apiKey",
+    "device.token",
+    "approval.signingKey",
+    "privatePassword",
+    "privatePairingCode",
+    "privateDeepLink",
+    "run7Password",
+    "run7PairingCode",
+    "run7DeepLink",
+    "currentLoopbackToken"
+  ],
+  "credentialValuesOrOcrTextPublished": false
+}

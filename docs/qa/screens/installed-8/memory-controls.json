@@ -1,0 +1,115 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "installer": "localhost-URL ON",
+  "result": "PASS",
+  "source": "Installed app APIs, fake-model request log, SQLite and workspace marker",
+  "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+  "at": "2026-11-17T14:39:49.852Z",
+  "before": {
+    "enabled": true,
+    "botEnabled": true,
+    "entryCount": 4,
+    "entryIds": [
+      "mem_0bd90158-360d-44a2-a4df-3c7ec9872f5e",
+      "mem_11c87f2e-df7f-419d-b543-fef7068aafc6",
+      "mem_c822b09e-6ef5-4b44-b989-9b56e3d43035",
+      "mem_d2ab23cb-b9d5-434e-9f95-b0e8162b451e"
+    ]
+  },
+  "optOut": {
+    "entriesPreservedAtOptOut": true,
+    "task": {
+      "taskId": "task_fd8db573-b3c1-4dda-a47c-ab2f6de3ef6b",
+      "state": "done",
+      "markerContents": "run8-memory-off-1794926390171"
+    },
+    "requests": [
+      {
+        "seq": 1,
+        "hasMemoryBlock": false,
+        "tool": "write",
+        "status": 200
+      },
+      {
+        "seq": 2,
+        "hasMemoryBlock": false,
+        "tool": null,
+        "status": 200
+      }
+    ],
+    "entriesAdded": [],
+    "entryCountBefore": 4,
+    "entryCountAfter": 4,
+    "restoredOptIn": true
+  },
+  "optIn": {
+    "task": {
+      "taskId": "task_dec129ec-7686-4621-81fb-30cbb6d36e0e",
+      "state": "done",
+      "markerContents": "run8-memory-on-1794926394704"
+    },
+    "requests": [
+      {
+        "seq": 1,
+        "hasMemoryBlock": true,
+        "tool": "write",
+        "status": 200
+      },
+      {
+        "seq": 2,
+        "hasMemoryBlock": true,
+        "tool": null,
+        "status": 200
+      }
+    ],
+    "entriesAdded": [
+      {
+        "id": "mem_a0abf556-c4a1-4b5a-8bb2-000bbb1ec080",
+        "kind": "workflow"
+      },
+      {
+        "id": "mem_0763975f-0af9-4e5c-a38f-50e4eae811c2",
+        "kind": "summary"
+      }
+    ],
+    "entryCountBefore": 4,
+    "entryCountAfter": 6,
+    "entriesRetained": true
+  },
+  "sqlite": {
+    "off": {
+      "state": "done"
+    },
+    "on": {
+      "state": "done"
+    },
+    "memoryRowsForBot": [
+      {
+        "scope": "bot",
+        "scope_id": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "n": 6
+      }
+    ],
+    "memoryRows": [
+      {
+        "scope": "bot",
+        "scope_id": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+        "n": 6
+      }
+    ]
+  },
+  "assertions": {
+    "optOutPreservesEntries": true,
+    "optOutStopsInjection": true,
+    "optOutAddsNoEntries": true,
+    "optOutTaskStillSucceeds": true,
+    "optInRestored": true,
+    "optInInjectsMemory": true,
+    "optInTaskSucceeds": true,
+    "optInAddsEntries": true,
+    "originalEntriesRetained": true,
+    "storedStatesMatch": true
+  },
+  "driverCorrection": "The first receipt query used memory_entries.bot_id; the store uses scope/scope_id. Runs and requests are unchanged and were re-scored against the same observations.",
+  "finishedAt": "2026-11-17T14:40:39.536Z"
+}

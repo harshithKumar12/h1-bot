@@ -1,0 +1,60 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "installer": "localhost-URL ON",
+  "recordedAt": "2026-11-17T09:45:52.979Z",
+  "botId": "bot_17d75507-cdda-4237-a329-3a3a9522d23f",
+  "tabs": [
+    "Automation",
+    "Browser",
+    "Review",
+    "Terminal",
+    "Memory"
+  ],
+  "controls": [],
+  "browser": {
+    "result": "BLOCKED",
+    "status": {
+      "status": 200,
+      "body": {
+        "enabled": false,
+        "session": null
+      }
+    },
+    "open": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "browser_disabled",
+          "message": "Browser control is not enabled in this build"
+        }
+      }
+    },
+    "panel": "- tabpanel \"Browser\":\n  - paragraph: Browser control is off\n  - paragraph: This build has the browser driver switched off. Turn on the browser-driver flag to start a session.",
+    "liveFramesTakeoverHandbackCleanup": "BLOCKED unless an actual session opens"
+  },
+  "voice": {
+    "result": "BLOCKED",
+    "status": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "unknown_route",
+          "message": "That route does not exist."
+        }
+      }
+    },
+    "microphone": {
+      "result": "BLOCKED",
+      "name": "NotAllowedError",
+      "message": "Permission denied",
+      "syntheticAudioUsed": false
+    },
+    "genuineMicTranscriptionUnsentDraft": "BLOCKED — no supported packaged transcription activation; no scripted audio fixture used"
+  },
+  "memory": {
+    "globalEnabled": true,
+    "botEnabled": true,
+    "entryCount": 4,
+    "globalOffResult": "BLOCKED — no supported packaged global memory switch; per-bot opt-out is not global OFF"
+  }
+}

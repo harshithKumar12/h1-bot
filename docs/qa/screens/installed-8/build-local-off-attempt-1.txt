@@ -1,0 +1,54 @@
+cmd : $ bun run build && bun run build:runtime && bunx electron-builder --win --x64 --publish never --config 
+electron-builder.config.ts
+At line:1 char:1
++ cmd /c D:\Temp\opencode\build8-local-off.cmd > D:\Temp\opencode\build ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ bun run build...ilder.config.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+$ tsc -p tsconfig.shell.json && bun run build:config && tsc -p tsconfig.json && vite build
+$ bun scripts/build-config.mjs
+[build-config] dist\shell\build-config.json: http://127.0.0.1:8787 / http://127.0.0.1:5174
+[build-config] dist\shell\theme.json: overlay rgba(0, 0, 0, 0), symbols #FCFFFF
+vite v8.3.6 building client environment for production...
+transforming...
+Ô£ô 137 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/renderer/index.html                   0.50 kB Ôöé gzip:   0.34 kB
+dist/renderer/assets/index-BhIGV03G.css   43.87 kB Ôöé gzip:   8.73 kB
+dist/renderer/assets/index-DiJFBT1l.js   400.56 kB Ôöé gzip: 114.67 kB
+
+Ô£ô built in 906ms
+$ bun scripts/build-runtime.mjs
+Bundled 2841 modules in 26959ms
+
+  index.js                    23.1 MB  (entry point)
+  photon_rs_bg-bq08arze.wasm  1.88 MB  (asset)
+
+Bundled 193 modules in 1087ms
+
+  server.js  0.83 MB  (entry point)
+
+[build-runtime] wrote apps\desktop\build\runtime (141.9 MB)
+  ÔÇó electron-builder  version=26.15.7 os=10.0.26300
+  ÔÇó loaded configuration  file=D:\Temp\opencode\s10-rc7\apps\desktop\electron-builder.config.ts
+  ÔÇó author is missed in the package.json  appPackageFile=D:\Temp\opencode\s10-rc7\apps\desktop\package.json
+  ÔÇó packageManager not detected by file, falling back to environment detection  resolvedPackageManager=bun detected=D:\Temp\opencode\s10-rc7\apps\desktop
+  ÔÇó detected workspace root for project using packageManager field  pm=bun config=bun@1.4.4 resolved=D:\Temp\opencode\s10-rc7 projectDir=D:\Temp\opencode\s10-rc7\apps\desktop
+  ÔÇó skipped dependencies rebuild  reason=npmRebuild is set to false
+  ÔÇó packaging       platform=win32 arch=x64 electron=44.9.1 appOutDir=dist\installers\win-unpacked
+  ÔÇó downloaded      label=electron progress=100%
+  Ô¿» read ECONNRESET  failedTask=build stackTrace=RequestError: read ECONNRESET
+    at ClientRequest.<anonymous> (D:\Temp\opencode\s10-rc7\node_modules\.bun\got@11.8.6\node_modules\got\dist\source\core\index.js:970:111)
+    at Object.onceWrapper (node:events:623:26)
+    at ClientRequest.emit (node:events:520:35)
+    at ClientRequest.origin.emit (D:\Temp\opencode\s10-rc7\node_modules\.bun\@szmarczak+http-timer@4.0.6\node_modules\@szmarczak\http-timer\dist\source\index.js:43:20)
+    at emitErrorEvent (node:_http_client:108:11)
+    at TLSSocket.socketErrorListener (node:_http_client:575:5)
+    at TLSSocket.emit (node:events:508:28)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at processTicksAndRejections (node:internal/process/task_queues:89:21)
+    at TLSWrap.onStreamRead (node:internal/stream_base_commons:216:20)
+error: script "package:win" exited with code 1

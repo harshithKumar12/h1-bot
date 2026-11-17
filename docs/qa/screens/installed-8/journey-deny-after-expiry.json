@@ -1,0 +1,20 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "result": "OBSERVED FILTERED WITHOUT DURABLE SETTLEMENT",
+  "source": "Read-only installed-app approval APIs after the recorded expiresAt",
+  "observedAt": "2026-11-17T15:41:07.035Z",
+  "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+  "requestId": "apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb",
+  "taskApproval": {
+    "outcome": null,
+    "expired": false,
+    "expiresAt": "2026-11-17T15:08:08.783Z",
+    "decidedBy": null
+  },
+  "presentInGlobalApprovals": false,
+  "pastExpiresAtAtObservation": true,
+  "durablySettled": false,
+  "matchingApprovalExpiredEvents": [],
+  "globalOpenForTask": [],
+  "boundary": "Disappearing from the global open list is not durable settlement: the task-scoped row still has no outcome, expired=false and no matching approval.expired event. This does not cure the post-failure tool.call/approval.request defect or turn the rejection row into a pass."
+}

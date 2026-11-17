@@ -2796,3 +2796,78 @@ web 98, safety 387, sandbox 27, api 121+1 skip, runtime 156, runtime-server 155+
 
 **Hygiene.** No secrets, installers or acceptance runs; no force-push of `main`; lockfiles preserved;
 no tests deleted or weakened.
+
+### S10 Run 8 - installed `main` `3b51853`, 2026-11-17
+
+Docs and evidence only, on unmerged `s10-8-installed-evidence`, based on
+`3b5185395113f32952591e23ca7c987752533d2f`. No product code or fixes. The report is
+[`ACCEPTANCE.md` § Run 8](release/ACCEPTANCE.md#run-8--2026-11-17); evidence is in
+[`docs/qa/screens/installed-8/`](qa/screens/installed-8/README.md).
+
+**Artifacts.** CI run `44023292040` succeeded on the tested commit (windows, macOS,
+publish). It produced a **169,125,538-byte**, **NotSigned** Windows installer,
+SHA-256 `5158e8a1…493051`, matching its manifest and checksums; `/S` exited 0.
+Publish skipped the tagged-release attach and download-host mirror. Live results
+used a separate localhost-URL ON rebuild: **170,537,185 bytes**, **NotSigned**,
+SHA-256 `10bcdb7d…f38516`. Both renderer-OFF packaging attempts failed
+`read ECONNRESET`, so no OFF installer exists. macOS was not installed here.
+
+**Environment.** Real `apps/api` on `:8787` with the Postgres-protocol store on
+`:5433`; local production website on `:5174`; disposable profile
+`%APPDATA%\ai.h1bot.desktop` selected with `H1BOT_CHANNEL=prod`; original
+`ai.h1bot.desktop.dev` compared read-only. Model/device/approval secrets are shared
+in the OS store, so profile selection does not isolate them.
+
+**Model errors after #42 - seven PASS, timeout row FAIL.** 401/402/403 ended
+`failed` (`model_endpoint_rejected`, `needsUser`, 1 request); 429/503 exhausted
+three attempts with two retries; empty/malformed ended `failed` after two
+requests. Those seven rows had zero tool calls/results, no Done event, no marker
+and **4 → 4** memory entries. The hung-endpoint task was also safe (`failed`, 3
+requests, 2 retries, zero tools, no marker, memory **6 → 6**) but its row **FAILS**
+because the terminal reason was `model_endpoint_transport` ("could not be
+reached"), not a timeout-specific reason. `429-then-ok` waited the scripted 1,000
+ms `Retry-After`, executed one tool and reached Done. `ok-tool` and
+`429-then-ok` controls added two entries each.
+
+**Checkpoint and approval.** Checkpoint task `task_fbdecca7-14ac-4237-be76-e230ab37259e`
+PASS: approved append ran once, marker exactly `x`, 2/2 todos, one tool result, PID
+**4132 → 1688**, settings identical. Clean pending task
+`task_65ce5240-746c-4967-b41d-010032e56073` PASS: 13/13 assertions, click
+**14:37:12.059Z** → resolve **14:37:12.124Z**, 2 requests, marker exactly `x`. A 45 s
+idle probe did not resolve. After a full restart the approvals endpoint dropped the
+row and the UI offered `Resume task`; resume produced a fresh approval and one
+append, but the decision's attribution is unproven, so it is an observation only.
+
+**Rejection - FAIL.** Task `task_1894a40d-7619-46d5-81de-98560142e545` recorded the
+rejection at **14:38:08.618Z** and failed with no marker, but then issued another
+`step.start`, `tool.call` and `approval.request`, leaving
+`apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb` open (to **15:08:08.783Z**) while the
+conversation hides it. A post-expiry read-only probe found it filtered from the
+global open list but still `outcome:null`/`expired:false` in the task-scoped row
+with no `approval.expired` event, so it is not durably settled.
+
+**Memory.** Successful tasks generate summary/workflow entries and per-bot opt-out
+stops injection while preserving **4 → 4** entries; restoring opt-in injects memory
+and grows **4 → 6**, retaining all originals. The **actual installed UI export
+FAILS**: API 200 with 3,410 bytes, but Chromium `canceled`, `receivedBytes:0`, zero
+files. Genuine global OFF is **BLOCKED** at
+`packages/runtime-server/src/app.ts:321` (`features: options.features ?? { memory: true }`);
+per-bot OFF is not substituted.
+
+**Browser / voice / OFF.** Browser ON stays `enabled:false` with open
+`404 browser_disabled`; no navigation, frames, takeover, isolation or cleanup.
+Transcription status is `404 unknown_route`; real `getUserMedia({audio:true})` is
+`NotAllowedError: Permission denied`; no genuine draft or renderer-OFF installer.
+The packaging seam remains `RuntimeServer.childEnv()`
+(`apps/desktop/src/shell/runtime-server.ts:109-149,545-591`).
+
+**Preservation / secrecy.** Original settings, six tasks, three bots, all eight
+memory rows and the historical `xx` markers are unchanged; model-key, approval-key
+and refresh-token fingerprints match. The shared `device.token` fingerprint
+**differs**, so preservation is **FAIL** and G6 is abandoned; no credential was
+overwritten. Fresh-device pairing is therefore **BLOCKED**. Every failed-driver
+capture is retained, including two contaminated pending attempts (never counted),
+minimised-window input drops and the endpoint outage.
+
+**Checklist.** Q8, D11, FB7, FB8 and FB10 remain **unticked**; only those five rows
+change. The evidence-only PR is opened unmerged; no product acceptance is claimed.

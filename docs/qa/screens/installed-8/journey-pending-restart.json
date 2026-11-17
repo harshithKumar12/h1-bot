@@ -1,0 +1,300 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+  "observedAt": "2026-11-17T14:09:25.296Z",
+  "note": "The app was relaunched at 13:59:59Z by the failed driver; this capture shows the approval state that survived that restart.",
+  "oldRequestId": "apr_19f3c3aa-41ca-4c66-a089-4324896ab22c",
+  "afterRelaunch": {
+    "task": {
+      "id": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+      "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+      "goal": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+      "state": "waiting_approval",
+      "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+      "permissionLevel": "workspace_write",
+      "model": {
+        "provider": "openai-compatible",
+        "model": "run8-fake"
+      },
+      "attempts": 1,
+      "maxAttempts": 3,
+      "createdAt": 1794923993442,
+      "updatedAt": 1794923996769,
+      "todos": [
+        {
+          "id": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+          "title": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+          "status": "in_progress"
+        }
+      ],
+      "totalTodos": 1,
+      "doneTodos": 0,
+      "lastCheckpointId": "cp_46936a50-b02a-40d1-a524-e9b4bea1a0d2",
+      "instructions": "",
+      "lease": {
+        "owner": "LAPTOP-BPHDFPIV:1688:run_ddfc147d-d663-4ad0-8a5c-87c3420c9a2e",
+        "expiresAt": 1794924575233,
+        "heartbeatAt": 1794924560233
+      },
+      "progress": {
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "state": "waiting_approval",
+        "totalTodos": 1,
+        "doneTodos": 0,
+        "steps": 1,
+        "attempts": 1,
+        "currentTodoId": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+        "lastCheckpointId": "cp_46936a50-b02a-40d1-a524-e9b4bea1a0d2"
+      },
+      "steps": [
+        {
+          "id": "step_db909256-a2e4-4653-8a4c-b8da76a6a9f7",
+          "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+          "seq": 1,
+          "label": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+          "state": "running",
+          "attempts": 1,
+          "startedAt": 1794923993500,
+          "todoId": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+          "idempotencyKey": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d:todo_9987db19-9434-4800-aaf0-8a6f6881e081"
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "cp_46936a50-b02a-40d1-a524-e9b4bea1a0d2",
+          "label": "before Run 8 pending: approve one marker append, then verify completion without repeating it.",
+          "createdAt": 1794923993525
+        }
+      ],
+      "approvals": [
+        {
+          "id": "apr_19f3c3aa-41ca-4c66-a089-4324896ab22c",
+          "requestId": "apr_19f3c3aa-41ca-4c66-a089-4324896ab22c",
+          "toolCall": {
+            "name": "shell",
+            "input": {
+              "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\""
+            }
+          },
+          "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+          "createdAt": 1794923996763
+        }
+      ]
+    },
+    "events": [
+      {
+        "id": "fca97e69-189b-4914-95a0-246d1d09f7c5",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 1,
+        "type": "task.created",
+        "ts": 1794923993444,
+        "payload": {
+          "goal": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+          "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd"
+        }
+      },
+      {
+        "id": "87ac6259-401e-40e0-a8cf-e99f64fdcb1a",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 2,
+        "type": "diagnostic",
+        "ts": 1794923993481,
+        "payload": {
+          "reason": "lease.acquired",
+          "owner": "LAPTOP-BPHDFPIV:1688:run_ddfc147d-d663-4ad0-8a5c-87c3420c9a2e"
+        }
+      },
+      {
+        "id": "7ac9e3b8-71fe-43e6-8ef8-6bff86642491",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 3,
+        "type": "task.state",
+        "ts": 1794923993486,
+        "payload": {
+          "from": "queued",
+          "to": "running"
+        }
+      },
+      {
+        "id": "705074b7-1fae-456e-b7cc-24ece3b0132f",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 4,
+        "type": "preflight.planned",
+        "ts": 1794923993494,
+        "payload": {
+          "todos": 1,
+          "asks": 0
+        }
+      },
+      {
+        "id": "dd371889-f585-4e71-bc12-6c06c7b3df73",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 5,
+        "type": "step.start",
+        "ts": 1794923993504,
+        "payload": {
+          "stepId": "step_db909256-a2e4-4653-8a4c-b8da76a6a9f7",
+          "todoId": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+          "label": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+          "attempt": 0,
+          "resumed": false
+        }
+      },
+      {
+        "id": "68accbc2-8ffd-4b9c-bf97-4ff7eb5499d0",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 6,
+        "type": "todo.updated",
+        "ts": 1794923993507,
+        "payload": {
+          "todos": [
+            {
+              "id": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+              "title": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "id": "ce46ae42-f8af-40d2-97f1-cbd4a6f44774",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 7,
+        "type": "checkpoint.saved",
+        "ts": 1794923993526,
+        "payload": {
+          "checkpointId": "cp_46936a50-b02a-40d1-a524-e9b4bea1a0d2",
+          "stepId": "step_db909256-a2e4-4653-8a4c-b8da76a6a9f7",
+          "label": "before Run 8 pending: approve one marker append, then verify completion without repeating it.",
+          "state": {
+            "phase": "before",
+            "todoId": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+            "todos": [
+              {
+                "id": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+                "title": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+                "status": "in_progress"
+              }
+            ]
+          },
+          "snapshot": {
+            "files": 3,
+            "bytes": 57
+          }
+        }
+      },
+      {
+        "id": "d9332a83-bf91-4e39-935d-6b0ae24c9cad",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 8,
+        "type": "diagnostic",
+        "ts": 1794923993534,
+        "payload": {
+          "reason": "step.attempt",
+          "stepId": "step_db909256-a2e4-4653-8a4c-b8da76a6a9f7",
+          "todoId": "todo_9987db19-9434-4800-aaf0-8a6f6881e081",
+          "attempt": 1
+        }
+      },
+      {
+        "id": "766e5768-33ae-4be4-b270-12ef94cf8eb5",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 9,
+        "type": "step.start",
+        "ts": 1794923996680,
+        "payload": {
+          "stepId": "msg_1e9cea5c8001UimeAAW195W4kk",
+          "agent": "build",
+          "model": {
+            "id": "run8-fake",
+            "providerID": "openai-compatible",
+            "variant": "default"
+          },
+          "startedAt": 1794923996629
+        }
+      },
+      {
+        "id": "cb06846f-ba89-4e28-a2ed-10e5402606b6",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 10,
+        "type": "tool.call",
+        "ts": 1794923996715,
+        "payload": {
+          "callId": "call_run8_1",
+          "name": "bash",
+          "input": {
+            "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\"",
+            "description": "Append the Run-8 unique marker exactly once"
+          },
+          "executed": false
+        }
+      },
+      {
+        "id": "0ef8fe5a-b815-4e1d-8978-b736d2b2e6fa",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 11,
+        "type": "approval.request",
+        "ts": 1794923996765,
+        "payload": {
+          "requestId": "apr_19f3c3aa-41ca-4c66-a089-4324896ab22c",
+          "toolCall": {
+            "name": "shell",
+            "input": {
+              "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\""
+            }
+          },
+          "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+          "expiresAt": 1794925796763
+        }
+      },
+      {
+        "id": "da617388-9f13-4108-b4f1-64d5f51e45a4",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 12,
+        "type": "task.state",
+        "ts": 1794923996769,
+        "payload": {
+          "from": "running",
+          "to": "waiting_approval"
+        }
+      }
+    ],
+    "approvals": [
+      {
+        "id": "apr_19f3c3aa-41ca-4c66-a089-4324896ab22c",
+        "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+        "requestId": "apr_19f3c3aa-41ca-4c66-a089-4324896ab22c",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "toolCall": {
+          "name": "shell",
+          "input": {
+            "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\""
+          }
+        },
+        "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+        "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+        "createdAt": 1794923996763,
+        "expiresAt": 1794925796763,
+        "mandatory": true
+      }
+    ],
+    "openApprovalsForTask": 1,
+    "globalOpenForBot": 1,
+    "visiblePendingSections": 1,
+    "taskSummary": "Waiting for approval\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n0 of 1 steps\nRun 8 pending: approve one marker append, then verify completion without repeating it.\nnot done yet",
+    "selectedConversation": "- region \"Conversation with QA Journey Bot\":\n  - img \"QA Journey Bot\"\n  - heading \"QA Journey Bot\" [level=1]\n  - text: Waiting for approval\n  - button \"1 approval needed\"\n  - paragraph: D:\\Temp\\opencode\\run8\\workspace Workspace write\n  - button \"Show work panel\":\n    - img \"Tool activity\"\n  - button \"Bot actions\"\n  - status:\n    - paragraph: You're offline.\n    - paragraph: H1bot works until 18 Nov, 11:07, then needs to reconnect.\n  - group:\n    - text: \"Waiting for approval Run 8 pending: approve one marker append, then verify completion without repeating it. 0 of 1 steps\"\n    - list:\n      - listitem: \"Run 8 pending: approve one marker append, then verify completion without repeating it. not done yet\"\n  - article:\n    - paragraph: \"Run 8 checkpoint: approve one marker append, then verify completion without repeating it.\"\n    - text: 15:28\n  - paragraph: before Append the unique marker exactly once after approval\n  - button \"bash node -e \\\"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-checkpoint-1794909485706.txt','x')\\\"\"\n  - status:\n    - paragraph: Approved at 15:34\n  - article:\n    - paragraph: The approved marker append completed.\n    - text: 15:34\n  - paragraph: after Append the unique marker exactly once after approval\n  - paragraph: before Verify completion without any further side effect\n  - article:\n    - paragraph: \"Stopped (error · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 15:39\n  - article:\n    - paragraph: \"Stopped (retryable · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 15:39\n  - article:\n    - paragraph: The remaining verification is complete; no second append was requested.\n    - text: 15:39\n  - paragraph: after Verify completion without any further side effect\n  - article:\n    - paragraph: \"Run 8 pending: approve one marker append, then verify completion without repeating it.\"\n    - text: 19:09\n  - paragraph: \"before Run 8 pending: approve one marker append, then verify completion without repeating it.\"\n  - article:\n    - paragraph: \"Stopped (error · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 19:09\n  - article:\n    - paragraph: \"Stopped (retryable · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 19:09\n  - article:\n    - paragraph: \"Stopped (error · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 19:09\n  - article:\n    - paragraph: \"Stopped (retryable · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 19:09\n  - article:\n    - paragraph: \"Stopped (error · model_endpoint_transport): Model endpoint could not be reached\"\n    - text: 19:10\n  - article:\n    - paragraph: \"Stopped (retryable · model_endpoint_transport): Model endpoint could not be reached (retry budget exhausted after 3 attempts)\"\n    - text: 19:10\n  - article:\n    - paragraph: \"Run 8 pending: approve one marker append, then verify completion without repeating it.\"\n    - text: 19:29\n  - paragraph: \"before Run 8 pending: approve one marker append, then verify completion without repeating it.\"\n  - button \"bash node -e \\\"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\\\"\"\n  - region \"Approval needed\":\n    - text: Approval needed 19:29\n    - paragraph: This step needs your decision before it runs.\n    - code: node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\"\n    - term: Runs in\n    - definition: D:\\Temp\\opencode\\run8\\workspace\n    - term: Why it needs approval\n    - definition: mandatory_tier3_approval:invalid_or_outside_path\n    - button \"Approve\"\n    - button \"Reject\"\n  - form \"Composer\":\n    - button \"Choose File\"\n    - button \"Attach files\"\n    - textbox \"Message QA Journey Bot\"\n    - button \"Send\" [disabled]\n    - paragraph: Voice input could not be checked.\n    - paragraph: Ctrl+Enter sends. Attachments stay on this computer.",
+    "uiText": "H1bot\nQB\nQA Journey Bot\nNeeds approval\n9m ago\nQB\nQA Runtime Bot\nModel endpoint returned an empty or malformed response\n4h ago\nPlugins\n0\nS1\ns10-7-1794831491919@example.test\nTrial ends 26 Nov, 17:48\nQB\nQA Journey Bot\nWaiting for approval\n1 approval needed\n\nD:\\Temp\\opencode\\run8\\workspace\nWorkspace write\n\nYou're offline.\n\nH1bot works until 18 Nov, 11:07, then needs to reconnect.\n\nWaiting for approval\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n0 of 1 steps\nRun 8 pending: approve one marker append, then verify completion without repeating it.\nnot done yet\n\nRun 8 checkpoint: approve one marker append, then verify completion without repeating it.\n\n15:28\n\nbefore Append the unique marker exactly once after approval\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-checkpoint-1794909485706.txt','x')\"\n\nApproved at 15:34\n\nThe approved marker append completed.\n\n15:34\n\nafter Append the unique marker exactly once after approval\n\nbefore Verify completion without any further side effect\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n15:39\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached\n\n15:39\n\nThe remaining verification is complete; no second append was requested.\n\n15:39\n\nafter Verify completion without any further side effect\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:09\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n19:10\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached (retry budget exhausted after 3 attempts)\n\n19:10\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:29\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\"\nApproval needed\n19:29\n\nThis step needs your decision before it runs.\n\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\"\nRUNS IN\nD:\\Temp\\opencode\\run8\\workspace\nWHY IT NEEDS APPROVAL\nmandatory_tier3_approval:invalid_or_outside_path\nApprove\nReject\n\nVoice input could not be checked.\n\nCtrl+Enter sends. Attachments stay on this computer."
+  }
+}

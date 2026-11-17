@@ -1,0 +1,44 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "baselineAt": "2026-11-17T05:26:35.141Z",
+  "checkedAt": "2026-11-17T15:42:59.836Z",
+  "result": "FAIL",
+  "checks": {
+    "originalSettingsUnchanged": true,
+    "originalTasksUnchanged": true,
+    "originalBotsUnchanged": true,
+    "originalMemoryCountsUnchanged": true,
+    "originalMemoryEveryRowUnchanged": true,
+    "sharedSecretFingerprintsUnchanged": false,
+    "historicalMarkersUnchanged": true
+  },
+  "secretChecks": {
+    "model.openai-compatible.apiKey": true,
+    "device.token": false,
+    "approval.signingKey": true,
+    "account.refreshToken": true
+  },
+  "observed": {
+    "originalTasks": 6,
+    "originalBots": 3,
+    "originalMemoryEntries": 8
+  },
+  "markers": [
+    {
+      "file": "tier2-once.txt",
+      "bytes": 2,
+      "unchanged": true,
+      "historicalExactlyOnceClaimed": false
+    },
+    {
+      "file": "run7-resume.txt",
+      "bytes": 2,
+      "unchanged": true,
+      "historicalExactlyOnceClaimed": false
+    }
+  ],
+  "credentialValuesOrFingerprintsPublished": false,
+  "scope": "Read-only original dev SQLite rows and full memory rows compared with Run-8 baseline/backup; shared OS-secret fingerprints compared privately",
+  "deviceTokenMismatch": "The current shared device token differs from the Run-8 start fingerprint. The model key and approval key are unchanged. No credential is replaced to hide this failure; a fingerprint-only backup cannot restore the old token.",
+  "staleRun7Oracle": "An earlier check against the Run-7-start fingerprint was not used as a Run-8 preservation result. This receipt compares the correct Run-8-start baseline independently."
+}

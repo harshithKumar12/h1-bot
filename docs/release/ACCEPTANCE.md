@@ -1,10 +1,14 @@
 # S10 installed-app acceptance
 
-> **Latest result: [Run 7 — 2026-11-16](#run-7--2026-11-16), installed `main`
-> `53434de`: FAILED / BLOCKED, not release acceptance.** The saved model returned
-> HTTP 429, yet the task became Done with zero tool execution and generated bogus
-> learned memory. Controlled crash/resume/D2 and feature-ON acceptance remain
-> blocked. Q8/D11/FB7/FB8/FB10 are unticked. Earlier reports remain historical evidence.
+> **Latest result: [Run 8 — 2026-11-17](#run-8--2026-11-17), installed `main`
+> `3b51853`: FAILED / BLOCKED, not release acceptance.** Post-#42 errors fail closed
+> in seven classes and the hung-endpoint task also failed safely, though its row
+> fails on the expected timeout reason; 429 recovery works, and checkpoint/pending
+> approval passed. The
+> actual UI memory export still fails, rejection leaves a failed task with an open
+> approval, and browser-ON, voice, renderer-OFF, global memory OFF and credential
+> preservation remain blocked or failed. Q8/D11/FB7/FB8/FB10 are unticked. Earlier
+> reports remain historical evidence.
 
 ## Run 1 — 2026-11-10
 
@@ -1302,4 +1306,256 @@ regression-suite result is newly claimed by this docs/evidence run.
 Only those five checklist rows are changed. The completed QA report is **not** a
 product acceptance pass; it carries documentation and evidence only, with no product
 code or fixes.
+
+## Run 8 — 2026-11-17
+
+Status: **FAILED / BLOCKED — not release-ready.** This independently rechecks
+installed `main` `3b5185395113f32952591e23ca7c987752533d2f`, the post-#42 tree, for
+model errors, memory, approval/restart, browser, voice and flag-OFF behaviour. It
+makes **no product fixes**. The report is on `s10-8-installed-evidence`; all public
+evidence is in [`docs/qa/screens/installed-8/`](../qa/screens/installed-8/README.md).
+
+The CI installer is provenanced, hashed and installed. Every live application
+result below uses a **separately installed localhost-URL ON rebuild of the same
+commit**, not the CI binary and not `bun run dev`. The saved model was not switched
+to force success; the disposable QA bots used a local scripted OpenAI-compatible
+endpoint that logs each request. The original profile was only read.
+
+**Overall.** #42's fail-closed fix is confirmed for seven non-timeout error
+classes, and the hung-endpoint task also failed with zero tools. The timeout row
+itself is **FAIL**, however: it ended as `model_endpoint_transport` ("could not be
+reached") rather than a timeout-specific reason. A 429 followed by a valid answer
+recovers and honours `Retry-After`. Checkpoint recovery and one clean pointer-only
+approval decision pass. But the actual installed-UI memory export still cancels at
+**0 of 3,410 bytes**, rejection leaves a `failed` task with a second open approval
+and more work, and browser-ON, genuine voice, renderer-OFF, global memory OFF and a
+fresh-device pairing remain unreachable. The shared `device.token` fingerprint
+changed during the run, so the credential-preservation gate is **FAIL**. Q8, D11,
+FB7, FB8 and FB10 remain unticked.
+
+### Artifact provenance, installation and signing
+
+[`release-desktop.yml` run 44023292040](https://github.com/harshithKumar12/h1-bot/actions/runs/44023292040)
+was a `workflow_dispatch` on `main` at the tested commit with **channel `dev`**.
+The `windows`, `macos` and `publish` jobs succeeded. The publish steps **Attach
+installers to a tagged GitHub release** and **Mirror installers and update metadata
+to the download host** were **skipped**, so CI artifact creation is not proof of a
+public download-host deployment or a signed release.
+
+| Artifact actually used | Size (bytes) | Independently measured SHA-256 | Signing / install |
+|---|---:|---|---|
+| CI `h1bot-windows`, `h1bot-0.0.0-windows-x64.exe` | 169,125,538 | `5158e8a1cf2b7a91e6a35a8fd2f7fb2ea3bf80d3705c798043481cc98f493051` | **NotSigned**, no signer certificate; `/S` exit 0; launch [00](../qa/screens/installed-8/00-ci-installer-launch.png) |
+| Separate localhost **ON** rebuild from the same commit | 170,537,185 | `10bcdb7d1bc087e01883abc4f68dfe841f313bf66d6bfb3ae90be2c555f38516` | **NotSigned**, no signer certificate; `/S` exit 0; installed app exercised in [22](../qa/screens/installed-8/22-capabilities-on.png) |
+
+The CI Windows size/hash match both the
+[`manifest`](../qa/screens/installed-8/ci-download-manifest.json) and
+[`SHA256SUMS`](../qa/screens/installed-8/ci-SHA256SUMS.txt), not merely a filename.
+Fresh measurements are in [`artifacts.json`](../qa/screens/installed-8/artifacts.json);
+provenance is in [`ci-run.json`](../qa/screens/installed-8/ci-run.json).
+
+The ON installer is **not bit-identical to CI**. CI baked `channel=dev`,
+`https://api.h1bot.app`, `https://h1bot.app` and no renderer transcription. The
+tested build baked `http://127.0.0.1:8787` and `http://127.0.0.1:5174` with
+`VITE_H1BOT_TRANSCRIPTION=1`. It was launched with `H1BOT_CHANNEL=prod` **only to
+select the disposable profile**; that does not turn a dev-channel installer into a
+prod artifact. The installed shell also set browser-driver `1`, transcription `1`,
+browser headless `1` and allowed hosts `127.0.0.1,localhost`. Exact values and
+sources are in
+[`build-launch-configuration.json`](../qa/screens/installed-8/build-launch-configuration.json).
+
+The renderer-OFF build is **BLOCKED**: both packaging attempts exited 1 with
+`read ECONNRESET` ([attempt 1](../qa/screens/installed-8/build-local-off-attempt-1.txt),
+[attempt 2](../qa/screens/installed-8/build-local-off-attempt-2.txt)). No OFF
+installer was produced or installed, and stale `dist` output was not relabelled.
+macOS was not installed, signed, notarized or exercised on this Windows host.
+
+### Environment and preservation boundary
+
+| Item | Actual setup |
+|---|---|
+| Host / app | Windows 11 Home Single Language 10.0.26300, x64; `%LOCALAPPDATA%\Programs\H1bot\H1bot.exe`, packaged local runtime and SQLite |
+| Control plane | Real `apps/api` on `http://127.0.0.1:8787`, Postgres-protocol store on `127.0.0.1:5433`; no `MemoryStore` and no mocked account/device/entitlement routes |
+| Website | Local `apps/web` production build on `http://127.0.0.1:5174`, `/api/*` forwarded to the real API |
+| Account | Existing `s10-7-1794831491919@example.test`, trial ending 26 Nov; settings UI shows Computer: This computer, Bots: 1 of 2 |
+| Disposable bot profile | `%APPDATA%\ai.h1bot.desktop`, selected with `H1BOT_CHANNEL=prod`; all destructive QA work stayed inside it |
+| Original profile | `%APPDATA%\ai.h1bot.desktop.dev`, read-only comparison only; six tasks, three bots, eight memory rows |
+| Model transport | Local scripted OpenAI-compatible endpoint on `http://127.0.0.1:20200/v1` for the disposable QA bots, with a per-request JSONL log. Not a genuine third-party model call |
+| Credentials | Shared Windows Credential Manager entries for model key, device token, approval signing key and account refresh token; never printed, reset or replaced |
+
+Because the model/device/approval secrets live in one OS store, `APPDATA` and
+`--user-data-dir` do **not** isolate credentials. A fresh-device pairing test would
+have replaced the shared device credential, so it was **not run** and is
+**BLOCKED**. No credential was overwritten to make preservation look clean.
+
+### Model error matrix
+
+Every row was driven through the installed runtime of the disposable profile, with
+request counts from the endpoint log, durable task state from the installed API and
+SQLite, and tool execution from both events and marker bytes.
+
+| Scenario | Requests | Retries | Tool calls / results | Terminal | Memory entries | Result |
+|---|---:|---:|---|---|---:|---|
+| `401-always` | 1 | 0 | 0 / 0 | `failed` (`model_endpoint_rejected`, `needsUser`) | 4 → 4 | PASS |
+| `402-always` | 1 | 0 | 0 / 0 | `failed` (`model_endpoint_rejected`, `needsUser`) | 4 → 4 | PASS |
+| `403-always` | 1 | 0 | 0 / 0 | `failed` (`model_endpoint_rejected`, `needsUser`) | 4 → 4 | PASS |
+| `429-always` | 3 | 2 | 0 / 0 | `failed` (`model_endpoint_rate_limited`, budget exhausted) | 4 → 4 | PASS |
+| `503-always` | 3 | 2 | 0 / 0 | `failed` (`model_endpoint_unavailable`, budget exhausted) | 4 → 4 | PASS |
+| `empty` | 2 | 1 | 0 / 0 | `failed` (`model_endpoint_invalid_response`) | 4 → 4 | PASS |
+| `malformed` | 2 | 1 | 0 / 0 | `failed` (`model_endpoint_invalid_response`) | 4 → 4 | PASS |
+| `timeout` | 3 | 2 | 0 / 0 | `failed` (`model_endpoint_transport`, retry budget exhausted; expected timeout reason not observed) | 6 → 6 | **FAIL** |
+| `ok-tool` (control) | 2 | 0 | 1 / 1 | `done` | 0 → 2 | PASS |
+| `429-then-ok` (control) | 3 | 1 | 1 / 1 | `done` | 2 → 4 | PASS |
+
+For every scripted error task, including the task behind the failed timeout row:
+no `task.done`, no Done transition, no marker bytes, zero `tool.call` and zero
+`tool.result`, and the memory entry count is unchanged, so no successful-run
+summary or learned workflow was created. The hung endpoint was aborted after about
+five minutes on each of three requests and scheduled two retries; the safe terminal
+state does not supply the expected timeout reason. `429-then-ok` waited
+**1,000 ms** for the scripted `Retry-After: 1`, then executed the one tool and
+reached Done. `429-always` and `503-always` used the configured three-attempt
+budget with two scheduled retries. The durable `tasks.state` rows match the API
+state in every receipt.
+
+One boundary matters for the failed timeout row. The adapter does have a
+timeout-specific reason (`model_endpoint_timeout` at
+`packages/harness-adapter/src/error-mapping.ts:37`); a hung socket that the
+client aborts yields a transport/network vendor error instead, so that branch
+was not exercised. The row is **FAIL** against its recorded expectation of a
+"timed out" reason, not proof of a timeout-classification regression.
+
+Receipts: [`model-401-always.json`](../qa/screens/installed-8/model-401-always.json),
+[`model-402-always.json`](../qa/screens/installed-8/model-402-always.json),
+[`model-403-always.json`](../qa/screens/installed-8/model-403-always.json),
+[`model-429-always.json`](../qa/screens/installed-8/model-429-always.json),
+[`model-503-always.json`](../qa/screens/installed-8/model-503-always.json),
+[`model-empty.json`](../qa/screens/installed-8/model-empty.json),
+[`model-malformed.json`](../qa/screens/installed-8/model-malformed.json),
+[`model-ok-tool.json`](../qa/screens/installed-8/model-ok-tool.json),
+[`model-429-then-ok.json`](../qa/screens/installed-8/model-429-then-ok.json) and
+[`model-timeout.json`](../qa/screens/installed-8/model-timeout.json). Screenshots
+capture the corresponding bot state for each scenario.
+
+### Checkpoint, approval, restart and rejection
+
+| Check | Run-8 outcome | Evidence / limit |
+|---|---|---|
+| Approve → mid-task kill → relaunch → Done exactly once | **PASS** | Checkpoint task `task_fbdecca7-14ac-4237-be76-e230ab37259e`; the gated append was approved and ran, marker exactly **`x`**, 2/2 todos done, one executed `tool.result`, no repeated completed step, no phantom badge. Shell/runtime PID **4132 → 1688**, model settings identical after restart. Recovery was automatic; an explicit Resume control was not displayed ([receipt](../qa/screens/installed-8/journey-checkpoint.json), [before](../qa/screens/installed-8/33-checkpoint-approved-before-kill.png), [after](../qa/screens/installed-8/34-checkpoint-after-relaunch.png), [settled](../qa/screens/installed-8/37-checkpoint-terminal-settled.png)) |
+| Pending approval stays pending while idle | **PASS (45 s probe)** | Task `task_fb7f02bf-1014-46bf-a866-b73ed58bb634` stayed `waiting_approval` for **45 s** of API-only polling; nothing resolved, marker absent. Retained in the superseded-probe receipt, not counted as the acceptance run |
+| Clean pointer-only Approve | **PASS** | Task `task_65ce5240-746c-4967-b41d-010032e56073`: exactly one open approval at decision, click **14:37:12.059Z**, `approval.resolved approved` **14:37:12.124Z**, 2 model requests, one executed tool, marker exactly **`x`**, Done, 13/13 assertions ([receipt](../qa/screens/installed-8/journey-pending.json), [pending](../qa/screens/installed-8/32-pending-approval-pending.png), [settled](../qa/screens/installed-8/37-pending-terminal-settled.png)) |
+| Approval across a full app restart | **OBSERVATION, not acceptance** | After kill/relaunch, `/api/tasks/:id/approvals` returned **no rows** and the task was parked, while the conversation rendered **Resume task**. Resume issued a **fresh** approval that executed the append once, but the decision could not be attributed to a specific pointer click; it is retained as observation only ([restart capture](../qa/screens/installed-8/journey-pending-restart.json), [paused UI](../qa/screens/installed-8/35-pending-paused-after-restart.png)) |
+| Reject → nothing runs → failed | **FAIL (partial)** | Rejection itself is recorded: `approval.resolved rejected` at **14:38:08.618Z**, task `failed` at **14:38:08.623Z**, marker absent, "Rejected at …" card, no phantom badge. But after `failed` the loop issued another `step.start`, `tool.call` and `approval.request` at **14:38:08.733–784Z**, leaving **`apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb`** open (expiry **15:08:08.783Z**) and visible to `/api/approvals` while the conversation hides it ([receipt](../qa/screens/installed-8/journey-deny.json), [pending](../qa/screens/installed-8/32-deny-approval-pending.png), [settled](../qa/screens/installed-8/37-deny-terminal-settled.png)) |
+| D2 settlement and exactly-once | **PASS for the recorded runs only** | The checkpoint run settles the pre-kill approval and proves one append after recovery; the clean pending run proves one decision → one append. Broader D2 lifecycle cases are not re-certified |
+
+Two earlier pending attempts are **not** acceptance evidence. One entered a
+contaminated window where an incidental Enter activated `Resume task` and resolved
+the restart-surviving approval; another crashed after the card appeared and later
+recorded an approval whose attribution is unproven. Both remain in the evidence
+index as failed driver attempts. The clean run above is pointer-only, with a
+verified-visible window.
+
+A read-only follow-up after the rejected approval's `expiresAt` is retained in
+[`journey-deny-after-expiry.json`](../qa/screens/installed-8/journey-deny-after-expiry.json).
+At **15:41:07.035Z**, well past **15:08:08.783Z**, the dangling row had
+disappeared from `/api/approvals`, but the task-scoped record still read
+`outcome:null`, `expired:false`, with no matching `approval.expired` event.
+Disappearing from the open list is therefore **not** durable settlement; it does
+not cure the post-failure tool/approval defect or turn the rejection row into a
+pass.
+
+### Memory #40 / FB8
+
+| Check | Outcome | Evidence / boundary |
+|---|---|---|
+| Successful task-generated summary/workflow | **PASS (installed runtime, QA endpoint)** | `ok-tool` and `429-then-ok` controls each added **2** entries (one summary, one proposed workflow), and the opt-in run added **2** more. Generation follows a genuinely completed task with its one tool |
+| Failed runs create no successful-run memory | **PASS** | The seven passing error rows kept **4 → 4** entries; the separately failed timeout row kept **6 → 6**. No bogus zero-tool workflow was generated |
+| Per-bot opt-out | **PASS (not global OFF)** | Both requests carried `hasMemoryBlock:false`, **4 → 4** entries stayed, task still Done, then opt-in was restored; both restored requests carried `hasMemoryBlock:true`, **4 → 6**, all four originals retained ([receipt](../qa/screens/installed-8/memory-controls.json)) |
+| Actual installed UI file export | **FAIL** | [21](../qa/screens/installed-8/21-memory-export-ui-result.png); API returned **200** with four entries (3,410 bytes), but Chromium reports **`canceled`, `receivedBytes:0`, zero files**. The API export is not substituted ([download receipt](../qa/screens/installed-8/memory-ui-export-attempt.json), [API baseline only](../qa/screens/installed-8/memory-api-export.json)) |
+| Genuine global OFF | **BLOCKED** | No supported packaged control. `packages/runtime-server/src/app.ts:321` defaults packaged features to `{ memory: true }`; per-bot OFF is a separate requirement and is not substituted |
+| Retention unless Forget is chosen | **PASS** | Opt-out kept every entry; turning memory back on retained all four baseline ids. No Forget was invoked in this run |
+
+### Voice #39 / FB10
+
+| Check | Outcome | Evidence / boundary |
+|---|---|---|
+| Packaged ON activation | **BLOCKED** | Transcription backend flag `1`, but GET `/api/transcription/status` → **404 `unknown_route`**, zero recording controls ([22](../qa/screens/installed-8/22-capabilities-on.png), [receipt](../qa/screens/installed-8/capabilities-on.json)) |
+| Real microphone recording → transcription → unsent draft | **BLOCKED** | Actual `getUserMedia({audio:true})` refused with **`NotAllowedError: Permission denied`**; no real recording, transcript or draft was produced. Scripted audio was not substituted |
+| Bad-key-specific disabled UI | **BLOCKED** | The status route is unmounted; no saved model key was replaced for this probe |
+| Genuine renderer-OFF installed UI | **BLOCKED** | Both OFF packaging attempts failed `read ECONNRESET`; no OFF installer exists ([attempt 1](../qa/screens/installed-8/build-local-off-attempt-1.txt), [attempt 2](../qa/screens/installed-8/build-local-off-attempt-2.txt)) |
+
+The installed composer consistently says "Voice input could not be checked." That
+is not a genuine transcription or OFF-renderer pass.
+
+### Browser #41 / FB7
+
+| Check | Outcome | Evidence / boundary |
+|---|---|---|
+| Packaged ON activation | **BLOCKED** | GET `/api/browser/session` → **200 `{enabled:false,session:null}`**; POST/open → **404 `browser_disabled`**; Browser tab says "Browser control is off" ([22](../qa/screens/installed-8/22-capabilities-on.png), [receipt](../qa/screens/installed-8/capabilities-on.json)) |
+| Navigate local fixture / live frames | **BLOCKED** | No session can open, so navigation never starts; no frame is claimed as a live browser view |
+| Human takeover / agent refusal with 409 / hand-back and resume | **BLOCKED** | A disabled-route 404 is not a takeover 409 |
+| Per-bot browser profile isolation | **BLOCKED** | No browser session or profile was created |
+| Quit closes browser sessions/processes | **BLOCKED** | No active browser session existed to clean up |
+| Genuine browser-driver OFF | **NOT RE-CERTIFIED** | Run 7's existing OFF-state observation is historical; this run did not produce or install a new OFF binary |
+
+Source inspection still identifies the packaging seam:
+`RuntimeServer.childEnv()` (`apps/desktop/src/shell/runtime-server.ts:109–149,545–591`)
+copies a fixed OS-variable allowlist, data paths and baked URLs, but does not
+forward the browser/transcription flags or browser configuration before spawning
+the packaged sidecar. This report records the installed behaviour and the seam; it
+does not fix or bypass it with a separately launched development runtime.
+
+### Preservation, secrecy and failed-driver evidence
+
+The final [`preservation-final.json`](../qa/screens/installed-8/preservation-final.json)
+(15:42:59.836Z) confirms the interim result in
+[`preservation-interim.json`](../qa/screens/installed-8/preservation-interim.json),
+which compares the original dev profile read-only against the Run-8 start baseline:
+original settings, **six tasks**, **three bots**, the entry count and every one of
+the **eight memory rows** are unchanged, and the historical `tier2-once.txt` and
+`run7-resume.txt` markers are still exactly **2 bytes, `xx`**; neither is claimed as
+this run's exactly-once evidence. The model-key, approval-key and account
+refresh-token fingerprints are unchanged. The **shared `device.token` fingerprint
+differs**, so the credential-preservation check is **FAIL**. G6 is explicitly
+abandoned: a fingerprint-only backup cannot restore the old token, overwriting
+shared credentials was not authorised, and the failure is published rather than
+hidden.
+
+The Run-8 [secrecy receipt](../qa/screens/installed-8/secrecy-run8.json)
+scans all **107** evidence and changed-doc files, the OCR text of all **46**
+screenshots, and **32** read-only installed-API payloads (settings, pairing,
+entitlement, bots, every task's events, memory and memory export). Exact,
+JSON-escaped, URI-encoded, base64/base64url and UTF-16 forms of the shared
+model/device/approval/account secrets, the private account password, pairing code
+and deep link, and the current loopback token were checked together with
+key/JWT/header/envelope patterns. All positive and negative controls passed and
+the scan found **zero matches**. The pairing-code fields in
+[03](../qa/screens/installed-8/03-web-code.png) are already covered by opaque black
+rectangles, and neither OCR nor byte scanning found a code. No credential value or
+OCR text is published.
+
+Preserved driver failures are not erased or counted as passes. They include a 30 s
+locator timeout while the real approval card rendered, a minimised/occluded window
+where Chromium silently dropped input, `execFileSync is not defined`, an incidental
+Enter activation during the restart probe, two `read ECONNRESET` packaging
+failures, and one infrastructure outage where the QA endpoint was not listening.
+The final acceptance runs used a verified-visible window and pointer-only
+controls. Several screenshots are byte-identical duplicates saved under two names;
+the [evidence README](../qa/screens/installed-8/README.md) lists them so no duplicate
+is read as an independent second proof.
+
+Final preserved state: paired trial workspace, original settings/tasks/bots/memory
+and historical markers unchanged, disposable QA memory retained at **six** entries
+for the QA Runtime Bot, no model switch, and no product code changed. No full
+regression-suite result is newly claimed by this docs/evidence run.
+
+| Checklist gate | Run-8 state | Reason |
+|---|---|---|
+| Q8 installed complete journey | **UNTICKED / BLOCKED** | Model failures now fail closed and checkpoint/pending pass, but rejection is defective, the UI memory export fails, and browser-ON/voice/global OFF remain blocked |
+| D11 sign-in/device authorization | **UNTICKED / HELD** | The existing account signs in, but a fresh-device pairing cannot be tested without replacing shared OS credentials |
+| FB7 browser | **UNTICKED / BLOCKED** | ON cannot activate; no navigation, frames, takeover, isolation or cleanup |
+| FB8 memory | **UNTICKED / FAILED + BLOCKED** | UI export canceled at 0 bytes; global OFF has no supported control |
+| FB10 voice | **UNTICKED / BLOCKED** | No transcription route, real microphone denied, no renderer-OFF installer |
+
+Only those five checklist rows are affected and all remain unticked. This is a
+docs/evidence-only change with no product code or fixes.
 
