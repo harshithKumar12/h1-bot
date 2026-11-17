@@ -1,5 +1,5 @@
-import type { EventDraft } from '@h1bot/contracts'
-import { classifyVendorError, vendorErrorMessage, type VendorSessionErrorLike } from './error-mapping.js'
+import type { EventDraft, H1BotError } from '@h1bot/contracts'
+import { toContractError, type VendorSessionErrorLike } from './error-mapping.js'
 import { redact } from './redact.js'
 import type { VendorEvent } from './types.js'
 
@@ -8,6 +8,7 @@ export type TerminalOutcome = 'succeeded' | 'failed' | 'interrupted'
 export interface MappedVendorEvent {
   readonly draft: EventDraft | null
   readonly terminal?: TerminalOutcome
+  readonly failure?: H1BotError
 }
 
 export interface MapperIdentity {
@@ -39,6 +40,8 @@ function jsonSafe(value: unknown): unknown {
  */
 export class RunEventMapper {
   private readonly toolNames = new Map<string, string>()
+  private readonly completedTexts = new Set<string>()
+  private lastStep?: { id: string | undefined; finish: string | undefined }
 
   constructor(
     private readonly identity: MapperIdentity,
@@ -65,6 +68,7 @@ export class RunEventMapper {
 
     switch (event.type) {
       case 'session.step.started':
+        this.lastStep = undefined
         return draft('step.start', {
           stepId: text(data, 'assistantMessageID'),
           agent: text(data, 'agent'),
@@ -73,6 +77,7 @@ export class RunEventMapper {
         })
 
       case 'session.step.ended':
+        this.lastStep = { id: text(data, 'assistantMessageID'), finish: text(data, 'finish') }
         return draft('step.end', {
           stepId: text(data, 'assistantMessageID'),
           finish: text(data, 'finish'),
@@ -83,13 +88,12 @@ export class RunEventMapper {
         })
 
       case 'session.step.failed': {
-        const error = this.vendorError(data.error)
-        return draft('error', {
-          class: classifyVendorError(this.errorLike(data.error)),
-          code: error.code,
-          message: error.message,
-          stepId: text(data, 'assistantMessageID'),
-        })
+        const failure = toContractError(this.errorLike(data.error), this.secrets)
+        return {
+          ...draft('error', { ...this.errorPayload(failure), stepId: text(data, 'assistantMessageID') }),
+          terminal: 'failed',
+          failure,
+        }
       }
 
       case 'session.text.delta':
@@ -100,7 +104,9 @@ export class RunEventMapper {
           delta: redact(text(data, 'delta') ?? '', this.secrets),
         })
 
-      case 'session.text.ended':
+      case 'session.text.ended': {
+        const messageId = text(data, 'assistantMessageID')
+        if (messageId && (text(data, 'text') ?? '').trim() !== '') this.completedTexts.add(messageId)
         return draft('agent.message', {
           kind: 'text.completed',
           messageId: text(data, 'assistantMessageID'),
@@ -108,6 +114,7 @@ export class RunEventMapper {
           text: redact(text(data, 'text') ?? '', this.secrets),
           final: true,
         })
+      }
 
       case 'session.reasoning.delta':
         return draft('agent.message', {
@@ -160,22 +167,17 @@ export class RunEventMapper {
           callId: id,
           name: this.toolNames.get(id) ?? 'unknown',
           ok: false,
-          error: this.vendorError(data.error),
+          error: this.errorPayload(toContractError(this.errorLike(data.error), this.secrets)),
           content: jsonSafe(data.content),
         })
       }
 
       case 'session.execution.failed': {
-        const error = this.vendorError(data.error)
+        const failure = toContractError(this.errorLike(data.error), this.secrets)
         return {
-          draft: {
-            taskId: this.identity.taskId,
-            botId: this.identity.botId,
-            type: 'error',
-            payload: jsonSafe(error),
-            ...(ts === undefined ? {} : { ts }),
-          },
+          ...draft('error', this.errorPayload(failure)),
           terminal: 'failed',
+          failure,
         }
       }
 
@@ -185,15 +187,22 @@ export class RunEventMapper {
           terminal: 'interrupted',
         }
 
-      case 'session.execution.succeeded':
-        return { ...draft('diagnostic', { kind: 'execution.succeeded' }), terminal: 'succeeded' }
+      case 'session.execution.succeeded': {
+        if (this.lastStep?.id && this.lastStep.finish === 'stop' && this.completedTexts.has(this.lastStep.id)) {
+          return { ...draft('diagnostic', { kind: 'execution.succeeded' }), terminal: 'succeeded' }
+        }
+        const failure = toContractError({ type: 'provider.invalid-output' })
+        return { ...draft('error', this.errorPayload(failure)), terminal: 'failed', failure }
+      }
 
-      case 'session.retry.scheduled':
+      case 'session.retry.scheduled': {
+        const at = num(data, 'at')
         return draft('retry.scheduled', {
           attempt: num(data, 'attempt'),
-          delay: num(data, 'delay'),
-          error: jsonSafe(data.error),
+          delay: at === undefined ? num(data, 'delay') : Math.max(0, at - (ts ?? Date.now())),
+          error: this.errorPayload(toContractError(this.errorLike(data.error), this.secrets)),
         })
+      }
 
       default:
         return { draft: null }
@@ -204,22 +213,12 @@ export class RunEventMapper {
     return value && typeof value === 'object' ? (value as VendorSessionErrorLike) : undefined
   }
 
-  private vendorError(value: unknown): {
-    readonly class: string
-    readonly code: string
-    readonly message: string
-    readonly status?: number
-    readonly retryAfterMs?: number
-  } {
-    const like = this.errorLike(value)
-    const status = typeof like?.status === 'number' ? like.status : undefined
-    const retryAfterMs = typeof like?.retryAfterMs === 'number' ? like.retryAfterMs : undefined
+  private errorPayload(error: H1BotError): Record<string, unknown> {
     return {
-      class: classifyVendorError(like),
-      code: typeof like?.type === 'string' ? `harness_${like.type}` : 'harness_error',
-      message: vendorErrorMessage(like, this.secrets),
-      ...(status === undefined ? {} : { status }),
-      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      class: error.kind,
+      code: error.code,
+      message: error.message,
+      ...error.details as Record<string, unknown> | undefined,
     }
   }
 }

@@ -212,7 +212,10 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
         handler(run.events[index] as EventEnvelope)
         index += 1
       }
-      if (run.finished) return
+      if (run.finished) {
+        if (run.failure) throw run.failure
+        return
+      }
       await this.waitForWork(run, signal)
     }
   }
@@ -324,6 +327,7 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       run.events.push(envelope)
       this.wake(run)
     }
+    if (mapped.failure) run.failure = mapped.failure
     if (mapped.terminal) this.finish(run, mapped.terminal)
   }
 
@@ -397,6 +401,9 @@ export class OpenCodeHarnessAdapter implements HarnessPort {
       )
     }
     this.recordModelCall(run)
+    if (outcome === 'interrupted') {
+      run.failure = new FatalError('The model run was interrupted before completion', { code: 'harness_interrupted' })
+    }
     run.status = outcome === 'succeeded' ? 'finished' : outcome === 'interrupted' ? 'stopped' : 'failed'
     run.finished = true
     this.revokeLease(run)

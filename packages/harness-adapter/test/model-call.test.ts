@@ -64,7 +64,7 @@ describe('model_call event (HX11)', () => {
       {
         type: 'session.step.ended',
         created: 4,
-        data: { assistantMessageID: 'm1', tokens: { prompt: 5, completion: 3 } },
+        data: { assistantMessageID: 'm1', finish: 'stop', tokens: { prompt: 5, completion: 3 } },
       },
       { type: 'session.execution.succeeded', created: 5, data: {} },
     ])
@@ -91,7 +91,7 @@ describe('model_call event (HX11)', () => {
     const { adapter } = await adapterWith([{ type: 'session.execution.succeeded', created: 1, data: {} }])
     const run = await adapter.start(start)
     const events: EventEnvelope[] = []
-    await adapter.stream(run.runId, (event) => events.push(event))
+    await expect(adapter.stream(run.runId, (event) => events.push(event))).rejects.toThrow('empty or malformed response')
     expect(events.filter((event) => event.type === 'model_call')).toHaveLength(0)
   })
 })

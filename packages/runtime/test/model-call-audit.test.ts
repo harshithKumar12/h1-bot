@@ -62,7 +62,7 @@ const runEvents: readonly VendorEvent[] = [
   {
     type: 'session.step.ended',
     created: 1_001,
-    data: { assistantMessageID: 'msg_1', tokens: { input: 120, output: 30 } },
+    data: { assistantMessageID: 'msg_1', finish: 'stop', tokens: { input: 120, output: 30 } },
   },
   { type: 'session.execution.succeeded', created: 1_002, data: {} },
 ]
@@ -102,7 +102,7 @@ describe('model_call audit rows (HX11)', () => {
     }
   })
 
-  test('a run with no text and no tokens writes no row', async () => {
+  test('an invalid run with no text and no tokens fails without an audit row', async () => {
     const harness = await harnessWith([{ type: 'session.execution.succeeded', created: 1, data: {} }])
     const f = await fixture({ harness })
     try {
@@ -115,7 +115,8 @@ describe('model_call audit rows (HX11)', () => {
         model: MODEL,
       })
       const result = await f.runtime.runTask(task.id)
-      expect(result.status).toBe('done')
+      expect(result.status).toBe('failed')
+      expect((await f.runtime.getTask(task.id))?.lastError?.code).toBe('model_endpoint_invalid_response')
       const rows = new SqliteAuditLog(f.runtime.database).query({
         taskId: task.id,
         type: 'model_call',
