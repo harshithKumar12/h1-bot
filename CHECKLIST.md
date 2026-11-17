@@ -45,7 +45,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] D8 Ctrl+, settings [S3]
 - [x] D9 F6 focus movement between regions [S3]
 - [x] D10 Esc closes or dismisses the current interaction [S3]
-- [x] D11 Sign-in and device authorization screens [S3, S9] (L7: app-side done; L9: the "Enter a code" screen redeems the typed code, a valid credential opens the workspace on relaunch, and wrong/used/expired codes each show a clear message - proven on the installed build in `docs/release/ACCEPTANCE.md` run 3)
+- [ ] D11 Sign-in and device authorization screens [S3, S9] (S10 Run 7: pairing/account subchecks PASS, but the overall acceptance tick is held; inherited run-3 evidence is not a Run-7 pass — [report](docs/release/ACCEPTANCE.md#run-7--2026-11-16))
 - [x] D12 Settings: model key entry (write-only), permissions, account [S3]
 - [x] D13 Plans, trial and expiry banners; locked states for new bots and tasks [S3]
 - [x] D14 Approval prompts UI [S3]
@@ -146,7 +146,7 @@ Tick an item only when it works end to end and its owner session has noted it in
 - [x] Q5 Origin, token and browser-access attack tests against local API [S10]
 - [x] Q6 Migration upgrade and rollback test [S10]
 - [x] Q7 Full user journey from website to first completed task [S10]
-- [x] Q8 Packaged six-step journey against a live control plane [L4] (L12: the installed build walks website sign-up → pairing code → deep-link pairing → bot → model settings → task approval → kill the runtime mid-task → relaunch → approve → done; run 5 re-ran the journey on the D1/D2 fix build and closed both defects with every row passing — `docs/release/ACCEPTANCE.md` run 5)
+- [ ] Q8 Packaged six-step journey against a live control plane [L4] (S10 Run 7 BLOCKED: saved model HTTP 429; controlled approval/crash/resume/exactly-once and D2 not re-certified; 429 incorrectly becomes Done with zero tools — [report](docs/release/ACCEPTANCE.md#run-7--2026-11-16))
 
 ## Harness adaptation (HX1 to HX16)
 Audit and design rule: `docs/HARNESS-ADAPTATION.md`, `docs/DECISIONS.md`. Ticked rows work end to end
@@ -197,8 +197,8 @@ These rows are gated by the feature flags added in this PR and each flag default
 - [ ] FB4 runbook engine and four runbooks
 - [ ] FB5 runbook UI in the sessions layout
 - [ ] FB6 approval by email link
-- [x] FB7 browser control and live view
-- [x] FB8 per-bot memory
+- [ ] FB7 browser control and live view (S10 Run 7 BLOCKED: packaged ON remains disabled; genuine OFF-only PASS is not navigation/frames/takeover/isolation/cleanup acceptance — [report](docs/release/ACCEPTANCE.md#run-7--2026-11-16))
+- [ ] FB8 per-bot memory (S10 Run 7: fixture management PASS only; UI export FAIL, bogus zero-tool learned memory FAIL; successful task generation/global OFF BLOCKED — [report](docs/release/ACCEPTANCE.md#run-7--2026-11-16))
 - [ ] FB9 proactive monitoring
-- [ ] FB10 voice input
+- [ ] FB10 voice input (S10 Run 7 BLOCKED: packaged transcription routes unavailable, real microphone denied, bad-key/draft unproven; genuine renderer-OFF installer packaging failed — [report](docs/release/ACCEPTANCE.md#run-7--2026-11-16))
 - [ ] FB11 computer use

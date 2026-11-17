@@ -1,0 +1,112 @@
+{
+  "rateLimit": {
+    "taskId": "task_cd7ad0d2-4447-4291-83bf-9aca49ed1057",
+    "responseStatus": 429,
+    "responseAt": "2026-11-16T16:08:51.391Z",
+    "errorCodes": [
+      "harness_provider.free-limit",
+      "harness_provider.free-limit"
+    ],
+    "state": "done",
+    "toolCalls": 0,
+    "toolResults": 0,
+    "markerExists": false,
+    "eventCount": 16,
+    "matchingScreenshot": "failure-pending-kill.png"
+  },
+  "settingsBefore": {
+    "status": 200,
+    "body": {
+      "endpoint": null,
+      "modelEndpoint": "http://127.0.0.1:20129/v1",
+      "model": {
+        "provider": "openai-compatible",
+        "model": "oc/deepseek-v4.1-flash-free"
+      },
+      "permissionLevel": null,
+      "hasKey": true
+    }
+  },
+  "d1": {
+    "oldPid": 18216,
+    "newPid": 8996,
+    "oldPort": "64366",
+    "newPort": "52944",
+    "blockedText": "H1bot\nLocal service stopped, restarting\n\nH1bot’s local service stopped. It is starting again on this computer; this window reconnects on its own.\n\nNothing is being shown from a sample workspace. Your bots and task history are still on this computer.\n\nRetry\nExport diagnostics",
+    "oldWorkspaceHidden": true,
+    "retryVisible": true,
+    "diagnosticsVisible": true,
+    "autoRecoveredMs": 44557,
+    "clickedRetry": false,
+    "settingsUnchanged": true
+  },
+  "settings": {
+    "status": 200,
+    "body": {
+      "endpoint": null,
+      "modelEndpoint": "http://127.0.0.1:20129/v1",
+      "model": {
+        "provider": "openai-compatible",
+        "model": "oc/deepseek-v4.1-flash-free"
+      },
+      "permissionLevel": null,
+      "hasKey": true
+    },
+    "passwordFieldEmpty": true,
+    "settingsUnchanged": true,
+    "waitedForSavedValues": true
+  },
+  "probes": {
+    "browserStatus": {
+      "status": 200,
+      "body": {
+        "enabled": false,
+        "session": null
+      }
+    },
+    "browserOpen": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "browser_disabled",
+          "message": "Browser control is not enabled in this build"
+        }
+      }
+    },
+    "transcription": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "unknown_route",
+          "message": "That route does not exist."
+        }
+      }
+    },
+    "recording": {
+      "allowed": false,
+      "name": "NotAllowedError",
+      "message": "Permission denied"
+    },
+    "tabs": [
+      "Automation",
+      "Browser",
+      "Review",
+      "Terminal",
+      "Memory"
+    ],
+    "microphoneButtons": 0
+  },
+  "d1Controls": {
+    "oldRuntimePid": 9028,
+    "workspaceHidden": true,
+    "clickedRetry": true,
+    "clickedNativeDiagnosticsExport": true,
+    "savedNativeFile": true,
+    "newRuntimePid": 21984,
+    "newPort": "60945",
+    "sameWindowRecovered": true,
+    "settingsUnchanged": true,
+    "nativeFileBytes": 1785,
+    "nativeGeneratedAt": "2026-11-16T16:45:31.512Z"
+  }
+}

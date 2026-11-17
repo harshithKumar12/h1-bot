@@ -1,0 +1,50 @@
+{
+  "measuredAt": "2026-11-16T18:02:58.281Z",
+  "earlierMeasurementAt": "2026-11-16T17:23:53.9828336Z",
+  "testedCommit": "53434debd77345fc1a66536616dae38a88728203",
+  "workflow": ".github/workflows/release-desktop.yml",
+  "runId": 43808580030,
+  "runUrl": "https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030",
+  "channel": "dev",
+  "measurements": [
+    {
+      "kind": "CI",
+      "file": "h1bot-0.0.0-windows-x64.exe",
+      "bytes": 169124319,
+      "sha256": "91a46f22ba5f8c0b27ae81792f6e2d4415c465f7f7248be6724e6f524c7a3c59",
+      "signature": "NotSigned",
+      "signerCertificatePresent": false,
+      "install": {
+        "arguments": "/S",
+        "observedExitCode": 0,
+        "evidence": "00-ci-installer-launch.png"
+      },
+      "manifestAndSHA256SUMSMatch": true,
+      "preservedCopyMatches": false,
+      "bitIdenticalToCI": true
+    },
+    {
+      "kind": "LocalON",
+      "file": "h1bot-0.0.0-windows-x64.exe",
+      "bytes": 170536556,
+      "sha256": "88773894f7f75394e449e1afc613cee8766d1befbb687d3cc4f945ecf7c9e12a",
+      "signature": "NotSigned",
+      "signerCertificatePresent": false,
+      "install": {
+        "arguments": "/S",
+        "observedExitCode": 0,
+        "evidence": "01-local-installer-launch.png"
+      },
+      "manifestAndSHA256SUMSMatch": false,
+      "preservedCopyMatches": true,
+      "bitIdenticalToCI": false
+    }
+  ],
+  "ciAcceptanceScope": "CI installer provenance, checksum, unsigned signing state, installation and launch only. Localhost application acceptance uses the separate LocalON rebuild.",
+  "macos": {
+    "job": "success",
+    "artifactId": 14200085045,
+    "installedOnThisHost": false,
+    "signingAndInstalledAcceptance": "NOT TESTED: Windows host"
+  }
+}

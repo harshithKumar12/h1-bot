@@ -1,0 +1,16 @@
+{
+  "apiStatus": 200,
+  "apiEntries": 4,
+  "firstUiFailure": "saveAs: canceled",
+  "defaultBehaviorUiFailure": "pending native download",
+  "suggestedFilename": "h1bot-memory-bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf.json",
+  "source": "manual fixtures; API export is not substituted for an installed UI file download",
+  "downloaded": false,
+  "status": "FAIL",
+  "chromeDownloadState": "canceled",
+  "receivedBytes": 0,
+  "totalBytes": 2559,
+  "filesObserved": 0,
+  "recordedAt": "2026-11-16T16:34:37.952Z",
+  "harness": "CDP allowAndName with raw Browser.downloadProgress; no API response is substituted for a downloaded UI file"
+}

@@ -1,0 +1,305 @@
+{
+  "conclusion": "success",
+  "createdAt": "2026-11-16T05:11:13Z",
+  "databaseId": 43808580030,
+  "displayTitle": "Release desktop",
+  "event": "workflow_dispatch",
+  "headBranch": "main",
+  "headSha": "53434debd77345fc1a66536616dae38a88728203",
+  "jobs": [
+    {
+      "completedAt": "2026-11-16T05:14:15Z",
+      "conclusion": "success",
+      "databaseId": 133104912771,
+      "name": "macos",
+      "startedAt": "2026-11-16T05:11:19Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-16T05:11:22Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-16T05:11:20Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:11:36Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v4",
+          "number": 2,
+          "startedAt": "2026-11-16T05:11:22Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:11:40Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@v2",
+          "number": 3,
+          "startedAt": "2026-11-16T05:11:36Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:11:44Z",
+          "conclusion": "success",
+          "name": "Install workspace",
+          "number": 4,
+          "startedAt": "2026-11-16T05:11:40Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:12:05Z",
+          "conclusion": "success",
+          "name": "Install the vendored harness",
+          "number": 5,
+          "startedAt": "2026-11-16T05:11:44Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:13:49Z",
+          "conclusion": "success",
+          "name": "Build the unsigned DMG",
+          "number": 6,
+          "startedAt": "2026-11-16T05:12:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:13:54Z",
+          "conclusion": "success",
+          "name": "Report the DMG and the SHA-256",
+          "number": 7,
+          "startedAt": "2026-11-16T05:13:49Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:14:11Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@v4",
+          "number": 8,
+          "startedAt": "2026-11-16T05:13:54Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:14:11Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@v2",
+          "number": 15,
+          "startedAt": "2026-11-16T05:14:11Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:14:12Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@v4",
+          "number": 16,
+          "startedAt": "2026-11-16T05:14:11Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:14:14Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 17,
+          "startedAt": "2026-11-16T05:14:12Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030/job/133104912771"
+    },
+    {
+      "completedAt": "2026-11-16T05:16:12Z",
+      "conclusion": "success",
+      "databaseId": 133104913030,
+      "name": "windows",
+      "startedAt": "2026-11-16T05:11:18Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-16T05:11:21Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-16T05:11:19Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:11:36Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v4",
+          "number": 2,
+          "startedAt": "2026-11-16T05:11:21Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:11:40Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@v2",
+          "number": 3,
+          "startedAt": "2026-11-16T05:11:36Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:12:06Z",
+          "conclusion": "success",
+          "name": "Install workspace",
+          "number": 4,
+          "startedAt": "2026-11-16T05:11:40Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:13:53Z",
+          "conclusion": "success",
+          "name": "Install the vendored harness",
+          "number": 5,
+          "startedAt": "2026-11-16T05:12:06Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:00Z",
+          "conclusion": "success",
+          "name": "Build the NSIS installer",
+          "number": 6,
+          "startedAt": "2026-11-16T05:13:53Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:01Z",
+          "conclusion": "success",
+          "name": "Compute the installer SHA-256",
+          "number": 7,
+          "startedAt": "2026-11-16T05:16:00Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:08Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@v4",
+          "number": 8,
+          "startedAt": "2026-11-16T05:16:01Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:08Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@v2",
+          "number": 15,
+          "startedAt": "2026-11-16T05:16:08Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:11Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@v4",
+          "number": 16,
+          "startedAt": "2026-11-16T05:16:08Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:11Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 17,
+          "startedAt": "2026-11-16T05:16:11Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030/job/133104913030"
+    },
+    {
+      "completedAt": "2026-11-16T05:16:55Z",
+      "conclusion": "success",
+      "databaseId": 133106574739,
+      "name": "publish",
+      "startedAt": "2026-11-16T05:16:16Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-16T05:16:18Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-16T05:16:17Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:26Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v4",
+          "number": 2,
+          "startedAt": "2026-11-16T05:16:18Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:50Z",
+          "conclusion": "success",
+          "name": "Run actions/download-artifact@v4",
+          "number": 3,
+          "startedAt": "2026-11-16T05:16:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:50Z",
+          "conclusion": "success",
+          "name": "Read the package version",
+          "number": 4,
+          "startedAt": "2026-11-16T05:16:50Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:51Z",
+          "conclusion": "success",
+          "name": "Write download manifest and checksums",
+          "number": 5,
+          "startedAt": "2026-11-16T05:16:50Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:52Z",
+          "conclusion": "success",
+          "name": "Upload the manifest for the release owner",
+          "number": 6,
+          "startedAt": "2026-11-16T05:16:51Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:52Z",
+          "conclusion": "skipped",
+          "name": "Attach installers to a tagged GitHub release",
+          "number": 7,
+          "startedAt": "2026-11-16T05:16:52Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:52Z",
+          "conclusion": "skipped",
+          "name": "Mirror installers and update metadata to the download host",
+          "number": 8,
+          "startedAt": "2026-11-16T05:16:52Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:52Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@v4",
+          "number": 16,
+          "startedAt": "2026-11-16T05:16:52Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-16T05:16:52Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 17,
+          "startedAt": "2026-11-16T05:16:52Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030/job/133106574739"
+    }
+  ],
+  "status": "completed",
+  "updatedAt": "2026-11-16T05:16:55Z",
+  "url": "https://github.com/harshithKumar12/h1-bot/actions/runs/43808580030",
+  "workflowName": "Release desktop",
+  "workflowPath": ".github/workflows/release-desktop.yml"
+}

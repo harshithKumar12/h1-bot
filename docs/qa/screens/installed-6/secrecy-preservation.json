@@ -1,0 +1,45 @@
+{
+  "scannedAt": "2026-11-16T18:45:58.236Z",
+  "status": "PASS",
+  "positiveControls": 8,
+  "negativeControlPassed": true,
+  "filesScanned": 124,
+  "fileBytesScanned": 53134032,
+  "screenshotOCRCount": 56,
+  "apiResponsesScanned": 15,
+  "credentialValuesPrinted": false,
+  "matches": [],
+  "scope": "Exact OS model/device/approval secrets plus private password/pairing/link and loopback token; raw, JSON, URI, base64 and UTF-16 representations; key/JWT/header/OS-envelope patterns; runtime SQLite/WAL, captured logs, API settings/tasks/all events/memory and exports, native diagnostics, changed docs/evidence and local screenshot OCR. OCR is supplemented by manual screenshot review.",
+  "preservation": {
+    "checkedAt": "2026-11-16T18:45:58.214Z",
+    "settingsUnchanged": true,
+    "sharedSecretsUnchanged": true,
+    "paired": true,
+    "plan": "trial",
+    "online": true,
+    "workspaceVisible": true,
+    "taskCount": 6,
+    "originalMemoryEntries": 8,
+    "originalMemoryOptIn": true,
+    "captured429MemoryUnchanged": true,
+    "fixtureMemoryEntries": 0,
+    "fixtureMemoryOptIn": false,
+    "markers": [
+      {
+        "file": "tier2-once.txt",
+        "bytes": 2,
+        "content": "xx",
+        "exactlyOnceClaimed": false
+      },
+      {
+        "file": "run7-resume.txt",
+        "bytes": 2,
+        "content": "xx",
+        "exactlyOnceClaimed": false
+      }
+    ],
+    "zeroTool429MarkerAbsent": true,
+    "offInstallerInstalled": false,
+    "onReinstallNecessary": false
+  }
+}

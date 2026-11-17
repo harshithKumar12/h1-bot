@@ -1,0 +1,49 @@
+{
+  "artifacts": [
+    {
+      "created_at": "2026-11-16T05:14:11Z",
+      "expired": false,
+      "id": 14200085045,
+      "name": "h1bot-macos",
+      "size_in_bytes": 352373633,
+      "updated_at": "2026-11-16T05:14:11Z",
+      "workflow_run": {
+        "head_branch": "main",
+        "head_repository_id": 1445637695,
+        "head_sha": "53434debd77345fc1a66536616dae38a88728203",
+        "id": 43808580030,
+        "repository_id": 1445637695
+      }
+    },
+    {
+      "created_at": "2026-11-16T05:16:08Z",
+      "expired": false,
+      "id": 14199253656,
+      "name": "h1bot-windows",
+      "size_in_bytes": 169325748,
+      "updated_at": "2026-11-16T05:16:08Z",
+      "workflow_run": {
+        "head_branch": "main",
+        "head_repository_id": 1445637695,
+        "head_sha": "53434debd77345fc1a66536616dae38a88728203",
+        "id": 43808580030,
+        "repository_id": 1445637695
+      }
+    },
+    {
+      "created_at": "2026-11-16T05:16:52Z",
+      "expired": false,
+      "id": 14199024026,
+      "name": "h1bot-downloads",
+      "size_in_bytes": 554592,
+      "updated_at": "2026-11-16T05:16:52Z",
+      "workflow_run": {
+        "head_branch": "main",
+        "head_repository_id": 1445637695,
+        "head_sha": "53434debd77345fc1a66536616dae38a88728203",
+        "id": 43808580030,
+        "repository_id": 1445637695
+      }
+    }
+  ]
+}

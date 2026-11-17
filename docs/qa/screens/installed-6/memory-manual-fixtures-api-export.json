@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "botId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+  "exportedAt": 1794846665042,
+  "usage": {
+    "entries": 4,
+    "bytes": 711,
+    "budgetBytes": 262144
+  },
+  "entries": [
+    {
+      "id": "mem_61fbdc3a-38c6-4b37-af00-69a502811057",
+      "scope": "bot",
+      "scopeId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+      "key": "QA MANUAL FIXTURE - dismiss workflow",
+      "kind": "workflow",
+      "value": {
+        "version": 1,
+        "name": "QA manual workflow to dismiss",
+        "goal": "Management fixture only, not learned from a task",
+        "todos": [
+          {
+            "title": "Manual fixture step"
+          }
+        ],
+        "source": "QA manual API fixture"
+      },
+      "tags": [
+        "qa",
+        "manual-fixture"
+      ],
+      "status": "dismissed",
+      "bytes": 237,
+      "createdAt": 1794846528318,
+      "updatedAt": 1794846567603
+    },
+    {
+      "id": "mem_ca7ba4e6-a1b9-4bf0-b5d4-5a189bdf2e53",
+      "scope": "bot",
+      "scopeId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+      "key": "QA MANUAL FIXTURE - confirm workflow",
+      "kind": "workflow",
+      "value": {
+        "version": 1,
+        "name": "QA manual workflow to confirm",
+        "goal": "Management fixture only, not learned from a task",
+        "todos": [
+          {
+            "title": "Manual fixture step"
+          }
+        ],
+        "source": "QA manual API fixture"
+      },
+      "tags": [
+        "qa",
+        "manual-fixture"
+      ],
+      "status": "confirmed",
+      "bytes": 237,
+      "createdAt": 1794846528287,
+      "updatedAt": 1794846567485
+    },
+    {
+      "id": "mem_86d35163-3459-40cb-8bab-55a10b4cc702",
+      "scope": "bot",
+      "scopeId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+      "key": "QA MANUAL FIXTURE - editable fact",
+      "kind": "fact",
+      "value": "Manually seeded QA fixture edited to cedar-violet-seven.",
+      "tags": [
+        "qa",
+        "manual-fixture"
+      ],
+      "bytes": 107,
+      "createdAt": 1794846528207,
+      "updatedAt": 1794846562415
+    },
+    {
+      "id": "mem_a1226f62-584b-403e-8184-3796a9c7b48e",
+      "scope": "bot",
+      "scopeId": "bot_a69839b1-3e45-4c8a-b4c9-e918d167efaf",
+      "key": "QA MANUAL FIXTURE - disposable summary",
+      "kind": "summary",
+      "value": "Manually seeded QA summary. This is not produced by a successful bot task.",
+      "tags": [
+        "qa",
+        "manual-fixture"
+      ],
+      "bytes": 130,
+      "createdAt": 1794846528247,
+      "updatedAt": 1794846528247
+    }
+  ]
+}
