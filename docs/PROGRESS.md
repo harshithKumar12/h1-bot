@@ -2745,3 +2745,54 @@ B1/5-second harness flake was chased; no fresh full-suite result is claimed.
 all **unticked**. D11 pairing subchecks passed, but its overall acceptance tick is
 held. The report/evidence is a **docs-only change with no product fixes**; generated web
 files, nested lockfile churn, `graft/`, private QA helpers and binaries are excluded.
+
+### Merge captain - two-PR round (#42, #43), 2026-11-17
+
+Fresh clone at `53434de`; root and `packages/opencode-core` installs clean. Only #42 and #43 were in
+scope; #38, #37, #36, #35, #34 and #32 were left untouched, and `main` was never force-pushed.
+
+Merged in order, each rebased onto the latest `main` first, with gates on the branch:
+
+| PR | Branch | Merge commit | lint | typecheck | test | build |
+|---|---|---|---|---|---|---|
+| #42 | `fix/model-endpoint-errors` | `5728377` | 0 | 0 | 0 (1846 pass / 0 fail / 13 skip) | 0 |
+| #43 | `s10-7-installed-evidence` | `892ea61` | docs only | docs only | docs only | docs only |
+
+**#42 (`35bf217`) - false Done on endpoint errors.** The rebase was a no-op (the head already sat on
+`53434de`) with no conflicts and no lockfile or package changes. Tests cover 401/403/402 (fatal
+`model_endpoint_rejected` with `needsUser`), 429/5xx (retryable), timeouts and transport/internal
+errors, and empty, whitespace, malformed, bare-success, missing/malformed `finish`, length,
+tool-call, content-filter and wrong-step responses (terminal `failed`, `model_endpoint_invalid_response`).
+Budget exhaustion (5 attempts, 4 `retry.scheduled`, `retry.exhausted` diagnostic) and the 2-invalid-response
+cap never reach Done; a 429 followed by a valid reply recovers and honours `Retry-After`; retry events
+carry no endpoint, key or body. The existing-test edits extend assertions (streamed steps and model-call
+rows now need a real completion) and rename one test; no test was deleted, skipped or weakened. The
+opt-in real-core e2e (`H1BOT_HARNESS_E2E=1`, the same gate the existing OpenAI-compatible file uses)
+passes 10/10. CI `checks` SUCCESS; the only red is `macOS universal .dmg`, the known bad runner label.
+
+**#43 (`8dab574`) - Run 7 docs and evidence.** Docs and evidence only: 56 PNG, 20 JSON, 5 TXT and one
+README under `docs/qa/screens/installed-6/`, plus `CHECKLIST.md`, `docs/PROGRESS.md` and
+`docs/release/ACCEPTANCE.md`; no source, tests or lockfiles, and the added text files scan clean for
+secrets. It rebased onto `5728377` cleanly (`261d4f4`). The PR body asks for the PR to stay unmerged and
+two of its sentences said so; the merge brief overrides that, so only those two publication-status
+sentences now say the change carries docs/evidence and no product fixes. All committed evidence files
+and every changed `CHECKLIST.md` row were re-checked byte-identical to the author's commit, and CI
+`checks` passed in 2m45s.
+
+**Run 7 remains historical.** The merged tree records Run 7 as **FAILED / BLOCKED** for installed `main`
+`53434de`, keeps Q8, D11, FB7, FB8 and FB10 unticked, and leaves the false-Done, bogus-learning,
+memory-export, browser-ON and voice evidence as captured. #42's fix has **not** been retested by any
+installed acceptance run, and this report does not claim otherwise.
+
+**Post-merge gates on `892ea61`.** Root and `packages/opencode-core` installs exit 0 (no dependency
+changes; the core lockfile's LF/CRLF churn was reverted); lint 0; typecheck 0; build 0 (generated web
+files reverted); `bun run smoke:real` PASS 15/15 in 23.7 s. The parallel root `bun run test` exited 1
+three times on the same known WP-H budget test hitting its 5 s limit under load (5637.97 ms, 5081.00 ms,
+5594.77 ms); that test passes alone in 0.9-1.1 s (3/3), `packages/runtime-server` alone is 155 pass /
+1 skip / 0 fail, the same flake is already recorded in the four-PR round above, and #42 does not touch
+that test's 99-tool-call path. Running every package sequentially is green: 1846 pass / 0 fail /
+13 skip (design-tokens 4, contracts 83, notifier 44, harness-adapter 117+10 skip, automation 328+1 skip,
+web 98, safety 387, sandbox 27, api 121+1 skip, runtime 156, runtime-server 155+1 skip, desktop 326).
+
+**Hygiene.** No secrets, installers or acceptance runs; no force-push of `main`; lockfiles preserved;
+no tests deleted or weakened.
