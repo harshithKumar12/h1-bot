@@ -1,0 +1,20 @@
+{
+  "version": "0.0.0",
+  "channel": "dev",
+  "publishedAt": "2026-11-17T05:26:00.579Z",
+  "baseUrl": "https://downloads.h1bot.app",
+  "files": [
+    {
+      "platform": "windows",
+      "file": "h1bot-0.0.0-windows-x64.exe",
+      "sha256": "5158e8a1cf2b7a91e6a35a8fd2f7fb2ea3bf80d3705c798043481cc98f493051",
+      "size": 169125538
+    },
+    {
+      "platform": "macos",
+      "file": "h1bot-0.0.0-macos-arm64.dmg",
+      "sha256": "11210bdac2226b6d8cbbda364a0e80ccbee5e6d71dc3580a904895aa37853b46",
+      "size": 179410407
+    }
+  ]
+}

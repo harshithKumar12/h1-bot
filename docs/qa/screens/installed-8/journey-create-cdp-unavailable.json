@@ -1,0 +1,6 @@
+{
+  "result": "DRIVER FAILURE — not acceptance",
+  "command": "bun D:\\Temp\\opencode\\run8\\journey8.mjs create",
+  "observation": "The installed-app CDP endpoint was unavailable before any New bot or settings action. The driver failed after its bounded readiness check. No bot/task was created by this attempt.",
+  "nextAction": "Launch the same installed disposable-profile app explicitly before retrying the UI segment."
+}

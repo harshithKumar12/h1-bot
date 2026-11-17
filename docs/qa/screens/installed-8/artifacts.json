@@ -1,0 +1,68 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "ciRun": "https://github.com/harshithKumar12/h1-bot/actions/runs/44023292040",
+  "measuredAt": "2026-11-17T10:11:21.565Z",
+  "result": "PASS — provenance/hash/install launch only; both Windows installers are unsigned",
+  "ci": {
+    "file": "h1bot-0.0.0-windows-x64.exe",
+    "bytes": 169125538,
+    "sha256": "5158e8a1cf2b7a91e6a35a8fd2f7fb2ea3bf80d3705c798043481cc98f493051",
+    "signature": "NotSigned",
+    "signerCertificatePresent": false,
+    "measuredAt": "2026-11-17T10:09:34.7910314Z",
+    "manifestSizeAndHashMatch": true,
+    "installerChecksumMatch": true,
+    "publishedChecksumsMatch": true,
+    "initialSilentInstall": {
+      "arguments": "/S",
+      "exitCode": 0,
+      "evidence": "Initial Run-8 installer execution record and 00-ci-installer-launch.png; not reinstalled during active tests"
+    },
+    "installedAcceptanceScope": "Artifact provenance and launch only; live local-control-plane/model checks used the separately installed localhost ON build"
+  },
+  "localhostOn": {
+    "file": "h1bot-0.0.0-windows-x64.exe",
+    "bytes": 170537185,
+    "sha256": "10bcdb7d1bc087e01883abc4f68dfe841f313bf66d6bfb3ae90be2c555f38516",
+    "signature": "NotSigned",
+    "signerCertificatePresent": false,
+    "measuredAt": "2026-11-17T10:09:39.3305588Z",
+    "preservedCopy": "ci-8/local-on/h1bot-0.0.0-windows-x64.exe",
+    "initialSilentInstall": {
+      "arguments": "/S",
+      "exitCode": 0,
+      "evidence": "Run-8 localhost ON installation record plus installed runtime/UI evidence; no OFF installer was installed"
+    }
+  },
+  "rendererOffInstaller": {
+    "result": "BLOCKED",
+    "packagingAttempts": 2,
+    "installed": false,
+    "reason": "Both completed attempts exited 1 with read ECONNRESET; do not treat stale dist/installers output as an OFF artifact"
+  },
+  "logs": [
+    {
+      "publicFile": "build-local-on.txt",
+      "bytes": 3636,
+      "sha256": "440d06e89fdde250fe380c4c71302cc68a17ac2a63e1026a257e6ea4922b8a04",
+      "exitCode": 0,
+      "normalizedUtf8AndAnsiRemoved": true
+    },
+    {
+      "publicFile": "build-local-off-attempt-1.txt",
+      "bytes": 3235,
+      "sha256": "91a6884cc0d29d253ab1828670e35ccbf3e3b7941839563679cb6cda714b87c2",
+      "exitCode": 1,
+      "normalizedUtf8AndAnsiRemoved": true
+    },
+    {
+      "publicFile": "build-local-off-attempt-2.txt",
+      "bytes": 2861,
+      "sha256": "8cb421ce903b50fc1abf02ad9a73802260ca9eb6fbde72fd57225ce76d7deab6",
+      "exitCode": 1,
+      "normalizedUtf8AndAnsiRemoved": true
+    }
+  ],
+  "configurationEvidence": "build-launch-configuration.json",
+  "macOSInstalledAcceptance": "Not run on this Windows host"
+}

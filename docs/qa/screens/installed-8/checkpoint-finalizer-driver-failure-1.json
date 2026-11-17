@@ -1,0 +1,8 @@
+{
+  "result": "DRIVER FAILURE — not task acceptance",
+  "command": "bun D:\\Temp\\opencode\\run8\\finalize-checkpoint.mjs",
+  "taskId": "task_fbdecca7-14ac-4237-be76-e230ab37259e",
+  "exitCode": 1,
+  "observation": "After waiting for terminal state, the finalizer reloaded the renderer and checked its selected conversation before workspace initialization settled. The Message QA Journey Bot locator timed out after 30 seconds. No extra task, tool call, approval or fake-scenario reset was performed.",
+  "correction": "Wait for the real workspace after reload, then select and verify the named conversation and composer; re-read the same terminal task."
+}

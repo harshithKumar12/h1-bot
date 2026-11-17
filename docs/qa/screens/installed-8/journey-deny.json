@@ -1,0 +1,523 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "installer": "localhost-URL ON",
+  "result": "FAIL",
+  "key": "run8-deny-1794926278211",
+  "markerPath": "D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt",
+  "source": "Installed app UI plus APIs, SQLite, fake-model requests and marker bytes",
+  "at": "2026-11-17T14:37:58.316Z",
+  "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+  "beforeDecision": {
+    "markerExists": false,
+    "openApprovals": 1,
+    "taskState": "waiting_approval",
+    "at": "2026-11-17T14:38:08.545Z"
+  },
+  "clickedAt": "2026-11-17T14:38:08.547Z",
+  "final": {
+    "task": {
+      "id": "task_1894a40d-7619-46d5-81de-98560142e545",
+      "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+      "goal": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+      "state": "failed",
+      "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+      "permissionLevel": "workspace_write",
+      "model": {
+        "provider": "openai-compatible",
+        "model": "run8-fake"
+      },
+      "attempts": 1,
+      "maxAttempts": 3,
+      "createdAt": 1794926284824,
+      "updatedAt": 1794926288622,
+      "todos": [
+        {
+          "id": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+          "title": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+          "status": "in_progress"
+        }
+      ],
+      "totalTodos": 1,
+      "doneTodos": 0,
+      "lastCheckpointId": "cp_f107e833-96f6-420c-a70a-1101a608640b",
+      "instructions": "",
+      "lease": {
+        "owner": "LAPTOP-BPHDFPIV:8940:run_670fea15-74fd-41af-a54e-0581877d2c46",
+        "expiresAt": 1794926301848,
+        "heartbeatAt": 1794926286848
+      },
+      "progress": {
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "state": "failed",
+        "totalTodos": 1,
+        "doneTodos": 0,
+        "steps": 1,
+        "attempts": 1,
+        "currentTodoId": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+        "lastCheckpointId": "cp_f107e833-96f6-420c-a70a-1101a608640b"
+      },
+      "steps": [
+        {
+          "id": "step_34c65d1a-77de-405b-80d7-72e836e424fe",
+          "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+          "seq": 1,
+          "label": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+          "state": "running",
+          "attempts": 1,
+          "startedAt": 1794926284858,
+          "todoId": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+          "idempotencyKey": "task_1894a40d-7619-46d5-81de-98560142e545:todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454"
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "cp_f107e833-96f6-420c-a70a-1101a608640b",
+          "label": "before Run 8 deny: reject the gated marker append and prove nothing ran.",
+          "createdAt": 1794926284877
+        }
+      ],
+      "approvals": [
+        {
+          "id": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+          "requestId": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+          "toolCall": {
+            "name": "shell",
+            "input": {
+              "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\""
+            }
+          },
+          "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+          "outcome": "rejected",
+          "createdAt": 1794926287068,
+          "resolvedAt": 1794926288617
+        }
+      ]
+    },
+    "approvals": [
+      {
+        "id": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "requestId": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "toolCall": {
+          "name": "shell",
+          "input": {
+            "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\""
+          }
+        },
+        "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+        "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+        "createdAt": 1794926287068,
+        "expiresAt": 1794928087068,
+        "mandatory": true,
+        "outcome": "rejected",
+        "decidedAt": 1794926288617
+      },
+      {
+        "id": "apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "requestId": "apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "toolCall": {
+          "name": "shell",
+          "input": {
+            "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\""
+          }
+        },
+        "workspaceDir": "D:\\Temp\\opencode\\run8\\workspace",
+        "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+        "createdAt": 1794926288783,
+        "expiresAt": 1794928088783,
+        "mandatory": true
+      }
+    ],
+    "events": [
+      {
+        "id": "84e45121-0e45-4f57-8158-12dc8e3742bd",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 1,
+        "type": "task.created",
+        "ts": 1794926284825,
+        "payload": {
+          "goal": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+          "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd"
+        }
+      },
+      {
+        "id": "5df45adb-5c43-46e3-8fa4-f419208d25cf",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 2,
+        "type": "diagnostic",
+        "ts": 1794926284844,
+        "payload": {
+          "reason": "lease.acquired",
+          "owner": "LAPTOP-BPHDFPIV:8940:run_670fea15-74fd-41af-a54e-0581877d2c46"
+        }
+      },
+      {
+        "id": "1a7a9f42-6c8a-4f51-889e-7e79b74a5f5b",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 3,
+        "type": "task.state",
+        "ts": 1794926284848,
+        "payload": {
+          "from": "queued",
+          "to": "running"
+        }
+      },
+      {
+        "id": "09a26b7d-360c-4136-91b3-65fce0344929",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 4,
+        "type": "preflight.planned",
+        "ts": 1794926284854,
+        "payload": {
+          "todos": 1,
+          "asks": 0
+        }
+      },
+      {
+        "id": "bcb7213a-7c3f-4cff-92ed-7dd982a80090",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 5,
+        "type": "step.start",
+        "ts": 1794926284860,
+        "payload": {
+          "stepId": "step_34c65d1a-77de-405b-80d7-72e836e424fe",
+          "todoId": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+          "label": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+          "attempt": 0,
+          "resumed": false
+        }
+      },
+      {
+        "id": "d67f0804-39ef-4c84-9611-f6611ade751e",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 6,
+        "type": "todo.updated",
+        "ts": 1794926284863,
+        "payload": {
+          "todos": [
+            {
+              "id": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+              "title": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "id": "4e4ee2f6-8e58-4d39-bfef-421917136190",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 7,
+        "type": "checkpoint.saved",
+        "ts": 1794926284878,
+        "payload": {
+          "checkpointId": "cp_f107e833-96f6-420c-a70a-1101a608640b",
+          "stepId": "step_34c65d1a-77de-405b-80d7-72e836e424fe",
+          "label": "before Run 8 deny: reject the gated marker append and prove nothing ran.",
+          "state": {
+            "phase": "before",
+            "todoId": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+            "todos": [
+              {
+                "id": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+                "title": "Run 8 deny: reject the gated marker append and prove nothing ran.",
+                "status": "in_progress"
+              }
+            ]
+          },
+          "snapshot": {
+            "files": 8,
+            "bytes": 62
+          }
+        }
+      },
+      {
+        "id": "c9f49366-3d3f-4db3-b039-12c15fec8645",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 8,
+        "type": "diagnostic",
+        "ts": 1794926284883,
+        "payload": {
+          "reason": "step.attempt",
+          "stepId": "step_34c65d1a-77de-405b-80d7-72e836e424fe",
+          "todoId": "todo_e7a1fa1c-b997-49bc-ae5c-92a8a89d5454",
+          "attempt": 1
+        }
+      },
+      {
+        "id": "eb688321-2f82-43e2-8c86-d0a8b5a50db1",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 9,
+        "type": "step.start",
+        "ts": 1794926287040,
+        "payload": {
+          "stepId": "msg_1e9f19897001Ef5Ceti6JwV51j",
+          "agent": "build",
+          "model": {
+            "id": "run8-fake",
+            "providerID": "openai-compatible",
+            "variant": "default"
+          },
+          "startedAt": 1794926287014
+        }
+      },
+      {
+        "id": "d14bda18-c277-4044-a03b-3063f5d9ebae",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 10,
+        "type": "tool.call",
+        "ts": 1794926287049,
+        "payload": {
+          "callId": "call_run8_1",
+          "name": "bash",
+          "input": {
+            "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\"",
+            "description": "Append the Run-8 unique marker exactly once"
+          },
+          "executed": false
+        }
+      },
+      {
+        "id": "2861f542-a0f3-4f7d-9d9b-a392cf771084",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 11,
+        "type": "approval.request",
+        "ts": 1794926287068,
+        "payload": {
+          "requestId": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+          "toolCall": {
+            "name": "shell",
+            "input": {
+              "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\""
+            }
+          },
+          "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+          "expiresAt": 1794928087068
+        }
+      },
+      {
+        "id": "dc48c60f-1e65-4b66-b823-808a6f1ecfc2",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 12,
+        "type": "task.state",
+        "ts": 1794926287071,
+        "payload": {
+          "from": "running",
+          "to": "waiting_approval"
+        }
+      },
+      {
+        "id": "be5bd638-5330-46f6-9eca-6e83392eec0d",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 13,
+        "type": "approval.resolved",
+        "ts": 1794926288618,
+        "payload": {
+          "requestId": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+          "outcome": "rejected"
+        }
+      },
+      {
+        "id": "f253e427-f968-44a9-b313-f09a01d27898",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 14,
+        "type": "task.state",
+        "ts": 1794926288623,
+        "payload": {
+          "from": "waiting_approval",
+          "to": "failed"
+        }
+      },
+      {
+        "id": "f611d27a-4d30-47a0-968f-ee26dd264ea2",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 15,
+        "type": "tool.result",
+        "ts": 1794926288632,
+        "payload": {
+          "callId": "call_run8_1",
+          "name": "bash",
+          "ok": false,
+          "error": {
+            "class": "fatal",
+            "code": "harness_unknown",
+            "message": "Tool call shell was rejected by the approver"
+          }
+        }
+      },
+      {
+        "id": "6fe391d6-21dd-4089-9b74-518bba8378ae",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 16,
+        "type": "step.end",
+        "ts": 1794926288644,
+        "payload": {
+          "stepId": "msg_1e9f19897001Ef5Ceti6JwV51j",
+          "finish": "tool-calls",
+          "rawFinish": "tool_calls",
+          "tokens": {
+            "input": 0,
+            "output": 0,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          },
+          "cost": 0
+        }
+      },
+      {
+        "id": "1b30d607-fc8c-4480-8653-4a8285d91e64",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 17,
+        "type": "step.start",
+        "ts": 1794926288733,
+        "payload": {
+          "stepId": "msg_1e9f19f200014kORabBv2ycxIX",
+          "agent": "build",
+          "model": {
+            "id": "run8-fake",
+            "providerID": "openai-compatible",
+            "variant": "default"
+          },
+          "startedAt": 1794926288685
+        }
+      },
+      {
+        "id": "152d0b72-3443-42c1-ac53-0ba24850b3b8",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 18,
+        "type": "tool.call",
+        "ts": 1794926288750,
+        "payload": {
+          "callId": "call_run8_2",
+          "name": "bash",
+          "input": {
+            "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\"",
+            "description": "Append the Run-8 unique marker exactly once"
+          },
+          "executed": false
+        }
+      },
+      {
+        "id": "b8b2ef5d-a1c0-43a4-904d-d7bdb035438f",
+        "taskId": "task_1894a40d-7619-46d5-81de-98560142e545",
+        "botId": "bot_4ad835a4-065f-4dc7-9fb8-c96d7d2650cd",
+        "seq": 19,
+        "type": "approval.request",
+        "ts": 1794926288784,
+        "payload": {
+          "requestId": "apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb",
+          "toolCall": {
+            "name": "shell",
+            "input": {
+              "command": "node -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\""
+            }
+          },
+          "reason": "mandatory_tier3_approval:invalid_or_outside_path",
+          "expiresAt": 1794928088783
+        }
+      }
+    ],
+    "uiText": "H1bot\nQB\nQA Journey Bot\nStopped with an error\njust now\nQB\nQA Runtime Bot\nModel endpoint returned an empty or malformed response\n5h ago\nPlugins\n0\nS1\ns10-7-1794831491919@example.test\nTrial ends 26 Nov, 17:48\nQB\nQA Journey Bot\nFailed\n\nD:\\Temp\\opencode\\run8\\workspace\nWorkspace write\n\nYou're offline.\n\nH1bot works until 18 Nov, 11:07, then needs to reconnect.\n\nFailed\nRun 8 deny: reject the gated marker append and prove nothing ran.\n0 of 1 steps\n\nRun 8 checkpoint: approve one marker append, then verify completion without repeating it.\n\n15:28\n\nbefore Append the unique marker exactly once after approval\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-checkpoint-1794909485706.txt','x')\"\n\nApproved at 15:34\n\nThe approved marker append completed.\n\n15:34\n\nafter Append the unique marker exactly once after approval\n\nbefore Verify completion without any further side effect\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n15:39\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached\n\n15:39\n\nThe remaining verification is complete; no second append was requested.\n\n15:39\n\nafter Verify completion without any further side effect\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:09\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached\n\n19:09\n\nStopped (error · model_endpoint_transport): Model endpoint could not be reached\n\n19:10\n\nStopped (retryable · model_endpoint_transport): Model endpoint could not be reached (retry budget exhausted after 3 attempts)\n\n19:10\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:29\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794923992695.txt','x')\"\n\nApproved at 19:39\n\nThe approved marker append completed.\n\n19:39\n\nafter Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:41\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794924666235.txt','x')\"\n\nApproved at 19:41\n\nThe approved marker append completed.\n\n19:41\n\nafter Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:45\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794924910497.txt','x')\"\n\nApproved at 19:45\n\nThe approved marker append completed.\n\n19:45\n\nafter Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n19:52\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794925333516.txt','x')\"\n\nExpired at 19:56\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794925333516.txt','x')\"\n\nApproved at 19:58\n\nThe approved marker append completed.\n\n19:58\n\nafter Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nprobe\n\n20:02\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n20:02\n\nRun 8 pending: approve one marker append, then verify completion without repeating it.\n\n20:07\n\nbefore Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-pending-1794926227477.txt','x')\"\n\nApproved at 20:07\n\nThe approved marker append completed.\n\n20:07\n\nafter Run 8 pending: approve one marker append, then verify completion without repeating it.\n\nRun 8 deny: reject the gated marker append and prove nothing ran.\n\n20:08\n\nbefore Run 8 deny: reject the gated marker append and prove nothing ran.\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\"\n\nRejected at 20:08\n\nbash\nnode -e \"require('fs').appendFileSync('D:/Temp/opencode/run8/workspace/run8-deny-1794926278211.txt','x')\"\n\nExpired at 20:08\n\nVoice input could not be checked.\n\nCtrl+Enter sends. Attachments stay on this computer.\n\nRejected",
+    "taskSummary": "Failed\nRun 8 deny: reject the gated marker append and prove nothing ran.\n0 of 1 steps",
+    "visibleApprovalSections": 0,
+    "settledCards": [
+      "Approved at 15:34",
+      "Approved at 19:39",
+      "Approved at 19:41",
+      "Approved at 19:45",
+      "Expired at 19:56",
+      "Approved at 19:58",
+      "Approved at 20:07",
+      "Rejected at 20:08",
+      "Expired at 20:08"
+    ]
+  },
+  "markerExists": false,
+  "requests": [
+    {
+      "at": 1794926287018,
+      "scenario": "approval-deny",
+      "key": "run8-deny-1794926278211",
+      "seq": 1,
+      "status": 200,
+      "ms": 1,
+      "tool": "bash",
+      "hasMemoryBlock": false
+    },
+    {
+      "at": 1794926288689,
+      "scenario": "approval-deny",
+      "key": "run8-deny-1794926278211",
+      "seq": 2,
+      "status": 200,
+      "ms": 1,
+      "tool": "bash",
+      "hasMemoryBlock": false
+    }
+  ],
+  "sqlite": {
+    "state": "failed",
+    "attempts": 1,
+    "last_checkpoint_id": "cp_f107e833-96f6-420c-a70a-1101a608640b"
+  },
+  "sideEffectLedger": [],
+  "assertions": {
+    "rejectionRecorded": true,
+    "denialRecordedAsResult": true,
+    "noToolExecuted": true,
+    "noMarker": true,
+    "expectedTerminal": true,
+    "noApprovalLeftOpen": false,
+    "noWorkAfterFailure": false,
+    "noActiveApprovalSections": true,
+    "noPhantomApprovalBadge": true,
+    "storedStateMatches": true,
+    "uiShowsFailed": true,
+    "settledCardShowsRejection": true,
+    "runtimeUnchanged": true
+  },
+  "finishedAt": "2026-11-17T14:38:10.456Z",
+  "decidedBy": "Single pointer click on the real Reject button",
+  "approvalsAfter": [
+    {
+      "requestId": "apr_c96e919b-e991-4679-ac55-6ac0aa5c9d5b",
+      "outcome": "rejected",
+      "expiresAt": 1794928087068,
+      "createdAt": 1794926287068
+    },
+    {
+      "requestId": "apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb",
+      "expiresAt": 1794928088783,
+      "createdAt": 1794926288783
+    }
+  ],
+  "globalOpenForTask": 1,
+  "findings": [
+    "Rejection marks the task failed, but the agent loop issues another tool call and approval request afterwards (request apr_1f8f8167-19fd-4b64-9b26-1e9b3ab1afcb), which stays open for its 30-minute lifetime. The conversation hides it, and /api/approvals still reports it as open for the failed task."
+  ],
+  "rescoredAt": "2026-11-17T14:38:55.340Z",
+  "rescoreNote": "The first scoring counted the denied tool.result as execution and the extra model turn as a driver problem. Re-scored from the recorded events; the extra turn and its open approval are retained as a product finding."
+}

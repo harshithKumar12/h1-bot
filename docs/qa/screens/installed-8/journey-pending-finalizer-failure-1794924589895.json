@@ -1,0 +1,6 @@
+{
+  "result": "DRIVER FAILURE — not acceptance",
+  "at": "2026-11-17T14:09:49.895Z",
+  "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+  "message": "press: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Resume task', exact: true })\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" class=\"chip chip--needs chip--interactive\">…</button>\u001b[22m\n\u001b[2m  - elementHandle.press(\"Enter\")\u001b[22m\n\u001b[2m  - element was detached from the DOM, retrying\u001b[22m\n"
+}

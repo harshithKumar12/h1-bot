@@ -1,0 +1,14 @@
+{
+  "recordedAt": "2026-11-17T09:57:35.567Z",
+  "snapshot": "- dialog \"Settings\":\n  - banner:\n    - heading \"Settings\" [level=2]\n    - button \"Close\"\n  - paragraph: Keys are written to the system credential store and are never shown again.\n  - region \"OpenAI-compatible endpoint\":\n    - heading \"OpenAI-compatible endpoint\" [level=3]\n    - paragraph: H1bot talks to one OpenAI-compatible endpoint that you choose. The key stays on this computer, in the system credential store (Windows Credential Manager or macOS Keychain), never in task history or logs.\n    - text: Base URL\n    - textbox \"Base URL\" [disabled]:\n      - /placeholder: https://your-endpoint.example/v1\n    - text: Model name\n    - textbox \"Model name\" [disabled]:\n      - /placeholder: The model this endpoint serves\n    - button \"Save endpoint\" [disabled]\n    - text: API key\n    - textbox \"Model API key\" [disabled]:\n      - /placeholder: Paste your API key\n    - button \"Save key\" [disabled]\n    - status: Reading the saved settings…\n    - button \"Test connection\" [disabled]\n  - region \"Default permission level\":\n    - heading \"Default permission level\" [level=3]\n    - paragraph: New bots start at this level. Each bot can be changed on its own.\n    - text: New bots\n    - combobox \"Default permission level\":\n      - option \"Read only\"\n      - option \"Workspace write\" [selected]\n      - option \"Restricted shell\"\n    - paragraph: The bot can change files inside its workspace folder.\n  - region \"Diagnostics\":\n    - heading \"Diagnostics\" [level=3]\n    - paragraph: A support bundle with runtime state, plan status and classified errors. It never contains the launch token, a model key or any other secret value.\n    - button \"Export diagnostics\"\n  - region \"Account\":\n    - heading \"Account\" [level=3]\n    - term: Signed in as\n    - definition: s10-7-1794831491919@example.test\n    - term: Plan\n    - definition: Trial ends 26 Nov, 17:48\n    - term: Bots\n    - definition: 1 of 2 bots used\n    - term: Computers\n    - definition: This computer\n    - button \"Manage plan\"\n    - button \"Manage computers\"\n    - paragraph: Local data stays on this computer. Task history is stored by the local runtime and is not deleted when you sign out.\n    - button \"Sign out\"\n  - region \"About\":\n    - heading \"About\" [level=3]\n    - term: Version\n    - definition: 0.0.0\n    - term: Channel\n    - definition: prod\n  - contentinfo:\n    - button \"Done\"",
+  "settings": {
+    "endpoint": null,
+    "modelEndpoint": "http://127.0.0.1:20200/v1",
+    "model": {
+      "provider": "openai-compatible",
+      "model": "run8-fake"
+    },
+    "permissionLevel": null,
+    "hasKey": true
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+  "ciBuild": {
+    "channel": "dev",
+    "controlPlaneUrl": "https://api.h1bot.app",
+    "websiteUrl": "https://h1bot.app",
+    "rendererTranscription": "unset (OFF)",
+    "source": ".github/workflows/release-desktop.yml; apps/desktop/scripts/build-config.mjs; downloaded CI manifest",
+    "releaseAttachment": "skipped",
+    "downloadHostMirror": "skipped"
+  },
+  "localhostOnBuild": {
+    "H1BOT_CHANNEL": "dev",
+    "H1BOT_CONTROL_PLANE_URL": "http://127.0.0.1:8787",
+    "H1BOT_WEBSITE_URL": "http://127.0.0.1:5174",
+    "VITE_H1BOT_TRANSCRIPTION": "1",
+    "command": "bun run package:win",
+    "source": "build-local-on-command.txt; build-local-on.txt",
+    "productSourceFixes": false
+  },
+  "localhostOffAttempts": {
+    "sameAsLocalhostOnExcept": {
+      "VITE_H1BOT_TRANSCRIPTION": "0"
+    },
+    "outcome": "BLOCKED — both packaging attempts exited 1 with read ECONNRESET",
+    "completedInstallerAssigned": false,
+    "installed": false,
+    "staleDistArtifactsNotUsedAsOffEvidence": true
+  },
+  "installedOnLaunch": {
+    "H1BOT_CHANNEL": "prod",
+    "H1BOT_UPDATES": "0",
+    "H1BOT_FEATURE_BROWSER_DRIVER": "1",
+    "H1BOT_TRANSCRIPTION": "1",
+    "H1BOT_BROWSER_HEADLESS": "1",
+    "H1BOT_BROWSER_ALLOWED_HOSTS": "127.0.0.1,localhost",
+    "remoteDebuggingPort": 9224,
+    "profile": "%APPDATA%/ai.h1bot.desktop",
+    "runtimeFromInstalledResources": true,
+    "channelOverridePurpose": "Select the disposable profile only; this does not turn a dev-channel installer into a prod artifact",
+    "isolationLimit": "Model/device/approval credentials use the shared OS store; APPDATA and --user-data-dir do not isolate this app",
+    "browserAndTranscriptionActivation": "RuntimeServer.childEnv allowlist drops these flags/configuration before spawning the packaged sidecar",
+    "source": "apps/desktop/src/shell/runtime-server.ts:109-149,545-591; installed capabilities-on.json"
+  },
+  "globalMemoryOff": {
+    "result": "BLOCKED",
+    "source": "packages/runtime-server/src/app.ts:321",
+    "reason": "Packaged default features are {memory:true}; no supported global OFF control was found. Per-bot opt-out is a separate requirement."
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "command": "pending",
+  "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+  "at": "2026-11-17T14:00:29.045Z",
+  "message": "waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('region', { name: 'Conversation with QA Journey Bot', exact: true }) to be visible\u001b[22m\n",
+  "result": "DRIVER FAILURE OR UNFINISHED CHECK — not PASS"
+}

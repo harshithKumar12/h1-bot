@@ -1,0 +1,26 @@
+{
+  "result": "INFRASTRUCTURE FAILURE — retained, not installed-app acceptance",
+  "at": "2026-11-17T13:58:22.159Z",
+  "attemptTaskId": "task_b8597450-4172-4eb8-9d1e-94b70fa74911",
+  "attemptGoal": "Run 8 pending: approve one marker append, then verify completion without repeating it.",
+  "attemptState": "failed",
+  "lastError": {
+    "kind": "retryable",
+    "code": "model_endpoint_transport",
+    "message": "Model endpoint could not be reached (retry budget exhausted after 3 attempts)"
+  },
+  "modelRequestsLoggedForAttempt": 0,
+  "toolResults": 0,
+  "approvalsCreated": 0,
+  "markerCreated": false,
+  "observedCause": "The QA OpenAI-compatible endpoint on :20200 was not listening. /health failed ECONNREFUSED and the previously recorded listener owner was gone, so the first pending-approval attempt ran against a dead endpoint.",
+  "recovery": {
+    "restartedDetachedFakePid": 12828,
+    "restartedAt": "2026-11-17T13:57:31.3504519Z",
+    "health": {
+      "error": "ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+    },
+    "scenarioKeyUnchanged": "run8-pending-1794922787349"
+  },
+  "scope": "Only the disposable QA Journey Bot task is affected. The failed attempt stays as an infrastructure failure and is never counted as a product or acceptance result."
+}

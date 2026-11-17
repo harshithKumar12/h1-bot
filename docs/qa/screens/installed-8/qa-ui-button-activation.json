@@ -1,0 +1,8 @@
+{
+  "result": "QA DRIVER CONTROL — not a product acceptance pass",
+  "subject": "Selecting the existing QA Journey Bot after installed-app relaunch",
+  "pointerControl": "The visible unique sidebar button's forced pointer click returned, but a fresh snapshot still showed Conversation with QA Runtime Bot. The mismatch is retained in 38-checkpoint-live-terminal-read.png and failed finalizer receipts.",
+  "keyboardPositiveControl": "Focusing that same real sidebar button and pressing Enter produced Conversation with QA Journey Bot and the Message QA Journey Bot composer in a fresh snapshot; 38b-checkpoint-keyboard-selection.png retains the initial UI state.",
+  "decision": "Use keyboard activation of real visible enabled buttons for the remaining installed-UI checks, and verify the selected conversation/task after the action. No runtime state or simulated product response is injected.",
+  "rootCause": "Pointer-coordinate/native-window behavior is not root-caused in this docs/evidence-only run."
+}

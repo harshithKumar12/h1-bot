@@ -1,0 +1,6 @@
+{
+  "result": "DRIVER FAILURE — not acceptance",
+  "at": "2026-11-17T14:02:52.538Z",
+  "taskId": "task_dc410e28-d8e6-4a4e-b9cf-1b8220a0fc5d",
+  "message": "The named conversation did not become active after eight real button activations"
+}

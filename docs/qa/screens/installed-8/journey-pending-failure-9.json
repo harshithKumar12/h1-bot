@@ -1,0 +1,7 @@
+{
+  "command": "pending",
+  "taskId": "task_cb431cbf-a44d-4c69-8f1b-b871e43e319b",
+  "at": "2026-11-17T14:15:56.137Z",
+  "message": "execFileSync is not defined",
+  "result": "DRIVER FAILURE OR UNFINISHED CHECK — not PASS"
+}

@@ -1,0 +1,45 @@
+{
+  "command": "pending-probe",
+  "taskId": "task_fb7f02bf-1014-46bf-a866-b73ed58bb634",
+  "at": "2026-11-17T14:23:40.210Z",
+  "message": "The approval must survive the restart and stay open",
+  "result": "DRIVER FAILURE OR UNFINISHED CHECK — not PASS",
+  "observed": {
+    "testedCommit": "3b5185395113f32952591e23ca7c987752533d2f",
+    "installer": "localhost-URL ON",
+    "result": "FAIL",
+    "source": "Installed app APIs plus the real Approve control, SQLite rows, fake-model requests and marker bytes",
+    "key": "run8-pending-1794925333516",
+    "markerPath": "D:/Temp/opencode/run8/workspace/run8-pending-1794925333516.txt",
+    "startedAt": "2026-11-17T14:22:13.612Z",
+    "note": "Continuation of the pending-approval scenario after two driver crashes. The idle and restart phases use API polling only, so no input can resolve the approval before the operator clicks Approve.",
+    "approval": {
+      "requestId": "apr_37c6ba65-6a01-4a4d-b961-d962a1800eac",
+      "expiresAt": 1794927140838,
+      "createdAt": 1794925340838,
+      "reason": "mandatory_tier3_approval:invalid_or_outside_path"
+    },
+    "beforeIdle": {
+      "taskState": "waiting_approval",
+      "openApprovals": 1,
+      "marker": null
+    },
+    "idle": {
+      "seconds": 45,
+      "resolved": false,
+      "detail": null,
+      "taskState": "waiting_approval",
+      "marker": null
+    },
+    "restart": {
+      "oldRuntimePid": 6332,
+      "newRuntimePid": 8940,
+      "oldPort": "62275",
+      "newPort": "56792",
+      "taskState": "waiting_approval",
+      "marker": null,
+      "approvals": [],
+      "sameModelSettings": true
+    }
+  }
+}
